@@ -77,8 +77,9 @@
   .tools { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: none; gap: 6px; }
   .fab { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(324px, calc(env(safe-area-inset-right, 0px) + 324px)); display: flex; gap: 6px; z-index: 6; }
   .fab button { flex: 0 0 auto; background: var(--glass); backdrop-filter: blur(10px); padding: 8px 11px; }
-  #ui-toggle { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 21;
-    min-width: 64px; min-height: 30px; padding: 6px 8px; font-size: 11px; background: var(--glass); backdrop-filter: blur(10px); }
+  .fab button, #ui-toggle { width: 60px; height: 31px; }
+  #ui-toggle { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 21;
+    padding: 8px 5px; background: var(--glass); backdrop-filter: blur(10px); }
   .ui-hidden :is(.brand, .hud, .fab, .tools, #help, #note) { display: none !important; }
 
   #help { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4,5,6,0.6); backdrop-filter: blur(6px); z-index: 20; padding: 16px; }
@@ -110,7 +111,7 @@
     .hud { bottom: auto; top: calc(48px + env(safe-area-inset-top, 0px)); grid-template-columns: repeat(4, auto); padding: 6px 10px; gap: 2px 10px; }
     .hud b { font-size: 14px; } .hud b.big { font-size: 18px; }
     .fab { right: calc(82px + env(safe-area-inset-right, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); }
-    #ui-toggle { right: max(8px, env(safe-area-inset-right, 0px)); }
+    #ui-toggle { top: calc(10px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
