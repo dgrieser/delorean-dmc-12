@@ -2,6 +2,7 @@
 // panels (torsion bar + gas strut + gravity), steering geometry, suspension body motion,
 // pedals / shifter / handbrake and the windscreen wipers.
 import * as THREE from 'three';
+import { initGearBoot } from './gear-boot.js';
 
 const DEG = Math.PI / 180;
 
@@ -191,6 +192,7 @@ export class Car {
       root.traverse(o => { if (!mesh && o.isMesh && o.name === 'glass_toll_' + k) mesh = o; });
       if (mesh) this.toll[k] = { mesh, base: mesh.position.clone(), dir, pos: 0, target: 0, travel: manifest?.tollWindow?.travel ?? 0.085 };
     }
+    this.updateGearBoot = initGearBoot(root, this.nodes.shifter, manifest?.gearBoot);
     this.addDoorStrut(this.doorL, 1, 'L');
     this.addDoorStrut(this.doorR, -1, 'R');
   }
@@ -302,6 +304,7 @@ export class Car {
     if (shn) {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this._sh[0] * 0.16, 0, -this._sh[1] * 0.26, 'XYZ'));
       shn.quaternion.copy(shn.userData.base).multiply(q);
+      this.updateGearBoot?.();
     }
     // suspension: body pitch/roll/heave as damped springs driven by accelerations
     const s = this.susp;

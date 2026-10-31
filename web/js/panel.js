@@ -64,5 +64,5 @@ export function initPanel(rack, grip) {
     else if (e.key === 'ArrowDown') { e.preventDefault(); set(h - 60); }
   });
   addEventListener('resize', () => set(h, { save: false }));
-  return { toggle, fold, open, get folded() { return isFolded(); } };
+  return { toggle, fold, open, set, get height() { return h; }, get folded() { return isFolded(); } };
 }

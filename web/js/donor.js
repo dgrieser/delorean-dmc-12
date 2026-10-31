@@ -32,10 +32,11 @@ export async function loadDonorMaterials() {
       m.normalScale.set(.08, .08); m.anisotropy = .28;
       m.userData.brushedSteel = true;
     }
-    if (spec.detail === 'leather') {
-      m.normalMap = await texture('../tex/leather_n.jpg', false, 7);
-      m.roughnessMap = await texture('../tex/leather_r.jpg', false, 7);
-      m.normalScale.set(.24, .24); m.roughness = .98;
+    if (spec.detail === 'leather' || spec.detail === 'boot_leather') {
+      const boot = spec.detail === 'boot_leather';
+      m.normalMap = await texture('../tex/leather_n.jpg', false, boot ? 5 : 7);
+      m.roughnessMap = await texture('../tex/leather_r.jpg', false, boot ? 5 : 7);
+      m.normalScale.setScalar(boot ? .35 : .24); m.roughness = boot ? .82 : .98;
       m.clearcoat = .12; m.clearcoatRoughness = .52;
     }
     if (spec.detail === 'carpet') {

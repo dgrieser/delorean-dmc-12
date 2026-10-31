@@ -118,10 +118,15 @@ export function bindUI(ctx) {
       const hidden = document.body.classList.toggle('ui-hidden');
       b.textContent = hidden ? 'Show UI' : 'Hide UI';
       b.setAttribute('aria-expanded', String(!hidden));
-      if (hidden) $('#help').hidden = true;
+      if (hidden) {
+        savedPanelHeight = panel.height;
+        panel.fold();
+        $('#help').hidden = true;
+      } else if (panel.folded) panel.set(savedPanelHeight);
     }
   });
   const panel = initPanel($('#rack'), $('#grip'));
+  let savedPanelHeight = panel.height;
   function toggleRack() { panel.toggle(); }
   $('#help').addEventListener('click', e => { if (e.target.id === 'help') $('#help').hidden = true; });
   // hold buttons (pointer)

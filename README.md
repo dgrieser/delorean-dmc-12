@@ -93,6 +93,9 @@ ashtray and rounded gear knob. The clock uses a 1024-pixel segmented display in 
 beside the lighter. HVAC printing follows the existing panel lighting and dimmer;
 `dashtest.mjs` checks this and clock power. The extra physical controls are visual details;
 the existing viewer controls still operate the car.
+The leather gear boot has four sewn panels, gathered folds and a rolled hem, modelled
+from studio photo 11 in `tools/model/donor_boot.py`. Its base stays on the console while
+the neck flexes with the lever; `node tools/gearboottest.mjs` checks all six gears and neutral.
 
 ## How our procedural model is built
 

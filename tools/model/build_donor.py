@@ -16,6 +16,7 @@ from import_mirrors import components, Reporter, FBX_SHA256
 from donor_doors import skin_geometry, contains_outline, door_shell, edge_details, body_jamb
 from donor_hinges import attachments, BODY_BALL, DOOR_BALL, HINGE_Z, HINGE_SLOPE
 from donor_cabin import seats, rear_cabin, glass_seals, door_pull, sill_details, rear_plate, seat_badge_uv, seat_belts, PULL_ANCHOR, PULL_CLOSED_SCALE, PULL_FREE_ANGLE
+from donor_boot import gear_boot, BASE_Z as BOOT_BASE, TOP_Z as BOOT_TOP
 from donor_fittings import aerial, rear_heater, louvre_fixings, pedal, dash_ducts, floor_mats
 from io_scene_fbx import import_fbx
 
@@ -114,6 +115,7 @@ materials['Donor_DoorSteel'] = dict(color=[.43,.44,.42],roughness=.42,metalness=
 materials['Donor_DoorLatch'] = dict(color=[.15,.16,.15],roughness=.34,metalness=.8)
 materials['Donor_DoorRecess'] = dict(color=[.006,.007,.006],roughness=.7,metalness=0)
 materials['Donor_Weatherstrip'] = dict(color=[.009,.010,.011],roughness=.82,metalness=0,detail='rubber')
+materials['Donor_BootLeather'] = dict(color=[.022,.023,.025],roughness=.82,metalness=0,detail='boot_leather',cabinTrim='leather')
 materials['Donor_SeatLeather'] = dict(color=[.022,.023,.025],roughness=.64,metalness=0,detail='leather',cabinTrim='leather')
 materials['Donor_SeatPiping'] = dict(color=[.012,.013,.014],roughness=.65,metalness=0,cabinTrim='piping')
 materials['Donor_SeatControl'] = dict(color=[.035,.037,.040],roughness=.55,metalness=0)
@@ -219,7 +221,7 @@ def classify(name, cid, center, lo, hi):
         if cid==106:return 'Pedal_Brake',None
         if cid==107:return 'Pedal_Gas',None
         if cid==50:return 'SteeringWheel',None
-        if cid==68:return 'Shifter','gear_boot'
+        if cid==68:return 'SKIP',None  # shaped, flexible leather gaiter replaces the atlas boot
         if cid in [124,125]:return 'Handbrake',None
         if lo[0]<-.738 or hi[0]>.700 or lo[2]<.305 or lo[0]>.52:return 'Body',None
         if hi[2]<.40 and max(abs(lo[1]),abs(hi[1]))<.70:return 'Body',None
@@ -287,7 +289,7 @@ def make_mesh(name,v,n,uv,parent,mat):
         uv=np.column_stack([.5-v[:,1]/.3048,.5-(v-[-2.014,0,.776])@np.array([.28,0,.96])/.1524])
     if mat=='Donor_SeatMark':
         uv=seat_badge_uv(v)
-    if mat in ['Donor_SeatLeather','Donor_Carpet','Donor_Weatherstrip','Donor_CabinPlastic','Donor_Headliner','Donor_Webbing','Donor_PedalRubber']:
+    if mat in ['Donor_BootLeather','Donor_SeatLeather','Donor_Carpet','Donor_Weatherstrip','Donor_CabinPlastic','Donor_Headliner','Donor_Webbing','Donor_PedalRubber']:
         # Metre UVs: one consistent physical grain size on every generated part.
         axes=np.argmax(np.abs(n.reshape(-1,3,3).mean(axis=1)),axis=1)
         uv=np.empty((len(v),2))
@@ -469,8 +471,6 @@ for (parent,name,mat),triangles in buckets.items():
     o = make_mesh(name,v,n,uv,pn,mat)
     if parent == 'SteeringWheel':
         round_steering_wheel(o)
-    if parent == 'Shifter':
-        round_steering_wheel(o)
 
 cabin_materials={'leather':'Donor_SeatLeather','piping':'Donor_SeatPiping',
     'webbing':'Donor_Webbing','control':'Donor_SeatControl','hardware':'Donor_SeatHardware','recess':'Donor_DoorRecess',
@@ -491,6 +491,10 @@ for component, parent in [(96,'Pedal_Brake_Pivot'), (97,'Pedal_Gas_Pivot'),
 for assembly, parts, parent in fittings:
     for finish, (v, n) in parts.items():
         make_mesh(assembly+'_'+finish,v,n,np.zeros((len(v),2)),parent,cabin_materials[finish])
+
+for finish,(v,n) in gear_boot().items():
+    mat='Donor_BootLeather' if finish=='leather' else cabin_materials[finish]
+    make_mesh('gear_boot_'+finish,v,n,np.zeros((len(v),2)),'Body',mat)
 
 glass=sources['DELOREAN:M_Glass_WindowFront_Max']
 for component,parent,label,radius in [(0,'Body','windshield',.007),
@@ -528,6 +532,7 @@ for side, component in [('L', 2), ('R', 1)]:
 
 
 config=dict(windshield=dict(bx=.82,bz=.79,nx=.383,nz=.924,wrap=.20),lowProfile=False,tollWindow=dict(lean=34,travel=.19),tyreRadius=dict(F=.295,R=.332),wheelbase=2.434,track=1.56,
+    gearBoot=dict(base=BOOT_BASE+.002,top=BOOT_TOP,anchor=[-.0046,.0824,.0013]),
     doorPull=dict(closedScale=PULL_CLOSED_SCALE,freeAngle=float(PULL_FREE_ANGLE)),
     cameraEyes=dict(driver=[-.27,1.005,-.40],passenger=[-.37,.995,.40]),
     dashboard=dict(center=[.35,.773,-.369],scale=.80,heightScale=.90),radio=dict(detailed=True),materials=materials,sourceSha256=FBX_SHA256)

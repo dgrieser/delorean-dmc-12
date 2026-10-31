@@ -17,6 +17,15 @@
   },
   "wheelbase": 2.434,
   "track": 1.56,
+  "gearBoot": {
+    "base": 0.511,
+    "top": 0.6124,
+    "anchor": [
+      -0.0046,
+      0.0824,
+      0.0013
+    ]
+  },
   "doorPull": {
     "closedScale": 0.08,
     "freeAngle": 0.3490658503988659
@@ -370,6 +379,17 @@
       "roughness": 0.82,
       "metalness": 0,
       "detail": "rubber"
+    },
+    "Donor_BootLeather": {
+      "color": [
+        0.022,
+        0.023,
+        0.025
+      ],
+      "roughness": 0.82,
+      "metalness": 0,
+      "detail": "boot_leather",
+      "cabinTrim": "leather"
     },
     "Donor_SeatLeather": {
       "color": [
