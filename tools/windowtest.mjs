@@ -28,6 +28,40 @@ try {
       s=await state();assert.equal(s.ignition,2);assert.equal(s.engine,'off');
       assert.equal(s.panes[side].pos,0);assert(s.panes[side].offset<1e-7);
     }
-    assert.deepEqual(errors,[]);console.log(`${model}: both toll panes lower and raise via touch/keyboard; ignition supplied, engine stays off.`);
+    // Render only the pane in red: lowering must progressively remove pixels,
+    // including with gull-wing doors open and the car rotated/translated.
+    const masks=await page.evaluate(()=>{
+      const a=window.app,T=window.THREE,out=[];
+      const rt=new T.WebGLRenderTarget(128,128),pixels=new Uint8Array(128*128*4);
+      const oldTarget=a.renderer.getRenderTarget();
+      for(const open of [false,true])for(const side of ['L','R']){
+        a.sim.x=12;a.sim.z=-7;a.sim.yaw=.6;a.tick(1);
+        const door=a.car['door'+side];door.theta=open?1.1:0;door.apply();
+        const t=a.car.toll[side],m=t.mesh,counts=[];
+        for(const pos of [0,.5,1,0]){
+          m.position.copy(t.base).addScaledVector(t.dir,pos*t.travel);
+          a.scene.updateMatrixWorld(true);m.onBeforeRender();
+          const scene=new T.Scene();scene.background=new T.Color(0);
+          const mat=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide,clippingPlanes:[t.clipPlane]});
+          const pane=new T.Mesh(m.geometry,mat);pane.matrixAutoUpdate=false;pane.matrix.copy(m.matrixWorld);scene.add(pane);
+          const box=new T.Box3().setFromObject(pane),centre=box.getCenter(new T.Vector3()),r=box.getSize(new T.Vector3()).length()*.65;
+          const cam=new T.OrthographicCamera(-r,r,r,-r,.01,10);
+          const normal=new T.Vector3(0,0,side==='L'?-1:1).transformDirection(m.matrixWorld);
+          cam.position.copy(centre).addScaledVector(normal,2);cam.lookAt(centre);cam.updateMatrixWorld();
+          a.renderer.setRenderTarget(rt);a.renderer.render(scene,cam);a.renderer.readRenderTargetPixels(rt,0,0,128,128,pixels);
+          let count=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]>100&&pixels[i+1]<20)count++;
+          counts.push(count);mat.dispose();
+        }
+        out.push({open,side,counts});
+      }
+      a.renderer.setRenderTarget(oldTarget);rt.dispose();return out;
+    });
+    for(const {open,side,counts:[closed,half,down,returned]} of masks){
+      assert(closed>100,`${side}/${open}: missing closed pane`);
+      assert(half>0&&half<closed*.9,`${side}/${open}: pane did not progressively enter door`);
+      assert.equal(down,0,`${side}/${open}: lowered glass remains outside door`);
+      assert.equal(returned,closed,`${side}/${open}: closing did not restore glass`);
+    }
+    assert.deepEqual(errors,[]);console.log(`${model}: window controls and rendered clipping passed for both panes, open/closed doors and moved car.`,masks);
   }
 }finally{await browser.close();}

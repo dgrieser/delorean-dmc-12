@@ -16,7 +16,7 @@ from import_mirrors import components, Reporter, FBX_SHA256
 from donor_doors import skin_geometry, contains_outline, door_shell, edge_details, body_jamb
 from donor_hinges import attachments, BODY_BALL, DOOR_BALL, HINGE_Z, HINGE_SLOPE
 from donor_cabin import seats, rear_cabin, glass_seals, door_pull, sill_details, rear_plate, seat_badge_uv, seat_belts, PULL_ANCHOR, PULL_CLOSED_SCALE, PULL_FREE_ANGLE
-from donor_boot import gear_boot, BASE_Z as BOOT_BASE, TOP_Z as BOOT_TOP
+from donor_boot import gear_boot, cut_boot_opening, BASE_Z as BOOT_BASE, TOP_Z as BOOT_TOP
 from donor_fittings import aerial, rear_heater, louvre_fixings, pedal, dash_ducts, floor_mats
 from io_scene_fbx import import_fbx
 
@@ -284,6 +284,8 @@ def material(name):
     return mesh_materials[name]
 
 def make_mesh(name,v,n,uv,parent,mat):
+    if mat=='Donor_ConsoleTrim':
+        v,n,uv=cut_boot_opening(v,n,uv)
     if mat=='Decal_Plate':
         # The shared canvas uses flipY=true, unlike the imported donor images.
         uv=np.column_stack([.5-v[:,1]/.3048,.5-(v-[-2.014,0,.776])@np.array([.28,0,.96])/.1524])

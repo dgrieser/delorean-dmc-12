@@ -12,6 +12,11 @@ try {
   const result=await page.evaluate(()=>{
     const a=window.app,T=window.THREE,c=a.car,s=c.nodes.shifter;
     a.sim.gear='N';a.tick(180);
+    a.scene.updateMatrixWorld(true);
+    const deck=[];c.root.traverse(o=>{if(o.isMesh&&o.material.name==='Donor_ConsoleTrim')deck.push(o);});
+    const deckHits=(x,z)=>new T.Raycaster(new T.Vector3(x,.7,z),new T.Vector3(0,-1,0),0,.25).intersectObjects(deck).length;
+    const openingClear=[[.138,-.008],[.1,-.03],[.2,.02]].every(([x,z])=>deckHits(x,z)===0);
+    const rimIntact=deckHits(.138,-.075)>0;
     const meshes=[]; c.root.traverse(o=>{if(o.isMesh&&o.name.startsWith('gear_boot_'))meshes.push(o);});
     const rest=meshes.map(m=>m.geometry.attributes.position.array.slice());
     const anchor=new T.Vector3(-.0046,.0824,.0013);
@@ -30,9 +35,11 @@ try {
         }
       });
     }
-    return {meshes:meshes.length,fixed,top,maxBase,maxNeck,maxNormal,maxReturn,movement};
+    return {meshes:meshes.length,fixed,top,maxBase,maxNeck,maxNormal,maxReturn,movement,openingClear,rimIntact};
   });
   assert.equal(result.meshes,3); assert(result.fixed>100&&result.top>100);
+  assert(result.openingClear,'Console still fills the recessed boot opening');
+  assert(result.rimIntact,'Console surround was cut away');
   assert.equal(result.maxBase,0,'Hem moved off console');
   assert(result.maxNeck<2e-6,'Collar detached from lever');
   assert(result.maxNormal<1e-6,'Invalid deformed normals');

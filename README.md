@@ -81,6 +81,8 @@ Returning from a seat to Orbit restores an exterior view centred on the car, inc
 after driving away from the origin. Toll-window buttons and `[` / `]` switch ignition
 on when needed, without starting the engine. `node tools/windowtest.mjs` checks both
 panes through touch and keyboard controls on both models.
+Lowered panes are clipped at the door entry, so glass disappears inside the door
+instead of projecting through its outer skin; clipping follows each gull-wing door.
 `node tools/doortest.mjs` checks that both door boxes block views into their cavities while
 leaving the window openings clear, at closed, half-open and open poses.
 `node tools/lighttest.mjs` checks lighting through the UI on both models, including rendered
@@ -97,9 +99,15 @@ ashtray and rounded gear knob. The clock uses a 1024-pixel segmented display in 
 beside the lighter. HVAC printing follows the existing panel lighting and dimmer;
 `dashtest.mjs` checks this and clock power. The extra physical controls are visual details;
 the existing viewer controls still operate the car.
-The leather gear boot has four sewn panels, gathered folds and a rolled hem, modelled
-from studio photo 11 in `tools/model/donor_boot.py`. Its base stays on the console while
-the neck flexes with the lever; `node tools/gearboottest.mjs` checks all six gears and neutral.
+The leather gear boot has four sewn panels and overlapping folds that descend into a
+rounded opening in the console. Studio 09/11 and the other interior references guide
+its shape. `tools/model/bake_gear_boot.py` uses Blender cloth with a pinned hem/collar,
+self-collision and a recessed floor, then smooths fine solver corrugation. The
+cloth pattern puts extra slack into the side panels and keeps the inner fold low,
+so the leather gathers near the console instead of forming a raised cuff.
+The baked `gear_boot_cloth.json` feeds `donor_boot.py`; rerun the bake before rebuilding the donor
+when changing the cloth setup. The viewer only flexes the baked mesh with the lever.
+`node tools/gearboottest.mjs` checks all six gears, neutral and the console opening.
 
 ## How our procedural model is built
 

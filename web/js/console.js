@@ -241,7 +241,11 @@ export function createConsole(body, shifter) {
 
   if(shifter) {
     const knob=new THREE.Group();knob.name='DetailedGearKnob';knob.position.set(-.0046,.1024,.0013);shifter.add(knob);
-    const ball=mesh(knob,new THREE.SphereGeometry(.0232,48,32),plastic);ball.scale.y=.90;
+    // Worn black knob: soft satin highlights and fine surface grain, distinct
+    // from the moulded console switches. Keep engraving conformed to its crown.
+    const gripMaterial=new THREE.MeshPhysicalMaterial({color:0x171715,roughness:.32,
+      clearcoat:.20,clearcoatRoughness:.38,bumpMap:vinyl,bumpScale:.000035});
+    const ball=mesh(knob,new THREE.SphereGeometry(.0232,64,40),gripMaterial);ball.scale.y=.94;
     const pattern=texture(512,512,c=>{
       c.clearRect(0,0,512,512);c.strokeStyle=INK;
       line(c,[[126,202],[126,346]],8);line(c,[[256,202],[256,346]],8);line(c,[[386,202],[386,346]],8);line(c,[[126,274],[386,274]],8);
@@ -251,7 +255,7 @@ export function createConsole(body, shifter) {
     const cap=new THREE.SphereGeometry(.02324,48,12,0,Math.PI*2,0,.42);
     const p=cap.attributes.position,uv=cap.attributes.uv;
     for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getZ(i)/.019,.5+p.getX(i)/.019);
-    const marking=mesh(knob,cap,new THREE.MeshStandardMaterial({map:pattern,transparent:true,depthWrite:false,roughness:.54}));marking.scale.y=.90;
+    const marking=mesh(knob,cap,new THREE.MeshStandardMaterial({map:pattern,transparent:true,depthWrite:false,roughness:.42}));marking.scale.y=.94;
   }
 
   const ready=document.fonts.load('500 40px "Barlow Semi Condensed"').catch(()=>{}).then(()=>{

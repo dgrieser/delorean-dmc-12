@@ -197,6 +197,30 @@ export class Car {
     this.addDoorStrut(this.doorR, -1, 'R');
   }
 
+  clipTollWindows() {
+    for (const t of Object.values(this.toll)) {
+      const mesh = t.mesh, source = mesh.material;
+      mesh.updateMatrix();
+      mesh.geometry.computeBoundingBox();
+      const bounds = mesh.geometry.boundingBox;
+      t.travel = Math.max(t.travel, (bounds.max.y - bounds.min.y + .002) / -t.dir.y);
+      // The door entry stays fixed while the pane slides below it. Anchor the
+      // plane in the closed mesh frame so it follows open doors and driving too.
+      const entry = new THREE.Plane(new THREE.Vector3(0, 1, 0), -bounds.min.y);
+      const rest = mesh.matrix.clone(), world = new THREE.Matrix4();
+      t.clipPlane = entry.clone();
+      mesh.material = source.clone();
+      mesh.material.onBeforeCompile = source.onBeforeCompile;
+      mesh.material.customProgramCacheKey = source.customProgramCacheKey;
+      mesh.material.clippingPlanes = [t.clipPlane];
+      mesh.material.clipShadows = true;
+      mesh.onBeforeRender = () => {
+        world.multiplyMatrices(mesh.parent.matrixWorld, rest);
+        t.clipPlane.copy(entry).applyMatrix4(world);
+      };
+    }
+  }
+
   addDoorStrut(panel, side, tag) {
     // Rear-quarter ball mount and the door's rear inner frame, measured in the body frame.
     // Recess the fixed ball under the sail skin; it must not pierce the closed exterior.
