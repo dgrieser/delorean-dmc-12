@@ -77,6 +77,10 @@ With the repo served on port 8123, `node tools/modeltest.mjs` tests both models'
 their URLs. Set `CHROME` or `URL` to override the browser executable or page.
 `node tools/cameratest.mjs` sends real browser touch gestures to check free movement,
 pinch zoom, gesture cancellation, seat/orbit behavior and desktop camera controls.
+Returning from a seat to Orbit restores an exterior view centred on the car, including
+after driving away from the origin. Toll-window buttons and `[` / `]` switch ignition
+on when needed, without starting the engine. `node tools/windowtest.mjs` checks both
+panes through touch and keyboard controls on both models.
 `node tools/doortest.mjs` checks that both door boxes block views into their cavities while
 leaving the window openings clear, at closed, half-open and open poses.
 `node tools/lighttest.mjs` checks lighting through the UI on both models, including rendered

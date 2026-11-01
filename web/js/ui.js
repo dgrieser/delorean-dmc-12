@@ -57,8 +57,11 @@ export function bindUI(ctx) {
     },
     toll: k => {
       const t = car.toll[k]; if (!t) return;
+      if (sim.ignition < 2) {
+        A.ign(2);
+        flashNote('Ignition switched on for toll windows');
+      }
       car.setToll(k, t.target < 0.5);
-      if (sim.ignition < 2) flashNote('Toll windows need the ignition on');
       audio.switchClick(); refresh();
     },
     lights: v => { lamps.state.headlights = +v; audio.switchClick(); refresh(); },

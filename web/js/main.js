@@ -301,6 +301,9 @@ function update(dt) {
     if (rig.mode === 'orbit' && state.drive) {
       const d = new THREE.Vector3(sim.x, 0.6, sim.z).sub(rig.orbit.target);
       rig.orbit.target.add(d); camera.position.add(d);
+      if (rig.tween?.to) {
+        rig.tween.from.p.add(d); rig.tween.to.p.add(d);
+      }
     }
     const lst = lamps.update(dt, sim);
     const beamsOn = lamps.lights.lowL.intensity > 1 || lamps.lights.highL.intensity > 1;

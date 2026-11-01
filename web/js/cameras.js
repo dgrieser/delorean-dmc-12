@@ -22,6 +22,7 @@ export class CameraRig {
     this.keys = {};
     this.vel = new THREE.Vector3();
     this.tween = null;
+    this.orbit.addEventListener('start', () => { this.tween = null; });
     this.pointers = new Map();
     this.cine = { t: 0 };
     this.headOffset = new THREE.Vector3();
@@ -118,14 +119,17 @@ export class CameraRig {
       this.yaw = e.y; this.pitch = e.x; this.fov = cam.fov;
     }
     if (mode === 'orbit') {
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-      const p = cam.position.clone();
-      if (p.length() < 2.5) { cam.position.set(5.2, 1.5, 4.4); }
-      this.orbit.target.set(0, 0.6, 0);
+      this.car.root.updateWorldMatrix(true, false);
+      this.orbit.target.copy(this.car.root.localToWorld(new THREE.Vector3(0, 0.6, 0)));
+      if (cam.position.distanceTo(this.orbit.target) < 2.5) {
+        cam.position.copy(this.car.root.localToWorld(new THREE.Vector3(5.2, 1.5, 4.4)));
+      }
+      cam.lookAt(this.orbit.target);
       this.fov = 35;
     }
     if (mode === 'cinematic') { this.cine.t = 0; this.fov = 32; }
-    if (!instant) this.tween = { from, t: 0, dur: 1.1 };
+    if (!instant) this.tween = { from, t: 0, dur: 1.1,
+      to: mode === 'orbit' ? { p: cam.position.clone(), q: cam.quaternion.clone(), fov: this.fov } : null };
   }
 
   goto(pos, target, fov = 35) {
@@ -136,14 +140,23 @@ export class CameraRig {
     this.mode = 'orbit'; this.orbit.enabled = true;
     this.orbit.target.copy(target);
     cam.position.copy(pos);
+    cam.lookAt(target);
     this.fov = fov;
-    this.tween = { from, t: 0, dur: 1.3 };
+    this.tween = { from, t: 0, dur: 1.3,
+      to: { p: cam.position.clone(), q: cam.quaternion.clone(), fov } };
   }
 
   update(dt) {
     const cam = this.camera;
     const k = this.keys;
     if (this.mode === 'orbit') {
+      // OrbitControls reads the displayed camera. Restore its destination first,
+      // otherwise each blended frame feeds back into the next and collapses the move.
+      if (this.tween?.to) {
+        cam.position.copy(this.tween.to.p);
+        cam.quaternion.copy(this.tween.to.q);
+        cam.fov = this.tween.to.fov;
+      }
       this.orbit.update();
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 6);
     } else if (this.mode === 'free') {
@@ -187,6 +200,7 @@ export class CameraRig {
       this.tween.t += dt / this.tween.dur;
       const e = this.tween.t >= 1 ? 1 : 1 - Math.pow(1 - this.tween.t, 3);
       const p = cam.position.clone(), q = cam.quaternion.clone();
+      if (this.tween.to) this.tween.to = { p, q, fov: cam.fov };
       cam.position.lerpVectors(this.tween.from.p, p, e);
       cam.quaternion.slerpQuaternions(this.tween.from.q, q, e);
       cam.fov = this.tween.from.fov + (cam.fov - this.tween.from.fov) * e;

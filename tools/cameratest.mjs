@@ -72,7 +72,36 @@ try {
   before=await state();await gesture([[140,180],[240,180]],[[100,180],[280,180]]);after=await state();
   assert(after.fov<before.fov-5,'Seat pinch zoom failed');assert(distance(before.p,after.p)<.001,'Seat zoom left the seat');
   await mode('orbit');assert(!(await page.locator('#free-touch-help').isVisible()));
-  // Returning from a seat can leave orbit near its minimum distance: zoom out.
+  const exterior=()=>page.evaluate(()=>{
+    const a=window.app,T=window.THREE,centre=a.car.root.localToWorld(new T.Vector3(0,.6,0));
+    return {inside:a.rig.inside,distance:a.camera.position.distanceTo(centre),target:a.rig.orbit.target.distanceTo(centre)};
+  });
+  let orbit=await exterior();
+  assert(!orbit.inside&&orbit.distance>4&&orbit.target<1e-5,'Seat-to-orbit transition stayed inside');
+  // Seat and exterior views must remain relative to the car away from world origin.
+  await page.evaluate(()=>{window.app.sim.x=30;window.app.sim.z=-20;window.app.sim.yaw=.4;});await tick();
+  for(const seat of ['driver','passenger']){
+    await mode(seat);await mode('orbit');orbit=await exterior();
+    assert(!orbit.inside&&orbit.distance>4&&orbit.target<1e-5,`${seat}-to-orbit missed relocated car`);
+  }
+  // Preset transitions use the same orbit destination mechanism.
+  const presetError=await page.evaluate(()=>{
+    const a=window.app,T=window.THREE,p=new T.Vector3(34,2,-17),t=new T.Vector3(30,.6,-20);
+    a.rig.goto(p,t,40);a.tick(120);return a.camera.position.distanceTo(p);
+  });
+  assert(presetError<.01,'Orbit preset drifted toward its starting position');
+  const movingError=await page.evaluate(()=>{
+    const a=window.app,T=window.THREE;
+    a.rig.setMode('driver',true);a.tick(1);a.rig.setMode('orbit');
+    a.state.drive=true;
+    const destination=a.rig.tween.to.p.clone();
+    for(let i=0;i<90;i++){a.sim.x+=.02;a.tick(1);}
+    a.state.drive=false;
+    return a.camera.position.distanceTo(destination.add(new T.Vector3(1.8,0,0)));
+  });
+  assert(movingError<.01,'Orbit transition failed to follow moving car');
+  await page.evaluate(()=>{window.app.sim.x=0;window.app.sim.z=0;window.app.sim.yaw=0;});
+  await mode('driver');await mode('orbit');
   before=await state();await gesture([[110,180],[270,180]],[[140,180],[240,180]]);after=await state();
   assert(distance(before.p,after.p)>.1,'Orbit pinch regressed');
   assert.deepEqual(errors,[]);
