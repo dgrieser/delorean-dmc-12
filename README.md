@@ -17,22 +17,46 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
-three.js 0.170 loads from jsDelivr, so the page needs internet access. Add `?env=day` or
-`?env=night` to start in a scene, or `?lite` to force the low-quality mode used on phones.
+three.js 0.170 loads from jsDelivr, so the page needs internet access. Add `?env=` with
+`showroom` (default), `studio`, `day`, `sunset`, `dusk` or `night` to start in a scene,
+`?rain=0.5` to start in the rain (0 to 1), or `?lite` to force the lighter mode used on phones.
 
 ## What you can do
 
 | Area | Controls |
 |---|---|
-| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Preset shots: engine bay, front trunk, wheel, cockpit. |
-| **Body** | Gull-wing doors with a torsion-bar + gas-strut model, bonnet and louvred engine cover on gas struts. Panels swing, settle and latch, with sound. |
-| **Ignition** | Off → Acc → On → Start (hold). The starter cranks, the V6 fires with a cold-start fast idle that settles as the coolant warms. Rev limiter at 6400 rpm. |
+| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Preset shots: engine bay, front trunk, wheel, cockpit, and the ignition key: it hides behind the wheel hub, so the driver leans over to it, also when the key is turned from the panel or with K. |
+| **Body** | Gull-wing doors with a torsion-bar + gas-strut model, bonnet (hinged at the nose, as on the real car) and louvred engine cover on gas struts. Panels swing, settle and latch, with sound. |
+| **Cabin controls** | Every control is a separate part that moves the way the real one does, and works in 3D: tap, hold or drag it. The panel buttons and keys move the same parts. See the table below. |
+| **Ignition** | Off → Acc → On → Start (hold). The key turns through its four positions with the fob swinging from it, the starter cranks, the V6 fires with a cold-start fast idle that settles as the coolant warms. Rev limiter at 6400 rpm. |
 | **Instruments** | 85 mph speedometer with a km/h inner scale and odometer, 8000 rpm tach, volts, coolant, oil pressure and fuel. Each needle has its own dynamics (fast magnetic movements, slow bimetal ones). Bulb check at key-on, plus warning lamps (brake, oil, charge, door, fuel, beam, indicators), panel illumination, console clock and radio display. |
-| **Lights** | Park, low and high beam (spot lights with a beam-pattern cookie and cut-off), flash-to-pass, indicators and hazards at 85 flashes/min with relay clicks, brake and reverse lamps, side markers, dome and door courtesy lamps. The bulbs have warm-up and cool-down time. |
-| **Wipers** | Interval, low and high, plus washer. The tandem arms follow the curved windscreen. |
-| **Driving** | Drive mode moves the car under its own power. The torque curve, 5-speed gear ratios, final drive, drag, rolling resistance, traction limit, Ackermann steering and body pitch/roll come from published DMC-12 figures. |
-| **Scenes** | Studio: a white cyclorama under a car-photography light set (a big softbox overhead and one behind the camera, dark walls, white floor). Like the photographer's, it turns with the camera and is re-set for each angle: one set per reference photo angle, blended as you orbit, each fitted to the stainless tones of the photos taken from there. Day (sunlit open lot) and night (city square under street lamps) are photographic HDRIs with a shadow-casting key light measured from the photo. The car's own lamps light the ground. |
+| **Lights** | Park, low and high beam whose sealed-beam pattern falls on road, walls and rain; on main beam all four lamps burn on their high coils and the low coils go out. Flash-to-pass, indicators and hazards at 85 flashes/min with relay clicks, brake and reverse lamps, side markers, door-edge lamps, and a dome lamp that stays on for ten seconds after the doors close. The bulbs have warm-up and cool-down time. |
+| **Rain and wipers** | Dry, rain or heavy rain: drops land on the glass, merge and run, the ground gets wet and mirrors the car. Interval, low (45/min) and high (60/min) wipes clear what the blades pass over; the washer sprays from the arms and is followed by three strokes. The motor needs the ignition; without it the blades stop where they are. |
+| **Mirrors** | Both door mirrors and the interior mirror show the real scene from the viewer's eye position. The interior mirror tilts to its night position; the door mirrors turn with the joystick in the driver's door. |
+| **Driving** | Drive mode moves the car under its own power. The torque curve, 5-speed gear ratios, final drive, drag, rolling resistance, traction limit, Ackermann steering and body pitch/roll come from published DMC-12 figures. Lane markings pass under the car and the wheels blur with speed. |
+| **Scenes** | Showroom: a dark hall with a softbox ceiling, light strips and a worn concrete floor that reflects the car. Studio: a white cyclorama under a car-photography light set that turns with the camera like the photographer's. Day, sunset, dusk and night are photographic HDRIs projected onto the ground, with a shadow-casting key light measured from the photo. |
 | **Trim** | Grey or black hide interior. |
+
+What the driver does on a DMC-12, and what moves here:
+
+| Function | Control |
+|---|---|
+| Lights off / parking / low | Round push button left of the HVAC mode knob, pushed in steps |
+| Main beam, flash | Left stalk pushed away (latched), pulled towards the wheel (sprung) |
+| Indicators, horn | Left stalk up = right, down = left, cancelled by the steering wheel; horn: push the end of the left stalk |
+| Hazard lights | Round push button right of the mode knob |
+| Wipers, washer | Right stalk one / two notches up = slow / fast, tapped down = interval; washer: push the end of the stalk |
+| Ignition | Key on the right of the steering column: tap for the next position, hold at On to crank, tap at On to turn it back |
+| Gears | Clutch pedal, then the lever dragged through its gate: R, 1-2, 3-4 and 5 lie side by side; it is lifted over a stop into reverse |
+| Handbrake | Lever beside the door sill; its button is pressed to let it down |
+| Windows, rear heater, door locks | Rockers on the centre console, plungers in the door panels |
+| Doors, bonnet, engine cover | Release levers in the door cups, under the dash and behind the driver |
+| Heater, radio, instrument lighting | Mode, temperature and fan knobs; volume and tuning knobs; dimmer knob ahead of the gear lever |
+| Glovebox, ashtray, visors, trip meter, cigar lighter, dome lamp | The part itself |
+
+Sources are the 1981 owner's manual, the workshop and training manuals and the
+[DeLorean owners' knowledge base](https://delorean.smartertrack.com/kb/). `web/js/controls.js`
+holds the mapping.
 
 Press `?` in the app for the full keyboard map. The control panel has a latch on top: drag it
 to any height, all the way down so only the latch shows, and tap it to fold or unfold.
@@ -42,8 +66,10 @@ to any height, all the way down so only the latch shows, and tap it to fold or u
 The imported car uses its own body, interior, engine, wheels and UV textures. Doors (including
 mirrors, glass and inner cards), bonnet and its liner, engine covers, steering wheel, pedals,
 shifter and handbrake have been separated and parented to the interactive rig. The upper and
-lower engine covers open together. Animated wipers, instruments, displays and door warning
-lamps use the viewer's existing systems. Wheelbase, tyre radii and window travel follow this
+lower engine covers open together. Wipers, instruments, displays and door warning
+lamps are supplied by the viewer. The dashboard, steering column, stalks, key, visors, interior
+mirror and releases come from `tools/model/donor_controls.py`; pillar covers, headliner, door
+panels, sills, rear bulkhead and shelf from `tools/model/donor_trim.py`. Wheelbase, tyre radii and window travel follow this
 car's geometry.
 
 The default URL opens the imported car. `?model=original` opens our procedural model;
@@ -94,11 +120,12 @@ textures and radio power on both models. The reference-drawn US cluster uses a 4
 canvas; the imported car's cassette radio has a 2048-pixel face, physical knobs/buttons and
 a 1024-pixel segmented display. Artwork lives in `web/js/instrument-face.js` and `web/js/radio.js`.
 The imported car's centre console is rebuilt in `web/js/console.js`: a 2000-pixel HVAC face,
-dished knobs, recessed vent slats, lighter, mirror joystick, window/defrost switch bank,
-ashtray and rounded gear knob. The clock uses a 1024-pixel segmented display in the recess
-beside the lighter. HVAC printing follows the existing panel lighting and dimmer;
-`dashtest.mjs` checks this and clock power. The extra physical controls are visual details;
-the existing viewer controls still operate the car.
+dished knobs, recessed vent slats, instrument dimmer, cigar lighter, window/lock/defrost rockers,
+sliding ashtray cover and gear knob. The clock uses a 1024-pixel segmented display in the recess
+beside the dimmer. HVAC printing follows the light switch and dimmer;
+`dashtest.mjs` checks this and clock power. `node tools/controltest.mjs` operates every cabin
+control, checks which way the part really moves, follows the gear lever through its gate, and
+presses the controls with the pointer from the driver's seat.
 The leather gear boot has four sewn panels and overlapping folds that descend into a
 rounded opening in the console. Studio 09/11 and the other interior references guide
 its shape. `tools/model/bake_gear_boot.py` uses Blender cloth with a pinned hem/collar,
@@ -130,12 +157,34 @@ tools/model/wheels_pd.py         Blender: fits Peter_D's wheels and tyres into t
 tools/model/assemble.py          Blender: assembles all parts, pivots, bakes two AO sets
                                  (doors shut / open) into vertex attributes, exports glTF
 tools/pack.py                    quantised, delta-coded, gzip container (web/assets/*.bin)
-tools/tex/                       procedural textures, CC0 scan import; prep_hdri.py (day/night HDRIs),
+tools/tex/                       procedural textures, CC0 scan import; prep_hdri.py (outdoor HDRIs),
                                  studio_env.py + studio_fit.py (studio light sets fitted to the photos)
 tools/ref/                       reference-photo calibration, renders from the photo cameras, overlays
-web/js/                          viewer: materials, environment, car rig, lamps, cluster,
-                                 vehicle simulation, procedural engine audio, cameras, UI
+web/js/                          viewer, see below
 ```
+
+```
+web/js/main.js                   start-up, frame loop, resolution governor
+web/js/post.js                   HDR pipeline: ambient occlusion, bloom, tone curve, grading, and the
+                                 resting image, which keeps refining (anti-aliasing, depth of field)
+web/js/shading.js, materials.js  brushed steel, box-projected reflections, cabin light, surfaces
+web/js/env.js, stage.js,         scenes; showroom and floor reflection; photo backdrops on the ground
+       groundproj.js
+web/js/car.js, controls.js       panels, wheels, pedals and gear lever; cabin controls and 3D picking
+web/js/wheel-blur.js             fins and lettering of spinning wheels averaged over a turn
+web/js/console.js, radio.js,     console, radio, instruments and printed legends
+       dash.js, prints.js
+web/js/lamps.js, lamp-optics.js  bulbs and switches; lens optics, beam pattern, glare
+web/js/rain.js, wet.js,          rain on glass, paint and ground; wipers and washer; rain sound
+       wipers.js, rain-audio.js
+web/js/mirrors.js                live mirrors
+web/js/sim.js, audio.js,         vehicle simulation, procedural sound, cameras, panel and keys
+       cameras.js, ui.js
+```
+
+The picture is redrawn only while something moves. At rest it accumulates up to 48 slightly
+shifted frames and then stops, which also keeps a phone cool. While things move, the resolution
+follows the frame time.
 
 To rebuild the assets (needs Blender 4 or 5, Python with numpy/scipy/scikit-image/trimesh/Pillow, and
 `npm install` in `tools/`):
@@ -247,9 +296,11 @@ radiator and retaining rails; its transparent proxy is excluded from the solid A
   by [Peter_D](https://sketchfab.com/better_peter), licensed
   [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Decimated for the web and fitted to
   the car's hubs and brakes (`tools/model/wheels_pd.py`); textures re-encoded as JPEG.
-- Day and night HDRI environments: CC0 from [Poly Haven](https://polyhaven.com) (Driving School,
-  Hansaplatz); see `web/assets/env/NOTES.md`. The studio environment is generated.
-- Brushed stainless, leather and carpet maps: CC0 scans from [ambientCG](https://ambientcg.com)
+- Outdoor HDRI environments and the showroom's concrete: CC0 from [Poly Haven](https://polyhaven.com);
+  leather, plastic, carpet, headliner cloth and asphalt: CC0 scans from
+  [ambientCG](https://ambientcg.com). Titles and authors: `web/assets/env/NOTES.md`. The showroom
+  and studio environments are generated.
+- Stainless, leather and carpet maps of the procedural model: CC0 scans from ambientCG
   (Metal009, Leather026, Carpet012), converted by `tools/tex/import_cc0.py`.
 
 - Rear bumper wordmark: DeLorean Motor Company, vector reproduction by Kilyann Le Hen

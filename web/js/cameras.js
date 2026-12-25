@@ -4,6 +4,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const EYE = { driver: new THREE.Vector3(-0.44, 0.985, -0.37), passenger: new THREE.Vector3(-0.44, 0.975, 0.37) };
 
+// head movement that brings the ignition lock into view, metres and radians
+const LEAN = { head: new THREE.Vector3(0.2, -0.12, 0.39), yaw: 0.5, pitch: -0.24, zoom: 0.78 };
+// lower body and cabin, metres in the car's frame
+const SHELL = [[[-2.15, 0, -0.95], [2.15, 0.82, 0.95]], [[-1.75, 0, -0.80], [0.85, 1.16, 0.80]]];
+
 export class CameraRig {
   constructor(camera, dom, car) {
     this.camera = camera;
@@ -25,7 +30,7 @@ export class CameraRig {
     this.orbit.addEventListener('start', () => { this.tween = null; });
     this.pointers = new Map();
     this.cine = { t: 0 };
-    this.headOffset = new THREE.Vector3();
+    this.leaning = { time: 0, k: 0 };
     this.inside = false;
     const down = e => {
       if (this.mode === 'orbit' || this.mode === 'cinematic') return;
@@ -96,15 +101,30 @@ export class CameraRig {
     this.vel.set(0, 0, 0);
   }
 
+  // look round the steering wheel at the ignition lock for some seconds
+  lean(seconds) { this.leaning.time = Math.max(this.leaning.time, seconds); }
+
   clampLook() {
     if (this.mode === 'driver' || this.mode === 'passenger') {
-      this.yaw = Math.max(-2.3, Math.min(2.3, this.yaw));
+      this.yaw = Math.max(-2.75, Math.min(2.75, this.yaw));
       this.pitch = Math.max(-1.1, Math.min(0.9, this.pitch));
     } else this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
   }
 
+  // how close the orbit may come: outside the body shell, seen from the point it turns about
+  shellDistance() {
+    const root = this.car.root, o = root.worldToLocal(this.orbit.target.clone()), d = root.worldToLocal(this.camera.position.clone()).sub(o).normalize();
+    let far = 0.25;
+    for (const [a, b] of SHELL) {
+      if (o.x < a[0] || o.x > b[0] || o.y < a[1] || o.y > b[1] || Math.abs(o.z) > b[2]) continue;
+      const t = ['x', 'y', 'z'].map((k, i) => d[k] > 1e-5 ? (b[i] - o[k]) / d[k] : d[k] < -1e-5 ? (a[i] - o[k]) / d[k] : Infinity);
+      far = Math.max(far, Math.min(...t) + 0.15);
+    }
+    return far;
+  }
+
   // world transform of the car body (seat views ride with the sprung body)
-  bodyMatrix() { this.car.body.updateMatrixWorld(); return this.car.body.matrixWorld; }
+  bodyMatrix() { this.car.body.updateWorldMatrix(true, false); return this.car.body.matrixWorld; }
 
   setMode(mode, instant = false) {
     this.resetInput();
@@ -138,9 +158,10 @@ export class CameraRig {
     const cam = this.camera;
     const from = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov };
     this.mode = 'orbit'; this.orbit.enabled = true;
-    this.orbit.target.copy(target);
-    cam.position.copy(pos);
-    cam.lookAt(target);
+    this.car.root.updateWorldMatrix(true, false);                        // the shots are given in the car's frame
+    this.orbit.target.copy(this.car.root.localToWorld(target.clone()));
+    cam.position.copy(this.car.root.localToWorld(pos.clone()));
+    cam.lookAt(this.orbit.target);
     this.fov = fov;
     this.tween = { from, t: 0, dur: 1.3,
       to: { p: cam.position.clone(), q: cam.quaternion.clone(), fov } };
@@ -157,6 +178,7 @@ export class CameraRig {
         cam.quaternion.copy(this.tween.to.q);
         cam.fov = this.tween.to.fov;
       }
+      this.orbit.minDistance = this.shellDistance();
       this.orbit.update();
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 6);
     } else if (this.mode === 'free') {
@@ -175,23 +197,28 @@ export class CameraRig {
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 8);
     } else if (this.mode === 'driver' || this.mode === 'passenger') {
       const M = this.bodyMatrix();
+      // leaning past the wheel hub: the head moves over and the eyes go to the lock, then both come back
+      const L = this.leaning, on = L.time > 0 && this.mode === 'driver';
+      L.time -= dt; L.k += ((on ? 1 : 0) - L.k) * Math.min(1, dt * (on ? 5 : 3.2));
+      if (!on && L.k < 0.002) L.k = 0;
       const configured = this.car.cameraEyes?.[this.mode];
       const eye = (configured ? new THREE.Vector3(...configured) : EYE[this.mode].clone())
-        .add(this.headOffset).applyMatrix4(M);
+        .addScaledVector(LEAN.head, L.k).applyMatrix4(M);
       cam.position.copy(eye);
       const bq = new THREE.Quaternion().setFromRotationMatrix(M);
       // base look direction: forward (+X) => camera yaw -90deg
-      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, -Math.PI / 2 + this.yaw, 0, 'YXZ'));
+      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch + LEAN.pitch * L.k, -Math.PI / 2 + this.yaw + LEAN.yaw * L.k, 0, 'YXZ'));
       cam.quaternion.copy(bq).multiply(look);
-      cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 8);
+      cam.fov += (this.fov * (1 + (LEAN.zoom - 1) * L.k) - cam.fov) * Math.min(1, dt * 8);
     } else if (this.mode === 'cinematic') {
       this.cine.t += dt;
       const t = this.cine.t;
       const a = t * 0.085 + 0.6;
       const r = 6.2 + Math.sin(t * 0.13) * 1.6;
       const h = 0.75 + (Math.sin(t * 0.07) * 0.5 + 0.5) * 1.3;
-      cam.position.set(Math.cos(a) * r, h, Math.sin(a) * r);
-      cam.lookAt(0, 0.55 + Math.sin(t * 0.11) * 0.08, 0);
+      const o = this.car.root.getWorldPosition(new THREE.Vector3());                                  // the car may be driving
+      cam.position.set(o.x + Math.cos(a) * r, h, o.z + Math.sin(a) * r);
+      cam.lookAt(o.x, 0.55 + Math.sin(t * 0.11) * 0.08, o.z);
       this.fov = 30 + Math.sin(t * 0.05) * 6;
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 2);
     }

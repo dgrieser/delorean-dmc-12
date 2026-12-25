@@ -33,6 +33,9 @@ function icon(c, name, x, y, size=24, color=INK) {
   } else if(name==='window') {
     line(c,[[-13,9],[-12,-10],[12,-10],[13,9],[-13,9]]);
     line(c,[[-8,4],[8,4]]); line(c,[[0,-5],[0,1]]);line(c,[[-3,-2],[0,-5],[3,-2]]);
+  } else if(name==='windowArrows') {
+    // hollow arrows: one end of the rocker raises the glass, the other lowers it
+    for(const s of [-1,1])line(c,[[-4,s*3],[-4,s*8],[-8,s*8],[0,s*15],[8,s*8],[4,s*8],[4,s*3],[-4,s*3]],1.6);
   } else if(name==='fan') {
     c.beginPath();c.arc(0,0,3,0,Math.PI*2);c.fill();
     for(let i=0;i<4;i++){c.rotate(Math.PI/2);c.beginPath();c.moveTo(2,-2);c.bezierCurveTo(18,-18,18,7,4,3);c.closePath();c.fill();}
@@ -42,12 +45,27 @@ function icon(c, name, x, y, size=24, color=INK) {
   c.restore();
 }
 
+// Rocker cap: a shallow dish from front to back with rolled edges, as moulded on the real switches.
+function rockerGeometry(w, l) {
+  // one skin: down the side, round the edge, across the top and down again
+  const span=(size,n)=>{const r=.0022,h=size/2,edge=[[-h,-.0055],[-h,-r],[-h+r*.12,-r*.52],[-h+r*.5,-r*.13],[-h+r,0]],out=[...edge];
+    for(let i=1;i<n;i++)out.push([-h+r+(size-2*r)*i/n,0]);
+    return out.concat(edge.map(([p,d])=>[-p,d]).reverse());};
+  const U=span(w,2),V=span(l,18),pos=[],uv=[],idx=[];
+  for(const [y,dy]of V)for(const [x,dx]of U){const t=y/(l/2);pos.push(x,y,.0046+.0026*t*t+Math.min(dx,dy));uv.push(x*28,y*28);}
+  for(let j=0;j<V.length-1;j++)for(let i=0;i<U.length-1;i++){const a=j*U.length+i,b=a+U.length;idx.push(a,a+1,b,b,a+1,b+1);}
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);g.computeVertexNormals();
+  return g;
+}
+
 function hvacArtwork(c, glow=false) {
-  c.setTransform(2,0,0,2,0,0); c.fillStyle=glow?'#000':'#151714';c.fillRect(0,0,1000,530);
+  c.setTransform(2,0,0,2,0,0); c.fillStyle=glow?'#000':'#121314';c.fillRect(0,0,1000,530);
   if(!glow) {
     let s=71;
     for(let i=0;i<26000;i++){s=(Math.imul(s,1664525)+1013904223)>>>0;const x=s%1000;s=(Math.imul(s,1664525)+1013904223)>>>0;c.fillStyle=i%2?'#ffffff05':'#0000000a';c.fillRect(x,s%530,.7,.7);}
-    c.strokeStyle='#3c3f36'; c.lineWidth=1; c.strokeRect(2,2,996,526);
+    c.strokeStyle='#313234'; c.lineWidth=1; c.strokeRect(2,2,996,526);
   }
   // Mode dial: the left-hand legends and right-hand pictograms are separate arcs.
   for(const [s,x,y] of [['DEFROST',382,179],['HEATER',383,218],['VENT',389,258],['BI-LEVEL',407,298],['NORM',437,333],['MAX',484,367],['OFF',543,367]]) {
@@ -72,8 +90,8 @@ function hvacArtwork(c, glow=false) {
 }
 
 function helpers() {
-  const plastic=new THREE.MeshStandardMaterial({color:0x20221e,roughness:.54,metalness:.03});
-  const edge=new THREE.MeshStandardMaterial({color:0x353830,roughness:.42,metalness:.08});
+  const plastic=new THREE.MeshStandardMaterial({color:0x191a1b,roughness:.54,metalness:.03});
+  const edge=new THREE.MeshStandardMaterial({color:0x252627,roughness:.46,metalness:.05});
   const recess=new THREE.MeshStandardMaterial({color:0x050605,roughness:.95});
   const ivory=new THREE.MeshStandardMaterial({color:0xc7c0a1,roughness:.65});
   const chrome=new THREE.MeshStandardMaterial({color:0x9da39e,roughness:.25,metalness:.88});
@@ -99,16 +117,23 @@ function helpers() {
   return {plastic,edge,recess,ivory,chrome,mesh,box,cylinder,torus,plane};
 }
 
-// Freeze only geometry sharing one material. The console adds a handful of draw
-// calls rather than one per vent slat, rib or molded edge. Live materials stay live.
-function batch(group) {
-  group.updateMatrixWorld(true); const inv=group.matrixWorld.clone().invert(), buckets=new Map();
-  group.traverse(o=>{
-    if(!o.isMesh)return;
-    const g=o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld));
-    const key=o.material; if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(g);
-  });
-  group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});group.clear();
+// Freeze only geometry sharing one material. The console adds a handful of draw calls rather than
+// one per vent slat, rib or molded edge. Live parts (knobs, buttons, rockers) are batched on their
+// own and stay separate nodes, so controls.js can move them.
+// Merge a group's fixed meshes into one per material; parts marked `live` keep their own node.
+export function batch(group) {
+  group.updateMatrixWorld(true);
+  const inv=group.matrixWorld.clone().invert(), buckets=new Map(), live=[];
+  const walk=o=>{
+    if(o!==group&&(o.userData.live||o.isInstancedMesh)){live.push(o);return;}
+    if(o.isMesh){
+      const g=o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld));
+      const key=o.material; if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(g);
+      o.geometry.dispose();
+    }
+    o.children.forEach(walk);
+  };
+  walk(group);group.clear();
   for(const [mat,geos]of buckets) {
     const flat=geos.map(g=>g.index?g.toNonIndexed():g);
     const geometry=mergeGeometries(flat);
@@ -116,6 +141,11 @@ function batch(group) {
     flat.forEach((g,i)=>{if(g!==geos[i])g.dispose();});
     geos.forEach(g=>g.dispose());
   }
+  for(const o of live){group.add(o);if(!o.isMesh)batch(o);}
+}
+// A movable part: its own node at the pivot, `press`/`turn` axes are local +Z (out of the panel).
+function livePart(parent,name,x,y,z=0) {
+  const g=new THREE.Group();g.name=name;g.userData.live=true;g.position.set(x,y,z);parent.add(g);return g;
 }
 
 function mount(body,name,x,y,z,tilted=true) {
@@ -146,12 +176,12 @@ export function createConsole(body, shifter) {
   const map=texture(2000,1060,c=>hvacArtwork(c));
   const glow=texture(2000,1060,c=>hvacArtwork(c,true));
   box(fascia,.200,.106,.005,0,0,-.0025);
-  const faceMaterial=new THREE.MeshStandardMaterial({map,roughness:.77,emissive:0xffe6b8,emissiveMap:glow,emissiveIntensity:0});
+  const faceMaterial=new THREE.MeshStandardMaterial({map,roughness:.92,emissive:0xffe6b8,emissiveMap:glow,emissiveIntensity:0});
   mesh(fascia,new THREE.PlaneGeometry(.200,.106),faceMaterial,0,0,.0003);
   const px=x=>(x-500)*.0002, py=y=>(265-y)*.0002;
-  function dial(x,y,angle) {
-    const g=new THREE.Group();g.position.set(px(x),py(y),0);g.rotation.z=angle;fascia.add(g);
-    cylinder(g,.0218,.002,0,0,.0005,recess);torus(g,.0207,.0006,0,0,.002,edge);
+  function dial(name,x,y,angle) {
+    cylinder(fascia,.0218,.002,px(x),py(y),.0005,recess);torus(fascia,.0207,.0006,px(x),py(y),.002,edge);
+    const g=livePart(fascia,name,px(x),py(y));g.rotation.z=angle;
     // Lathed dish gives a rounded rim, recessed face and soft inward shoulder.
     const points=[[0,.002],[.013,.002],[.017,.003],[.0193,.005],[.020,.007],[.0197,.008],[.019,.0084],[.018,.006],[.015,.004],[0,.0035]].map(p=>new THREE.Vector2(...p));
     const bowl=mesh(g,new THREE.LatheGeometry(points,64),plastic);
@@ -161,14 +191,23 @@ export function createConsole(body, shifter) {
     box(g,.0018,.010,.0007,0,.0105,.0133,ivory,.0003);
     box(g,.0013,.005,.0006,0,-.0115,.0132,ivory,.0003);
   }
-  dial(500,220,0);dial(207,395,1.12);dial(802,390,-.42);
+  dial('Ctl_HvacMode',500,220,0);dial('Ctl_HvacTemp',207,395,1.12);dial('Ctl_HvacFan',802,390,-.42);
   for(const [name,x,y]of [['headlamp',178,130],['hazard',814,130]]) {
     cylinder(fascia,.017,.002,px(x),py(y),.001,recess);
     const shape=[[0,.001],[.011,.001],[.014,.003],[.0155,.007],[.0147,.011],[.011,.013],[.0095,.011],[0,.011]].map(p=>new THREE.Vector2(...p));
-    const m=mesh(fascia,new THREE.LatheGeometry(shape,64),plastic,px(x),py(y),0);m.rotation.x=Math.PI/2;
-    cylinder(fascia,.0093,.0003,px(x),py(y),.0111,recess);
+    const g=livePart(fascia,name==='hazard'?'Ctl_Hazard':'Ctl_Headlamp',px(x),py(y));
+    const m=mesh(g,new THREE.LatheGeometry(shape,64),plastic);m.rotation.x=Math.PI/2;
+    cylinder(g,.0093,.0003,0,0,.0111,recess);
     const t=texture(256,256,c=>{c.clearRect(0,0,256,256);icon(c,name,128,128,158);});
-    plane(fascia,.016,.016,px(x),py(y),.0115,t,name+'Icon');
+    plane(g,.016,.016,0,0,.0115,t,name+'Icon',true);
+  }
+  // tell-tales along the lower edge: the printed legends light up red
+  const telltales={};
+  for(const [key,x,y,rows]of [['fan',401,440,['COOLING','FAN FAIL']],['lock',639,440,['LOCK','DOORS']],['rear',520,482,['REAR DEF.']]]) {
+    const t=texture(256,128,c=>{c.setTransform(2,0,0,2,64*2-0,0);c.fillStyle='#ff4a26';c.font=`600 15px ${FONT}`;c.textAlign='center';c.textBaseline='middle';
+      rows.forEach((s,i)=>c.fillText(s,0,rows.length>1?22.5+i*19:32));});
+    const m=new THREE.MeshStandardMaterial({color:0,transparent:true,depthWrite:false,emissive:0xffffff,emissiveMap:t,emissiveIntensity:0,blending:THREE.AdditiveBlending});
+    const p=mesh(fascia,new THREE.PlaneGeometry(128*.0002,64*.0002),m,px(x),py(y),.0007);p.name='TellTale_'+key;p.userData.live=true;telltales[key]=m;
   }
   batch(fascia);
 
@@ -194,11 +233,14 @@ export function createConsole(body, shifter) {
   // In the horizontal frame: u=-sourceY, v=sourceX, depth=sourceZ.
   cylinder(lower,.022,.003,-.063,.263,.518,recess);
   torus(lower,.020,.0008,-.063,.263,.520,chrome);
-  const lighterProfile=[[0,0],[.018,0],[.020,.004],[.020,.007],[.019,.010],[.018,.010],[.016,.007],[0,.006]].map(p=>new THREE.Vector2(...p));
-  const lighter=mesh(lower,new THREE.LatheGeometry(lighterProfile,64),plastic,-.063,.263,.520);lighter.rotation.x=Math.PI/2;
-  torus(lower,.0188,.0004,-.063,.263,.530,edge);
-  box(lower,.0045,.031,.006,-.063,.263,.531,plastic,.0015);
-  // Smoked clock lens in the recess alongside the lighter; live digits attach
+  const dimmerProfile=[[0,0],[.018,0],[.020,.004],[.020,.007],[.019,.010],[.018,.010],[.016,.007],[0,.006]].map(p=>new THREE.Vector2(...p));
+  // instrument dimmer (the photographed car carries a boost gauge in this place)
+  const dimmer=livePart(lower,'Ctl_Dimmer',-.063,.263,.520);
+  const dimmerKnob=mesh(dimmer,new THREE.LatheGeometry(dimmerProfile,64),plastic);dimmerKnob.rotation.x=Math.PI/2;
+  torus(dimmer,.0188,.0004,0,0,.010,edge);
+  box(dimmer,.0045,.031,.006,0,0,.011,plastic,.0015);
+  box(dimmer,.0013,.009,.0005,0,.0095,.0141,ivory,.0002);
+  // Smoked clock lens in the recess alongside the dimmer; live digits attach
   // to ClockFace_Pivot, so time and ignition behavior remain in ConsoleDisplays.
   box(lower,.070,.038,.005,.036,.273,.516,recess,.002);
   box(lower,.065,.033,.002,.036,.273,.519,edge,.002);
@@ -210,34 +252,39 @@ export function createConsole(body, shifter) {
   for(let i=0;i<5;i++) {
     const x=-(.0847-i*.0366);
     box(lower,.0345,.054,.004,x,-.055,.529,edge,.001);
-    const rocker=box(lower,.030,.048,.008,x,-.055,.535,plastic,.002);rocker.rotation.x=.075;
-    for(const dy of [-.020,.020])box(lower,.024,.0008,.0005,x,-.055+dy,.539,edge,.0002);
-    if(i===1||i===2||i===3) {
-      const t=texture(256,256,c=>{c.clearRect(0,0,256,256);icon(c,i===2?'rearDefrost':'window',128,128,126);});
-      const p=plane(lower,.017,.017,x,-.054,.5397,t,'ConsoleSwitchIcon');p.rotation.x=.075;
-    }
+    // the rocker tips about its own middle, 5 mm below its face
+    const working=i===1||i===2||i===3;
+    const seat=working?livePart(lower,['','Ctl_WindowL','Ctl_RearDefrost','Ctl_WindowR'][i],x,-.055,.532):lower;
+    const [rx,ry,rz]=working?[0,0,0]:[x,-.055,.532];
+    const rocker=mesh(seat,rockerGeometry(.0315,.050),plastic,rx,ry,rz);
+    if(working) {
+      const t=texture(256,256,c=>{c.clearRect(0,0,256,256);icon(c,i===2?'rearDefrost':'windowArrows',128,128,126);});
+      plane(seat,.017,.017,0,0,.0052,t,'ConsoleSwitchIcon',true);
+    } else rocker.rotation.x=.03;
   }
-  // Recessed mirror joystick with raised arrows and L/R selector legend.
-  box(lower,.049,.039,.005,.049,.017,.532,recess,.002);
-  box(lower,.039,.031,.004,.049,.017,.535,plastic,.002);
-  cylinder(lower,.010,.004,.049,.020,.539,plastic);
-  box(lower,.008,.011,.004,.049,.020,.543,plastic,.002);
-  const arrows=texture(512,384,c=>{
-    c.clearRect(0,0,512,384);label(c,'L',110,325,36);label(c,'R',398,325,36);
-    c.fillStyle=INK;
-    for(const [x,y,a]of [[256,45,0],[256,265,Math.PI],[70,155,-Math.PI/2],[442,155,Math.PI/2]]) {
-      c.save();c.translate(x,y);c.rotate(a);c.beginPath();c.moveTo(0,-12);c.lineTo(10,7);c.lineTo(-10,7);c.fill();c.restore();
-    }
-  });
-  plane(lower,.039,.029,.049,.017,.5372,arrows,'MirrorControlLegend');
-  // Ashtray: actual recessed lid, narrow border and a ribbed finger grip.
-  box(lower,.091,.164,.003,.0333,-.1903,.5465,recess,.003);
-  box(lower,.086,.159,.002,.0333,-.1903,.548,edge,.003);
-  box(lower,.082,.155,.002,.0333,-.1903,.549,plastic,.002);
-  for(let i=0;i<10;i++)box(lower,.072,.0012,.0008,.0333,-.254+i*.008,.5504,edge,.0003);
-  box(lower,.073,.015,.004,.0333,-.130,.552,plastic,.0015);
-  for(let i=0;i<5;i++)box(lower,.001,.012,.0007,.0333+(i-2)*.011,-.130,.5543,edge,.0003);
+  // Cigar lighter in its green lit ring, at the passenger's end just ahead of the rockers.
+  cylinder(lower,.0165,.004,.058,.016,.5335,recess);
+  torus(lower,.0152,.0009,.058,.016,.5358,chrome);
+  const ring=mesh(lower,new THREE.TorusGeometry(.0125,.0011,10,48),new THREE.MeshStandardMaterial({color:0x173a24,roughness:.35,emissive:0x37d07a,emissiveIntensity:0}),.058,.016,.5358);
+  ring.userData.live=true;ring.name='LighterRing';
+  const lighter=livePart(lower,'Ctl_Lighter',.058,.016,.5355);
+  const lighterProfile=[[0,0],[.0106,0],[.0108,.006],[.0113,.0085],[.0110,.0100],[.0098,.0108],[.0080,.0100],[0,.0094]].map(p=>new THREE.Vector2(...p));
+  const lighterKnob=mesh(lighter,new THREE.LatheGeometry(lighterProfile,48),plastic);lighterKnob.rotation.x=Math.PI/2;
+  const smoke=texture(128,128,c=>{c.clearRect(0,0,128,128);c.strokeStyle=INK;c.lineCap='round';line(c,[[34,84],[86,84],[86,72],[34,72],[34,84]],4);line(c,[[96,84],[96,72]],4);
+    c.lineWidth=4;c.beginPath();c.moveTo(94,60);c.bezierCurveTo(84,50,104,44,94,32);c.stroke();});
+  plane(lighter,.012,.012,0,0,.0097,smoke,'LighterIcon',true);
+  // Ashtray: slatted cover that slides rearwards in its frame, over a dark tray.
+  box(lower,.086,.160,.0012,.0333,-.1903,.5494,recess,.0005);
+  for(const x of [-.0435,.0435])box(lower,.004,.164,.0065,.0333+x,-.1903,.5525,plastic,.0012);
+  for(const y of [-.0800,.0800])box(lower,.091,.004,.0065,.0333,-.1903+y,.5525,plastic,.0012);
+  for(let i=7;i<14;i++)box(lower,.082,.0104,.0022,.0333,-.119-i*.01095,.5545,plastic,.0010);
+  const lid=livePart(lower,'Ctl_Ashtray',.0333,-.1128,.5516);           // the front half slides back under the rear half
+  for(let i=0;i<7;i++)box(lid,.082,.0104,.0026,0,-.0062-i*.01095,0,plastic,.0011);
+  box(lid,.030,.0034,.0030,0,-.0100,.0022,plastic,.0012);
   batch(lower);
+  // printed symbols on the live switches glow with the panel lighting
+  const symbols=[];
+  for(const g of [fascia,lower])g.traverse(o=>{if(o.isMesh&&o.material.emissiveMap&&o.material!==faceMaterial&&!Object.values(telltales).includes(o.material)&&!symbols.includes(o.material))symbols.push(o.material);});
 
   if(shifter) {
     const knob=new THREE.Group();knob.name='DetailedGearKnob';knob.position.set(-.0046,.1024,.0013);shifter.add(knob);
@@ -248,8 +295,8 @@ export function createConsole(body, shifter) {
     const ball=mesh(knob,new THREE.SphereGeometry(.0232,64,40),gripMaterial);ball.scale.y=.94;
     const pattern=texture(512,512,c=>{
       c.clearRect(0,0,512,512);c.strokeStyle=INK;
-      line(c,[[126,202],[126,346]],8);line(c,[[256,202],[256,346]],8);line(c,[[386,202],[386,346]],8);line(c,[[126,274],[386,274]],8);
-      for(const [s,x,y]of [['1',126,157],['3',256,157],['5',386,157],['2',126,397],['4',256,397],['R',386,397]])label(c,s,x,y,64);
+      line(c,[[178,202],[178,346]],8);line(c,[[282,202],[282,346]],8);line(c,[[386,202],[386,274],[74,274],[74,346]],8);
+      for(const [s,x,y]of [['1',178,157],['3',282,157],['5',386,157],['2',178,397],['4',282,397],['R',74,397]])label(c,s,x,y,60);
     });
     // Conform the white engraving to the crown rather than floating a flat card.
     const cap=new THREE.SphereGeometry(.02324,48,12,0,Math.PI*2,0,.42);
@@ -262,7 +309,14 @@ export function createConsole(body, shifter) {
     hvacArtwork(map.image.getContext('2d'));hvacArtwork(glow.image.getContext('2d'),true);map.needsUpdate=true;glow.needsUpdate=true;
   });
   return {faceTexture:map,glowTexture:glow,faceMaterial,ready,
-    update(sim,lights) {faceMaterial.emissiveIntensity=sim.electrics&&lights.panel ? lights.dimmer*.7 : 0;}};
+    update(sim,lights,cabin={}) {
+      faceMaterial.emissiveIntensity=lights.panel ? lights.dimmer*.7 : 0;   // from the light switch, whatever the key says
+      ring.material.emissiveIntensity=lights.panel ? .4+lights.dimmer*1.4 : 0;
+      telltales.rear.emissiveIntensity=sim.accessory&&cabin.defrost ? 2.4 : 0;
+      telltales.lock.emissiveIntensity=sim.accessory&&!cabin.locked ? 1.6 : 0;
+      telltales.fan.emissiveIntensity=sim.bulbCheck>0 ? 2.4 : 0;
+      for(const m of symbols)m.emissiveIntensity=faceMaterial.emissiveIntensity;
+    }};
 }
 
 // Green VFD clock, using polygons rather than a font that may not be installed.

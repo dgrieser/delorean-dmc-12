@@ -104,11 +104,17 @@ try {
     await click('[data-lights="2"]'); await tick(90); await visible(sides(['hl_bulb_Lo']));
     const lowHigh = await pixels(sides(['hl_bulb_Hi']));
     await click('[data-lights="3"]'); await tick(90); await visible(sides(['hl_bulb_Hi']), lowHigh);
-    assert(await page.evaluate(() => window.app.lamps.lights.lowL.intensity > 1000 && window.app.lamps.lights.highR.intensity > 5000));
+    // four-lamp system: main beam drops the low coils and lights the high coils of all four lamps
+    await visible(sides(['hl_bulb_Lo']));
+    assert(await page.evaluate(() => window.app.lamps.lights.lowL.intensity < 1 && window.app.lamps.lights.highR.intensity > 5000));
     await click('[data-lights="0"]'); await tick(120);
     await hold('#flash', true); await tick(60); await visible(sides(['hl_bulb_Hi']));
     await hold('#flash', false); await tick(120);
     assert((await intensity('hl_bulb_Hi_L')) < .01, 'Headlamp flash stuck on');
+    // the flash contact does not depend on the key
+    await click('[data-ign="0"]'); await hold('#flash', true); await tick(60);
+    assert((await intensity('hl_bulb_Hi_L')) > 20, 'Headlamp flash needs the key');
+    await hold('#flash', false); await click('[data-ign="2"]'); await tick(120);
     await click('[data-gear="R"]'); await tick(90); await visible(reverse);
     await click('[data-gear="N"]'); await tick(120);
     for (const n of reverse) assert((await intensity(n)) < .01, 'Reverse stayed on in neutral');
@@ -131,6 +137,9 @@ try {
       await click('[data-cabin="door"]'); await tick(90);
       await click(`[data-panel="${panel}"]`); await tick(180);
       for (const n of ['courtesy_', 'courtesy_rear_']) assert((await intensity(n+side)) < .01, 'Door lamp stayed on');
+      assert(await page.evaluate(() => window.app.lamps.lights.cabin.intensity > .7), 'Dome lamp went out as soon as the door closed');
+      await tick(840);
+      assert(await page.evaluate(() => window.app.lamps.lights.cabin.intensity < .01), 'Dome lamp did not go out after its delay');
       for (const n of dome) assert((await intensity(n)) < .01, 'Dome lens stayed lit with doors shut');
     }
     assert.deepEqual(errors, []);

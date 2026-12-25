@@ -1,8 +1,9 @@
 // Car rig: finds the named pivots in the packed scene, places wheels, simulates hinged
 // panels (torsion bar + gas strut + gravity), steering geometry, suspension body motion,
-// pedals / shifter / handbrake and the windscreen wipers.
+// pedals / shifter / handbrake. The windscreen wipers live in wipers.js.
 import * as THREE from 'three';
 import { initGearBoot } from './gear-boot.js';
+export { Wipers } from './wipers.js';
 
 const DEG = Math.PI / 180;
 
@@ -110,6 +111,15 @@ function lowProfile(obj, R, bead) {
   });
 }
 
+const SHIFT_E = new THREE.Euler();
+
+// Move a hinge line to (x, y) in the body's side view without moving what hangs on it.
+function rehinge(node, x, y) {
+  const dx = x - node.position.x, dy = y - node.position.y;
+  node.position.x = x; node.position.y = y;
+  for (const c of node.children) { c.position.x -= dx; c.position.y -= dy; }
+}
+
 export class Car {
   constructor(root, wheels, manifest, lib) {
     this.root = root;
@@ -126,7 +136,7 @@ export class Car {
     };
     for (const k of ['wheel', 'shifter', 'handbrake', 'clutch', 'brake', 'gas']) {
       const n = this.nodes[k];
-      if (n) n.userData.base = n.quaternion.clone();
+      if (n) { n.userData.base = n.quaternion.clone(); n.userData.baseY = n.position.y; }
     }
     // --- hinged panels (masses and spring rates are estimates for a DMC-12)
     const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -135,11 +145,12 @@ export class Car {
     const doorP = { max: 69 * DEG, I: 6.5, mgr: 108, phase: 40 * DEG, spring: doorSpring, damp: 58, handTorque: 95 };
     this.doorL = new HingedPanel(this.nodes.doorL, X, +1, doorP);
     this.doorR = new HingedPanel(this.nodes.doorR, X, -1, doorP);
-    // front-hinged bonnet on gas struts
-    this.hood = new HingedPanel(this.nodes.hood, Z, +1, { max: 58 * DEG, I: 4.2, mgr: 62, phase: 4 * DEG,
+    // bonnet on gas struts: hinged at the nose, so its rear edge rises
+    rehinge(this.nodes.hood, 1.89, 0.665);
+    this.hood = new HingedPanel(this.nodes.hood, Z, -1, { max: 55 * DEG, I: 4.2, mgr: 62, phase: 4 * DEG,
       spring: th => 66 * smooth(0.0, 0.25, th) + 12, damp: 18, handTorque: 120 });
     // louvred engine cover on gas struts
-    this.lid = new HingedPanel(this.nodes.lid, Z, -1, { max: 52 * DEG, I: 3.6, mgr: 54, phase: 8 * DEG,
+    this.lid = new HingedPanel(this.nodes.lid, Z, -1, { max: 42 * DEG, I: 3.6, mgr: 54, phase: 8 * DEG,
       spring: th => 58 * smooth(0.0, 0.3, th) + 10, damp: 16, handTorque: 110 });
     this.panels = { doorL: this.doorL, doorR: this.doorR, hood: this.hood, lid: this.lid };
 
@@ -174,7 +185,9 @@ export class Car {
     this.steerWheelAngle = 0;     // steering wheel angle (rad), + = left
     this.steerRatio = 13.0;
     this.pedal = { clutch: 0, brake: 0, gas: 0 };
+    this.clutchFoot = 0;
     this.gear = 'N';
+    this.shift = { gear: 'N', path: [], wait: 0, p: [0, 0, 0], v: [0, 0, 0] };   // lateral, fore-aft, lift
     this.handbrake = 1;
     this.susp = { pitch: 0, pitchV: 0, roll: 0, rollV: 0, heave: 0, heaveV: 0 };
     this.engineShake = 0;
@@ -282,6 +295,48 @@ export class Car {
   // three.js frame helpers: Blender (x, y, z) -> three (x, z, -y)
   static b2t(x, y, z) { return new THREE.Vector3(x, z, -y); }
 
+  // Gate positions [plane, fore-aft], planes left to right: R | 1 2 | 3 4 | 5. The lever is sprung
+  // to the 3-4 plane in neutral and has to be lifted over a stop to reach reverse.
+  static GATE = { N: [0, 0], 1: [-1, 1], 2: [-1, -1], 3: [0, 1], 4: [0, -1], 5: [1, 1], R: [-2, -1] };
+  // seconds from the clutch going down to the gear being home
+  static shiftTime(from, to) {
+    const a = Car.GATE[from] || [0, 0], b = Car.GATE[to] || [0, 0];
+    return 0.16 + 0.22 * (Math.abs(a[1]) + Math.abs(b[1])) + 0.17 * Math.abs(b[0] - a[0]) + (to === 'R' ? 0.42 : 0);
+  }
+  moveShifter(dt) {
+    const s = this.shift, node = this.nodes.shifter;
+    if (String(this.gear) !== s.gear) {
+      const b = Car.GATE[this.gear] || [0, 0], reverse = this.gear === 'R';
+      s.gear = String(this.gear); s.wait = 0.09; s.path = [];
+      if (Math.abs(s.p[1]) > 0.1 && Math.abs(s.p[0] - b[0]) > 0.1) s.path.push([Math.round(s.p[0]), 0, 0]);
+      if (reverse) s.path.push([-1, 0, 0], [-1, 0, 1], [-2, 0, 1], [-2, 0, 0]);
+      else if (Math.abs(s.p[0] - b[0]) > 0.1) s.path.push([b[0], 0, 0]);
+      s.path.push([b[0], b[1], 0]);
+    }
+    if (s.wait > 0) s.wait -= dt;
+    else if (s.path.length) {
+      // a hand pushes the lever along the gate: spring to the next corner, cut it slightly
+      for (let left = dt; left > 0; left -= 0.006) {
+        const h = Math.min(left, 0.006), to = s.path[0], last = s.path.length === 1, w = last ? 21 : 27;
+        let gap = 0;
+        for (let i = 0; i < 3; i++) {
+          s.v[i] += (w * w * (to[i] - s.p[i]) - 2 * (last ? 0.72 : 0.9) * w * s.v[i]) * h;
+          s.p[i] += s.v[i] * h;
+          gap = Math.max(gap, Math.abs(to[i] - s.p[i]));
+        }
+        if (last ? gap < 1e-4 && Math.hypot(...s.v) < 1e-2 : gap < 0.09) {
+          if (last) { s.p = [...to]; s.v = [0, 0, 0]; this.onGearHome?.(s.gear); }
+          s.path.shift();
+          if (!s.path.length) break;
+        }
+      }
+    }
+    if (!node) return;
+    node.quaternion.setFromEuler(SHIFT_E.set(s.p[0] * 0.115, 0, -s.p[1] * 0.225, 'XYZ')).premultiply(node.userData.base);
+    node.position.y = node.userData.baseY + s.p[2] * 0.009;
+    this.updateGearBoot?.();
+  }
+
   roadWheelAngles() {
     const d = this.steerWheelAngle / this.steerRatio;
     if (Math.abs(d) < 1e-4) return [d, d];
@@ -294,8 +349,8 @@ export class Car {
 
   update(dt, sim) {
     for (const p of Object.values(this.panels)) p.step(dt);
-    // window motors run only with the ignition on (~2.4 s for the full travel)
-    const powered = !sim || sim.ignition >= 2;
+    // window motors run only on the accessory relay (~2.4 s for the full travel)
+    const powered = !sim || sim.accessory;
     for (const t of Object.values(this.toll)) {
       if (powered) t.pos += Math.sign(t.target - t.pos) * Math.min(Math.abs(t.target - t.pos), dt / 2.4);
       t.mesh.position.copy(t.base).addScaledVector(t.dir, t.pos * t.travel);
@@ -313,23 +368,12 @@ export class Car {
     if (sw) sw.quaternion.copy(sw.userData.base).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.steerWheelAngle));
     // pedals (rotate about local z, pads move forward)
     const ped = (n, a) => { if (n) n.quaternion.copy(n.userData.base).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a)); };
-    ped(this.nodes.clutch, this.pedal.clutch * 0.42);
+    // the clutch command is a step: a foot takes about a tenth of a second for the travel
+    this.clutchFoot += (this.pedal.clutch - this.clutchFoot) * Math.min(1, dt * (this.pedal.clutch > this.clutchFoot ? 14 : 7));
+    ped(this.nodes.clutch, this.clutchFoot * 0.42);
     ped(this.nodes.brake, this.pedal.brake * 0.30);
     ped(this.nodes.gas, this.pedal.gas * 0.32);
-    // handbrake lever
-    ped(this.nodes.handbrake, this.handbrake * 0.42);
-    // shifter H-pattern: [lateral, fore-aft]
-    const G = { N: [0, 0], 1: [-1, 1], 2: [-1, -1], 3: [0, 1], 4: [0, -1], 5: [1, 1], R: [1, -1] };
-    const g = G[this.gear] || [0, 0];
-    this._sh = this._sh || [0, 0];
-    this._sh[0] += (g[0] - this._sh[0]) * Math.min(1, dt * 14);
-    this._sh[1] += (g[1] - this._sh[1]) * Math.min(1, dt * 14);
-    const shn = this.nodes.shifter;
-    if (shn) {
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this._sh[0] * 0.16, 0, -this._sh[1] * 0.26, 'XYZ'));
-      shn.quaternion.copy(shn.userData.base).multiply(q);
-      this.updateGearBoot?.();
-    }
+    this.moveShifter(dt);
     // suspension: body pitch/roll/heave as damped springs driven by accelerations
     const s = this.susp;
     const ax = sim ? sim.accel : 0, ay = sim ? sim.latAccel : 0;
@@ -343,136 +387,8 @@ export class Car {
     this.body.position.copy(this.bodyBase.p);
     this.body.position.y += s.heave + jitter;
     this.body.quaternion.copy(this.bodyBase.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(s.roll + jitter * 0.6, 0, s.pitch, 'XYZ')));
-    if (this.wipers) this.wipers.update(dt);
+    if (this.wipers) { this.wipers.powered = !sim || sim.electrics; this.wipers.update(dt); }
   }
 }
 
 function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
-
-// ---------------------------------------------------------------------------------------------
-// Wipers: tandem LHD pattern. Pivots on the cowl, blades park pointing to the passenger side.
-// Each blade is rebuilt every frame so it follows the curved windscreen.
-export class Wipers {
-  constructor(parent, ws, lib) {
-    this.ws = ws;
-    this.group = new THREE.Group();
-    this.group.name = 'Wipers';
-    parent.add(this.group);
-    this.mode = 'off';        // off | int | low | high
-    this.phase = 0;           // 0..1 within a wipe cycle (0 = parked)
-    this.running = false;
-    this.intDelay = 4;
-    this.wait = 0;
-    this.washing = 0;
-    this.motorLoad = 0;
-    const armMat = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.45, clearcoat: 0.3 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: 0.8 });
-    // pivot positions in Blender coords (y left)
-    this.units = [
-      { pivotY: 0.58, armL: 0.31, bladeL: 0.405, sweep: 84 * DEG, park: 2.0 * DEG },
-      { pivotY: 0.02, armL: 0.31, bladeL: 0.405, sweep: 82 * DEG, park: 1.5 * DEG },
-    ].map(u => {
-      const segs = 24;
-      const bladeGeo = new THREE.BufferGeometry();
-      bladeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(segs * 2 * 4 * 3), 3));
-      const idx = [];
-      for (let i = 0; i < segs - 1; i++) {
-        for (let k = 0; k < 4; k++) {
-          const a = i * 4 + k, b = i * 4 + ((k + 1) % 4), c = (i + 1) * 4 + k, d = (i + 1) * 4 + ((k + 1) % 4);
-          idx.push(a, c, b, b, c, d);
-        }
-      }
-      bladeGeo.setIndex(idx);
-      const blade = new THREE.Mesh(bladeGeo, rubber);
-      const armGeo = bladeGeo.clone();
-      armGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(segs * 2 * 4 * 3), 3));
-      const arm = new THREE.Mesh(armGeo, armMat);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.03, 20), armMat);
-      blade.frustumCulled = arm.frustumCulled = false;
-      blade.castShadow = arm.castShadow = cap.castShadow = true;
-      this.group.add(blade, arm, cap);
-      return Object.assign(u, { blade, arm, cap, segs });
-    });
-    this.update(0);
-  }
-
-  // windscreen surface: Blender coords. glass param (yy lateral, s up-slope from the base)
-  surf(yLeft, s, lift = 0) {
-    const w = this.ws;
-    const slope = Math.atan2(w.nx, w.nz);           // glass angle from horizontal
-    const z = w.bz + 0.022 + s * Math.sin(slope);
-    const yy = Math.abs(yLeft);
-    const x = w.bx - w.wrap * yy * yy - (z - w.bz) * w.nz / w.nx;
-    const n = new THREE.Vector3(w.nx, 0, w.nz).normalize();
-    // wrap tilts the normal sideways a little
-    n.y = -2 * w.wrap * yLeft * w.nx; n.normalize();
-    return { p: new THREE.Vector3(x + n.x * lift, yLeft + n.y * lift, z + n.z * lift), n };
-  }
-
-  setMode(m) {
-    this.mode = m;
-    if (m !== 'off') { this.running = true; this.wait = 0; }
-  }
-  wash(on) { this.washing = on ? 1 : 0; if (on) { this.running = true; this.washCycles = 3; } }
-
-  update(dt) {
-    const speed = this.mode === 'high' ? 62 / 60 : 44 / 60;    // wipe cycles per second
-    if (this.running) {
-      if (this.wait > 0) this.wait -= dt;
-      else {
-        const prev = this.phase;
-        this.phase += dt * speed;
-        if (this.phase >= 1) {
-          this.phase = 0;
-          if (this.washCycles > 0) this.washCycles--;
-          if (this.mode === 'off' && !(this.washCycles > 0)) this.running = false;
-          else if (this.mode === 'int' && !(this.washCycles > 0)) this.wait = this.intDelay;
-        }
-        if (prev === 0 && this.mode === 'off' && !(this.washCycles > 0) && !this.washing) this.running = false;
-      }
-    }
-    this.motorLoad = this.running && this.wait <= 0 ? 1 : 0;
-    // crank-rocker linkage: smooth reversal at each end
-    const a = (1 - Math.cos(this.phase * 2 * Math.PI)) / 2;
-    for (const u of this.units) this.pose(u, u.park + a * u.sweep);
-  }
-
-  pose(u, ang) {
-    // 2D unrolled glass coords: (lat, up). Park direction points to the passenger side (-y).
-    const piv = { lat: u.pivotY, up: 0 };
-    const dir = { lat: -Math.cos(ang), up: Math.sin(ang) };
-    const nrm = { lat: -dir.up, up: dir.lat };
-    const tip = { lat: piv.lat + dir.lat * u.armL, up: piv.up + dir.up * u.armL };
-    const fill = (mesh, along, w0, w1, h0, h1, lift0) => {
-      const pos = mesh.geometry.attributes.position;
-      for (let i = 0; i < u.segs; i++) {
-        const t = i / (u.segs - 1);
-        const c = along(t);
-        const S = this.surf(c.lat, c.up, lift0);
-        const S2 = this.surf(c.lat + c.wl, c.up + c.wu, lift0);
-        const side = new THREE.Vector3().subVectors(S2.p, S.p).normalize();
-        const w = w0 + (w1 - w0) * t, h = h0 + (h1 - h0) * t;
-        const corners = [[-w, 0], [w, 0], [w, h], [-w, h]];
-        corners.forEach(([sx, hy], k) => {
-          const P = S.p.clone().addScaledVector(side, sx).addScaledVector(S.n, hy);
-          pos.setXYZ(i * 4 + k, P.x, P.z, -P.y);
-        });
-      }
-      pos.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingSphere();
-    };
-    // arm: from the pivot to the tip, rising off the glass near the pivot
-    fill(u.arm, t => ({ lat: piv.lat + dir.lat * u.armL * t, up: piv.up + dir.up * u.armL * t, wl: nrm.lat * 0.01, wu: nrm.up * 0.01 }),
-      0.009, 0.006, 0.010, 0.006, 0.02);
-    // blade: centred on the arm tip, lying along the arm direction rotated slightly
-    fill(u.blade, t => {
-      return { lat: tip.lat - dir.lat * u.bladeL * 0.5 + dir.lat * u.bladeL * t, up: tip.up - dir.up * u.bladeL * 0.5 + dir.up * u.bladeL * t,
-        wl: nrm.lat * 0.01, wu: nrm.up * 0.01 };
-    }, 0.006, 0.006, 0.014, 0.014, 0.001);
-    const P = this.surf(piv.lat, piv.up, 0.012).p;
-    u.cap.position.set(P.x, P.z, -P.y);
-    const n = this.surf(piv.lat, piv.up).n;
-    u.cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(n.x, n.z, -n.y));
-  }
-}

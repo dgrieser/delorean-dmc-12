@@ -1,5 +1,6 @@
 // Procedural audio: odd-fire PRV V6 engine (90/150 deg firing intervals), starter motor,
 // relays, door latches, gas struts and wiper motor. No samples are used.
+import { RainAudio } from './rain-audio.js';
 
 class EngineDSP {
   constructor(sr) {
@@ -114,6 +115,18 @@ registerProcessor('engine-dsp', P);`;
     const hn = ctx.createBufferSource(); hn.buffer = this.noise; hn.loop = true; hn.playbackRate.value = 0.7;
     const hf = ctx.createBiquadFilter(); hf.type = 'highpass'; hf.frequency.value = 2500;
     hn.connect(hf).connect(this.hissGain).connect(this.cabinLP); hn.start();
+    // twin-tone horn: two reeds a third apart, buzzing through the grille
+    this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0;
+    const horn = ctx.createBiquadFilter(); horn.type = 'bandpass'; horn.frequency.value = 1500; horn.Q.value = 0.6;
+    for (const f of [410, 512]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(horn); o.start(); }
+    horn.connect(this.hornGain).connect(this.cabinLP);
+    // heater blower
+    this.blowGain = ctx.createGain(); this.blowGain.gain.value = 0;
+    const bn = ctx.createBufferSource(); bn.buffer = this.noise; bn.loop = true;
+    this.blowLP = ctx.createBiquadFilter(); this.blowLP.type = 'lowpass'; this.blowLP.frequency.value = 500;
+    bn.connect(this.blowLP).connect(this.blowGain).connect(this.master); bn.start();
+    this.radio = new Radio(ctx, this.noise, this.master);
+    this.rain = new RainAudio(ctx, this.noise, this.master);
     this.enabled = true;
   }
 
@@ -131,6 +144,12 @@ registerProcessor('engine-dsp', P);`;
     this.engineOut.gain.setTargetAtTime((opts.inside ? 0.65 + 0.35 * (1 - muffle) : 0.95) * opts.engineDistance, t, 0.05);
     this.wiperGain.gain.setTargetAtTime(opts.wiper * (opts.inside ? 0.05 : 0.02), t, 0.04);
     this.hissGain.gain.setTargetAtTime(opts.strut * 0.03, t, 0.03);
+    this.hornGain.gain.setTargetAtTime(opts.horn ? (opts.inside ? 0.16 : 0.34) : 0, t, opts.horn ? 0.012 : 0.03);
+    const blow = opts.blower || 0;
+    this.blowGain.gain.setTargetAtTime(blow * (opts.inside ? 0.075 : 0.004 + 0.02 * (1 - closed)), t, 0.25);
+    this.blowLP.frequency.setTargetAtTime(300 + blow * 1300, t, 0.3);
+    this.rain.update(opts.rain, opts.inside, closed);
+    this.radio.update(opts.radio, opts.inside ? 1 : 0.10 + 0.35 * (1 - closed));
   }
 
   // one-shots ---------------------------------------------------------------------------------
@@ -157,4 +176,70 @@ registerProcessor('engine-dsp', P);`;
   unlatch() { this.click(0.5, 1800, 0.03); setTimeout(() => this.click(0.3, 900, 0.05), 40); }
   key() { this.click(0.4, 4200, 0.01); setTimeout(() => this.click(0.25, 3000, 0.012), 60); }
   switchClick() { this.click(0.25, 3800, 0.008); }
+  stalk() { this.click(0.3, 2600, 0.014); setTimeout(() => this.click(0.14, 1700, 0.01), 22); }
+  gate() { this.thunk(0.16, 190, 0.06); this.click(0.2, 1500, 0.02); }
+  ratchet() { for (let i = 0; i < 6; i++) setTimeout(() => this.click(0.24, 2100 + i * 90, 0.012), 40 + i * 38); }
+}
+
+// The car radio: three invented stations played by a small sequencer, hiss between them, all
+// through the narrow band of the door speakers. No recordings are used.
+export const STATIONS = [
+  { mhz: 88.5, bpm: 104, root: 45, chords: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], bass: [0, 0, 12, 0, 0, 12, 0, 7], lead: [12, null, 15, 19, null, 17, 15, null] },
+  { mhz: 98.5, bpm: 118, root: 41, chords: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], bass: [0, 12, 0, 12, 0, 12, 0, 12], lead: [19, 16, null, 12, 14, null, 16, null] },
+  { mhz: 105.1, bpm: 86, root: 38, chords: [[0, 3, 7, 10], [5, 8, 12, 15], [10, 14, 17, 20], [3, 7, 10, 14]], bass: [0, null, 7, 0, null, 10, 12, null], lead: [null, 22, 19, null, 17, null, 15, 14] },
+];
+class Radio {
+  constructor(ctx, noise, out) {
+    this.ctx = ctx;
+    this.out = ctx.createGain(); this.out.gain.value = 0;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 150;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+    this.music = ctx.createGain(); this.hiss = ctx.createGain(); this.hiss.gain.value = 0;
+    const n = ctx.createBufferSource(); n.buffer = noise; n.loop = true; n.playbackRate.value = 1.3;
+    n.connect(this.hiss).connect(hp); this.music.connect(hp);
+    hp.connect(lp).connect(this.out).connect(out); n.start();
+    this.noise = noise; this.step = 0; this.next = 0; this.station = null;
+  }
+  note(type, midi, t, dur, level, cutoff) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12); f.type = 'lowpass'; f.frequency.value = cutoff;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f).connect(g).connect(this.music); o.start(t); o.stop(t + dur + 0.02);
+  }
+  drum(kind, t) {
+    const c = this.ctx, g = c.createGain();
+    if (kind === 'kick') {
+      const o = c.createOscillator(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.connect(g).connect(this.music); o.start(t); o.stop(t + 0.22);
+      return;
+    }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), d = kind === 'snare' ? 0.16 : 0.04;
+    s.buffer = this.noise; f.type = kind === 'snare' ? 'bandpass' : 'highpass'; f.frequency.value = kind === 'snare' ? 1800 : 7000;
+    g.gain.setValueAtTime(kind === 'snare' ? 0.3 : 0.1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(f).connect(g).connect(this.music); s.start(t, Math.random()); s.stop(t + d + 0.02);
+  }
+  update(state, room) {
+    const c = this.ctx, on = !!state?.on;
+    this.out.gain.setTargetAtTime(on ? state.volume ** 2 * 0.55 * room : 0, c.currentTime, 0.05);
+    if (!on) { this.next = 0; return; }
+    let S = STATIONS[0];
+    for (const x of STATIONS) if (Math.abs(x.mhz - state.mhz) < Math.abs(S.mhz - state.mhz)) S = x;
+    const off = Math.abs(S.mhz - state.mhz), tuned = Math.max(0, 1 - off / 0.35);
+    this.music.gain.setTargetAtTime(tuned, c.currentTime, 0.04);
+    this.hiss.gain.setTargetAtTime(0.006 + 0.16 * (1 - tuned), c.currentTime, 0.04);
+    const beat = 60 / S.bpm / 2;
+    if (!this.next || this.next < c.currentTime - 0.2 || this.station !== S) { this.next = c.currentTime + 0.05; this.station = S; }
+    while (this.next < c.currentTime + 0.25) {                  // eighth notes, scheduled a little ahead
+      const i = this.step++ % 32, t = this.next, chord = S.chords[i >> 3], k = i % 8;
+      if (tuned > 0) {
+        if (k === 0) for (const n of chord) this.note('sawtooth', S.root + 12 + n, t, beat * 8, 0.05, 1400);
+        if (S.bass[k] !== null) this.note('sawtooth', S.root - 12 + chord[0] + S.bass[k], t, beat * 0.95, 0.2, 520);
+        if (S.lead[k] !== null && i > 7) this.note('square', S.root + 12 + S.lead[k], t, beat * 1.8, 0.055, 2600);
+        if (k % 4 === 0) this.drum('kick', t);
+        if (k % 4 === 2) this.drum('snare', t);
+        this.drum('hat', t);
+      }
+      this.next += beat;
+    }
+  }
 }

@@ -1,6 +1,6 @@
 // Materials and rig settings for the separately packaged donor car.
 import * as THREE from 'three';
-import { enhance, thinGlass } from './materials.js';
+import { enhance, thinGlass, brushedSteel } from './materials.js';
 
 export async function loadDonorMaterials() {
   const response = await fetch('assets/donor/config.json');
@@ -23,35 +23,29 @@ export async function loadDonorMaterials() {
     if (spec.map && !name.includes('phong4SG')) m.map = await texture(spec.map, true);
     if (spec.emissiveMap) m.emissiveMap = await texture(spec.emissiveMap, true);
     if (spec.normalMap) { m.normalMap = await texture(spec.normalMap, false); m.normalScale.set(.6, .6); }
-    if (name.includes('phong4SG')) {
-      // CC0 Metal009 scan, with high-pass colour: fine grain, no baked highlights.
-      m.map = await texture('../tex/stainless_c.jpg', true, 6);
-      m.normalMap = await texture('../tex/stainless_n.jpg', false, 6);
-      m.roughnessMap = await texture('../tex/stainless_r.jpg', false, 6);
-      m.color.setRGB(.92, .94, .96); m.metalness = 1; m.roughness = .74;
-      m.normalScale.set(.08, .08); m.anisotropy = .28;
-      m.userData.brushedSteel = true;
-    }
+    if (name.includes('phong4SG')) brushedSteel(m);
     if (spec.detail === 'leather' || spec.detail === 'boot_leather') {
       const boot = spec.detail === 'boot_leather';
-      m.normalMap = await texture('../tex/leather_n.jpg', false, boot ? 5 : 7);
-      m.roughnessMap = await texture('../tex/leather_r.jpg', false, boot ? 5 : 7);
-      m.normalScale.setScalar(boot ? .35 : .24); m.roughness = boot ? .82 : .98;
-      m.clearcoat = .12; m.clearcoatRoughness = .52;
+      m.normalMap = await texture('../tex/cabin/hide_n.jpg', false, boot ? 5 : 6.25);     // 16 cm of hide a tile
+      m.roughnessMap = await texture('../tex/cabin/hide_r.jpg', false, boot ? 5 : 6.25);
+      m.normalScale.setScalar(boot ? .6 : .75); m.roughness = .82;
+      m.clearcoat = .35; m.clearcoatRoughness = .42;        // finished hide: dark, with a soft sheen on every roll
     }
     if (spec.detail === 'carpet') {
-      m.map = await texture('../tex/carpet_c.jpg', true, 4);
-      m.normalMap = await texture('../tex/carpet_n.jpg', false, 4);
-      m.normalScale.set(.50, .50); m.sheen = .25;
+      m.map = await texture('../tex/cabin/carpet_c.jpg', true, 4);
+      m.normalMap = await texture('../tex/cabin/carpet_n.jpg', false, 4);
+      m.normalScale.set(.6, .6); m.sheen = .25;
       m.sheenColor.setRGB(.12, .12, .13); m.sheenRoughness = 1;
     }
     if (spec.detail === 'rubber') {
-      m.normalMap = await texture('../tex/leather_n.jpg', false, 13);
-      m.normalScale.set(.10, .10);
+      m.normalMap = await texture('../tex/cabin/plastic_n.jpg', false, 8);
+      m.normalScale.set(.35, .35);
     }
     if (spec.detail === 'cloth' || spec.detail === 'webbing') {
-      m.normalMap = await texture('../tex/carpet_n.jpg', false, spec.detail === 'cloth' ? 18 : 30);
-      m.normalScale.set(.16, .16);
+      const knit = spec.detail === 'cloth';
+      if (knit) m.map = await texture('../tex/cabin/headliner_c.jpg', true, 5);
+      m.normalMap = await texture('../tex/cabin/headliner_n.jpg', false, knit ? 5 : 16);
+      m.normalScale.set(.5, .5);
     }
     if (spec.detail === 'seat_mark') {
       const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 192;
@@ -68,6 +62,7 @@ export async function loadDonorMaterials() {
       m.bumpMap = m.map; m.bumpScale = .00010;
       m.map.flipY = false; m.map.anisotropy = 8; m.alphaTest = .5;
     }
+    if (name.includes('Wheel1A')) m.specularIntensity = .4;             // porous rubber hardly shines
     if (spec.kind === 'glass') {
       Object.assign(m, { roughness: .07, envMapIntensity: .7 });
       thinGlass(m, .22); enhance(m);
@@ -83,8 +78,16 @@ export async function loadDonorMaterials() {
     m.userData.cabinTrim = spec.cabinTrim;
     // Thin overlapping trim is a poor receiver for strong vertex AO. Keep the
     // bake as soft contact shading, not a multiplier on the direct studio light.
-    m.userData.aoStr = { value: name === 'Donor_DoorSteel' ? 0 : .62 };
-    m.userData.aoDirect = { value: 0 };
+    // The outer panels keep all of it: their only baked shade is in the shut lines.
+    const panel = name.includes('phong4SG');
+    m.userData.aoStr = { value: name === 'Donor_DoorSteel' ? 0 : panel ? 1 : .62 };
+    m.userData.aoDirect = { value: panel ? .9 : 0 };
+    // dash, door cards, column: moulded vinyl grain over the atlas (triplanar, 11 tiles per metre)
+    if (name.includes('phong8SG1') || spec.detail === 'grain') {
+      m.userData.tri = { normal: await texture('../tex/cabin/plastic_n.jpg', false, 1), rough: await texture('../tex/cabin/plastic_r.jpg', false, 1), scale: 8.3, normalScale: .8 };
+      m.defines.TRI_DETAIL = '';
+      if (name.includes('phong8SG1')) m.defines.NEUTRAL = '';      // the atlas paints black trim olive
+    }
     // The same two-pose occlusion and studio-light accounting as the original car.
     if (!['glass', 'mirror', 'lamp'].includes(spec.kind)) enhance(m);
     materials[name] = m;
@@ -95,8 +98,8 @@ export async function loadDonorMaterials() {
       const kind = m.userData.cabinTrim;
       if (kind) {
         const colors = name === 'black'
-          ? { leather: [.022,.023,.025], carpet: [.045,.047,.050], piping: [.012,.013,.014] }
-          : { leather: [.18,.185,.19], carpet: [.14,.145,.15], piping: [.09,.095,.10] };
+          ? { leather: [.015,.015,.0155], carpet: [.52,.53,.56], piping: [.020,.021,.022] }
+          : { leather: [.18,.185,.19], carpet: [1.2,1.24,1.28], piping: [.09,.095,.10] };
         m.color.setRGB(...colors[kind]);
       }
     }

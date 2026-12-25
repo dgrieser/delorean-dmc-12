@@ -460,41 +460,6 @@ def seat_belts():
     return p.result()
 
 
-def rear_cabin():
-    p=Parts()
-    # Carpet shelf and split removable rear bulkhead panels. All remain below glass.
-    p.add('carpet',plate([-.84,0,.595],[1,0,0],[0,1,0],.30,1.31,.018,.014))
-    for side in [-1,1]:
-        y=side*.325
-        p.add('carpet',plate([-.984,y,.733],[0,1,0],[0,0,1],.642,.265,.018,.012))
-        p.add('carpet',plate([-.839,y,.606],[1,0,0],[0,1,0],.269,.622,.010,.009))
-        # Binding around removable carpet panels and discreet upper fasteners.
-        p.seam([[-.973,y-.31,.611],[-.973,y-.31,.85],[-.973,y+.31,.85],[-.973,y+.31,.611]],False)
-        for yy in [y-.28,y+.28]:
-            p.add('plastic',cylinder([-.971,yy,.837],[-.964,yy,.837],.008,16))
-            p.add('metal',cylinder([-.963,yy,.837],[-.961,yy,.837],.003,12))
-    p.add('carpet',plate([-.67,0,.575],[0,1,0],[0,0,1],1.29,.055,.016,.008))
-    return p.result()
-
-
-def sill_details():
-    p=Parts()
-    for side in [-1,1]:
-        y=side*.738
-        # Match the fixed jamb's rising inner return, not the lower exterior seam.
-        cross=np.array([0,1,-side*.391]);cross/=np.linalg.norm(cross)
-        normal=np.cross([1,0,0],cross);center=np.array([.035,y,.351])
-        p.add('plastic',plate(center,[1,0,0],cross,.76,.088,.006,.008))
-        # Five longitudinal raised ribs on the step plate, visible in studio 12.
-        for dy in np.linspace(-.031,.031,5):
-            p.add('plastic',tube([center+[-.361,0,0]+cross*dy+normal*.0045,
-                                  center+[.361,0,0]+cross*dy+normal*.0045],.0015))
-        for x in [-.322,.392]:
-            c=center+np.array([x-.035,0,0])+normal*.003
-            p.add('metal',cylinder(c,c+normal*.002,.0032,12))
-    return p.result()
-
-
 def rear_plate():
     """Studio Michigan plate, with real thickness, dark backing and fixings."""
     p=Parts();u=np.array([0,-1,0]);up=np.array([.28,0,.96]);normal=np.cross(u,up)

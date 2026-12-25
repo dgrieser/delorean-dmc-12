@@ -4,12 +4,12 @@ const KEY = 'dmc12.panelHeight';
 
 export function initPanel(rack, grip) {
   const gripH = () => grip.offsetHeight + 6;
-  const fab = document.querySelector('.fab');
+  const corner = [...document.querySelectorAll('.fab, #ui-toggle')];
   const maxH = () => {
-    // keep the latch clear of the corner buttons when the panel spans under them (phones)
+    // keep the latch clear of the corner buttons above the panel
     let top = 12;
-    const r = rack.getBoundingClientRect(), f = fab?.getBoundingClientRect();
-    if (f && f.width && f.left < r.right && f.right > r.left) top = f.bottom + 8;
+    const r = rack.getBoundingClientRect();
+    for (const f of corner.map(c => c.getBoundingClientRect())) if (f.width && f.left < r.right && f.right > r.left) top = Math.max(top, f.bottom + 8);
     return Math.max(gripH(), innerHeight - parseFloat(getComputedStyle(rack).bottom || '12') - top);
   };
   const narrow = () => matchMedia('(max-width: 720px)').matches;

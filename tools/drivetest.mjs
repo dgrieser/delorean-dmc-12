@@ -1,7 +1,7 @@
 // Clicks through the control rack in the live app and reports state + errors.
 // Time is advanced with app.tick() so the test does not depend on the (software) frame rate.
 import { chromium } from 'playwright-core';
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--enable-features=Vulkan', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
@@ -40,5 +40,14 @@ await click('[data-gear="R"]'); await hold('#throttle', 2); await snap('reversin
 await hold('#brake', 2); await click('[data-gear="N"]'); await tick(1); await snap('neutral');
 const cam = await page.evaluate(() => window.app.camera.position.toArray().map(v => +v.toFixed(2)));
 console.log('camera', cam);
+// every exterior view rides along, and leaving drive mode brings camera and car back together
+const near = () => page.evaluate(() => { window.app.tick(120); const a = window.app; return a.car.root.worldToLocal(a.camera.position.clone()).length(); });
+await click('[data-gear="3"]'); await page.evaluate(() => { window.app.sim.speed = 20; }); await tick(3);
+for (const [view, act] of [['orbit', () => click('[data-cam="orbit"]')], ['wheel shot', () => click('[data-shot="wheel"]')], ['cinematic', () => click('[data-cam="cinematic"]')],
+  ['free', () => click('[data-cam="free"]')], ['drive off', () => click('#drive')]]) {
+  await act(); const d = await near();
+  if (!(d < 14)) errors.push(`${view}: camera is ${d.toFixed(0)} m from the car`);
+}
 console.log('ERRORS:', errors.length ? errors.join('\n') : 'none');
 await browser.close();
+if (errors.length) process.exit(1);

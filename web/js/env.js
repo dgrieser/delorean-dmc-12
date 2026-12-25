@@ -1,63 +1,58 @@
-// Environment presets: studio / day / night. HDR lighting, grounded backdrop, sun,
+// Environment presets: showroom, studio and four photographed places. HDR lighting, grounded backdrop, sun,
 // contact shadows, light-receiving ground (for the car's own lamps) and a glossy studio floor.
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { bindShade, SHADE } from './shading.js';
+import { Showroom, ROOM, makeFloor } from './stage.js';
+import { litBackdrop, litShadow, litWalls } from './lamp-optics.js';
 import { fetchBinary } from './fetchbin.js';
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
-import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
+import { groundedBackdrop, backdropShader } from './groundproj.js';
 
-// Day and night: photographic HDRIs (CC0, Poly Haven: driving_school, hansaplatz). The
+// Day, sunset, dusk, night: photographic HDRIs (CC0, Poly Haven, see assets/env/NOTES.md). The
 // over-bright key light (sun / lamp) was clamped out of each map by tools/tex/prep_hdri.py; its
 // measured direction and irradiance (assets/env/env.json) drive a shadow-casting DirectionalLight
 // instead, and a ground-projected 4k backdrop shows the place. Studio: a procedural car studio
 // (tools/tex/studio_env.py: overhead softbox, strip boxes, shaded floor) lights the car while a
 // white cyclorama set is what the camera sees, as in the studio reference photos.
 export const PRESETS = {
-  studio: { hdr: 'studio.hdr', exposure: 0.62, envIntensity: 1.0, keyScale: 1.0, keySpec: 0, shadowRadius: 14, cyc: true, followCamera: true,
-            ground: { kind: 'studio', color: [0.60, 0.60, 0.60], rough: 0.55, refl: 0.10, env: 1.0 }, bg: { color: [0.45, 0.45, 0.46] }, bloom: 0.12 },
-  day: { hdr: 'day.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, shadowRadius: 2,
-         backdrop: { jpg: 'day_bg.jpg', height: 1.65, radius: 140 },
-         ground: { kind: 'asphalt', color: [0.62, 0.60, 0.58], rough: 0.92, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, bloom: 0.08, fog: [70, 480] },
-  night: { hdr: 'night.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 5,
-           backdrop: { jpg: 'night_bg.jpg', height: 1.65, radius: 90 },
-           ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, bloom: 0.5, fog: [40, 380] },
+  showroom: { exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, keySpec: 0, shadowRadius: 170, room: true, maxDistance: 10,
+              metaOverride: { keyDir: [0.05, 1, 0.10], keyIrradiance: [1.7, 1.64, 1.55] },
+              ground: { kind: 'polished', color: [0.034, 0.034, 0.035], rough: 0.6, refl: 2.4, blur: 0.045, env: 0.55, mottle: 0.7, pool: [2.0, 0.6, 3.4, 1] },
+              bg: { color: [0.01, 0.01, 0.012] }, grade: { bloom: 0.05 } },
+  studio: { hdr: 'studio.hdr', exposure: 0.62, envIntensity: 1.25, keyScale: 1.0, keySpec: 0, shadowRadius: 90, cyc: true, followCamera: true,
+            ground: { kind: 'studio', color: [0.78, 0.78, 0.78], rough: 0.55, refl: 0.8, blur: 0.12, env: 1.0 }, bg: { color: [0.45, 0.45, 0.46] }, cabinExposure: 1.5,
+            grade: { exposure: 2.15, contrast: 1.72, bloom: 0.035 } },
+  day: { hdr: 'day.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, shadowRadius: 26,
+         backdrop: { jpg: 'day_bg', radius: 60 }, cabinGain: 1.5,
+         ground: { kind: 'asphalt', color: [0.62, 0.60, 0.58], rough: 0.92, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.6,
+         grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.035 } },
+  sunset: { hdr: 'sunset.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 0.95, keySpec: 0.8, shadowRadius: 30,
+         metaOverride: { keyIrradiance: [11.7, 8.2, 4.3] },     // the camera's white balance takes some of the orange out
+         backdrop: { jpg: 'sunset_bg', radius: 60 }, cabinGain: 1.5,
+         ground: { kind: 'asphalt', color: [0.52, 0.50, 0.48], rough: 0.9, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.7,
+         grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.06 } },
+  dusk: { night: true, hdr: 'dusk.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 40,
+           backdrop: { jpg: 'dusk_bg', radius: 60 }, cabinGain: 1.6,
+           ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
+           grade: { exposure: 1.0, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
+  night: { night: true, hdr: 'night.hdr', exposure: 1.0, envIntensity: 0.72, keyScale: 2.2, shadowRadius: 40,
+           backdrop: { jpg: 'night_bg', radius: 60, lampTop: -0.2 }, cabinGain: 3.2,
+           ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
+           grade: { exposure: 1.3, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
 };
 
-// procedural asphalt (albedo detail + roughness variation), tiles every ASPH_TILE metres
-const ASPH_TILE = 3.0;
+// photographed asphalt (CC0), tiles every ASPH_TILE metres
+const ASPH_TILE = 2.0;
 function asphaltTextures() {
-  const N = 1024;
-  const c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d');
-  const img = g.createImageData(N, N);
-  const r = document.createElement('canvas'); r.width = r.height = N;
-  const gr = r.getContext('2d');
-  const rimg = gr.createImageData(N, N);
-  let s = 1234567;
-  const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
-  // value noise (periodic) for patches
-  const P = 32, grid = new Float32Array(P * P).map(() => rnd());
-  const vn = (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
-    const a = grid[(yi % P) * P + (xi % P)], b = grid[(yi % P) * P + ((xi + 1) % P)];
-    const cc = grid[((yi + 1) % P) * P + (xi % P)], d = grid[((yi + 1) % P) * P + ((xi + 1) % P)];
-    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-    return a + (b - a) * u + (cc - a) * v + (a - b - cc + d) * u * v;
+  const mk = (file, srgb) => {
+    const t = new THREE.TextureLoader().load('assets/tex/ground/' + file);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
   };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const patch = vn(x / N * P, y / N * P) * 0.6 + vn(x / N * P * 0.25 % P, y / N * P * 0.25 % P) * 0.4;
-    const grain = rnd();
-    const stone = grain > 0.985 ? 1.6 : grain > 0.93 ? 1.25 : grain < 0.05 ? 0.55 : 1.0;
-    const v = Math.min(255, (120 + patch * 50 - 25) * stone * (0.85 + rnd() * 0.3));
-    const i = (y * N + x) * 4;
-    img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v * 1.03; img.data[i + 3] = 255;
-    const rv = Math.min(255, 150 + (1 - patch) * 70 + (stone > 1.2 ? -60 : 0) + rnd() * 30);
-    rimg.data[i] = rv; rimg.data[i + 1] = rv; rimg.data[i + 2] = rv; rimg.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0); gr.putImageData(rimg, 0, 0);
-  const mk = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
-  return { map: mk(c, true), rough: mk(r, false) };
+  return { map: mk('asphalt_c.jpg', true), rough: mk('asphalt_r.jpg', false), normal: mk('asphalt_n.jpg', false) };
 }
 
 // painted parking-bay lines around the car (decal plane)
@@ -82,12 +77,15 @@ function bayLines() {
   return m;
 }
 
+// always a fog object, so that driving off does not recompile every material
+const NO_FOG = new THREE.Fog(0, 1e6, 2e6);
+
 export class Environment {
   get presets() { return PRESETS; }
   constructor(renderer, scene, opts = {}) {
     this.lite = !!opts.lite;
     this.renderer = renderer;
-    this.scene = scene;
+    this.scene = scene; scene.fog = NO_FOG;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.cache = {};
     this.group = new THREE.Group();
@@ -109,39 +107,31 @@ export class Environment {
 
     // studio floor / drive-mode asphalt: lit ground with optional planar reflection
     this.asphalt = asphaltTextures();
-    this.floor = makeGlossFloor(renderer);
+    this.floor = makeFloor(renderer, { lite: opts.lite });
     this.group.add(this.floor.mesh);
+    this.showroom = new Showroom();
+    this.group.add(this.showroom.group);
+    litWalls(this.showroom.shell.material);
     this.cyc = makeCyc();
     this.group.add(this.cyc);
     this.bay = bayLines();
     this.bay.visible = false;
     this.group.add(this.bay);
 
-    // projected backdrop scenes: shadow catcher + a ground that only the car's own lamps light
+    // projected backdrop scenes: shadow catcher (the car's own lamps light the backdrop, lamp-optics.js)
     const cm = new THREE.ShadowMaterial({ opacity: 0.6, color: 0x000000, depthWrite: false });
     cm.onBeforeCompile = sh => {
+      bindShade(sh);
       // only the key light's shadow: the headlight spots' maps must not darken the photo ground
       sh.fragmentShader = sh.fragmentShader.replace('#include <shadowmask_pars_fragment>',
         THREE.ShaderChunk.shadowmask_pars_fragment.replace('#if NUM_SPOT_LIGHT_SHADOWS > 0', '#if 0').replace('#if NUM_POINT_LIGHT_SHADOWS > 0', '#if 0'));
     };
-    this.catcher = new THREE.Mesh(new THREE.CircleGeometry(30, 64), cm);
+    this.catcher = new THREE.Mesh(new THREE.CircleGeometry(30, 64), litShadow(cm));
     this.catcher.rotation.x = -Math.PI / 2;
     this.catcher.position.y = 0.001;
     this.catcher.receiveShadow = true;
     this.catcher.renderOrder = 1;
     this.group.add(this.catcher);
-    const lg = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.09, 0.09, 0.095, THREE.LinearSRGBColorSpace), roughness: 0.5,
-      envMapIntensity: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    lg.onBeforeCompile = sh => {
-      // directional (sun / lamp) light is already in the photo: only spot + point lights add
-      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>',
-        THREE.ShaderChunk.lights_fragment_begin.replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0'));
-    };
-    this.lampGround = new THREE.Mesh(new THREE.CircleGeometry(40, 64), lg);
-    this.lampGround.rotation.x = -Math.PI / 2;
-    this.lampGround.position.y = 0.0015;
-    this.lampGround.renderOrder = 2;
-    this.group.add(this.lampGround);
     this.shadowPlane = this.catcher;
 
     this.contact = new ContactShadow(renderer, 6.0, 3.2, 1024);
@@ -167,6 +157,7 @@ export class Environment {
   async load(name) {
     if (this.cache[name]) return this.cache[name];
     const P = PRESETS[name];
+    if (P.room) return this.cache[name] = { env: this.showroom.environment(this.pmrem, SHADE.uProbe.value), hdr: null, bg: null, rigs: null };
     const hdr = await this.loadHDR(P.hdr);
     const env = this.pmrem.fromEquirectangular(hdr).texture;
     // the studio's per-angle rigs (tools/tex/studio_env.py), blended by the camera's azimuth
@@ -175,10 +166,9 @@ export class Environment {
     if (list?.length) rigs = await Promise.all(list.map(async ([az, file]) => ({ az, tex: await this.loadHDR(file) })));
     let bg = null;
     if (P.backdrop) {
-      bg = await new THREE.TextureLoader().loadAsync('assets/env/' + P.backdrop.jpg);
+      bg = await new THREE.TextureLoader().loadAsync('assets/env/' + P.backdrop.jpg + (this.lite ? '_4096' : '') + '.jpg');
       bg.colorSpace = THREE.SRGBColorSpace;
-      bg.mapping = THREE.EquirectangularReflectionMapping;
-      bg.anisotropy = 8;
+      bg.anisotropy = 16;
     }
     this.cache[name] = { hdr, env, bg, rigs };
     return this.cache[name];
@@ -196,7 +186,7 @@ export class Environment {
     if (this.rigKey !== undefined && Math.abs(key - this.rigKey) < 0.015) return;
     this.rigKey = key;
     if (!this.rigPass) {
-      const [w, h] = this.lite ? [512, 256] : [1024, 512];
+      const [w, h] = [1024, 512];           // same size as the other maps: another one recompiles every material
       const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false,
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       rt.texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -226,12 +216,13 @@ export class Environment {
   async set(name, extras = {}) {
     const P = PRESETS[name];
     const [{ hdr, env, bg, rigs }, meta] = await Promise.all([this.load(name), this.meta]);
-    const M = P.metaOverride || meta[name] || {};
+    const M = { ...meta[name], ...P.metaOverride };
     const scene = this.scene;
     scene.environment = env;
     this.rigs = rigs;
     this.rigKey = undefined;
     scene.environmentIntensity = P.envIntensity;
+    SHADE.uCabinGain.value = P.cabinGain || 1;            // eyes adapted to the dark cabin
     this.renderer.toneMappingExposure = P.exposure * (extras.exposureScale || 1);
     // key light from the measured HDR data
     let kd = new THREE.Vector3(...(M.keyDir || [0.3, 0.9, 0.3])).normalize();
@@ -279,19 +270,19 @@ export class Environment {
     const projected = !!(P.backdrop && this.bgTex && !this.driving);
     if (this.skybox) { this.group.remove(this.skybox); this.skybox.geometry.dispose(); this.skybox.material.dispose(); this.skybox = null; }
     if (projected) {
-      const B = P.backdrop;
-      this.skybox = new GroundedSkybox(this.bgTex, B.height, B.radius, 96);
-      this.skybox.position.y = B.height - 0.001;
-      // the jpeg holds srgb(L * k): scale back to scene radiance so exposure / tone mapping match
-      const k = 1 / ((P.metaOverride?.backdropScale) || (this.metaCache?.[this.current]?.backdropScale) || (this.current === 'day' ? 0.32 : 1.6));
-      this.skybox.material.color.setScalar(k);
+      const B = P.backdrop, M = this.metaCache?.[this.current] || {};
+      this.skybox = groundedBackdrop(this.bgTex, { height: M.height ?? 1.6, radius: B.radius, ground: M.ground, offset: M.offset });
+      backdropShader(this.skybox.material, M.backdropCurve, this.asphalt.map);
+      if (P.night) litBackdrop(this.skybox.material, { curve: M.backdropCurve, top: B.lampTop });
+      // the jpeg holds a scaled, compressed radiance: undo it so exposure and grading match the car
+      this.skybox.material.color.setScalar(1 / (M.backdropScale || 1));
       this.skybox.renderOrder = -1;
       this.group.add(this.skybox);
       scene.background = null;
-      scene.fog = null;
-    } else if (P.cyc && !this.driving) {
+      scene.fog = NO_FOG;
+    } else if ((P.cyc || P.room) && !this.driving) {
       scene.background = new THREE.Color().setRGB(...P.bg.color, THREE.LinearSRGBColorSpace);
-      scene.fog = null;
+      scene.fog = NO_FOG;
     } else {
       scene.background = this.hdrTex;
       scene.backgroundBlurriness = P.bg.blur ?? 0;
@@ -299,11 +290,11 @@ export class Environment {
       if (P.fog && this.driving) {
         const hc = horizonColor(this.hdrTex);
         scene.fog = new THREE.Fog(new THREE.Color().setRGB(hc[0], hc[1], hc[2], THREE.LinearSRGBColorSpace), P.fog[0], P.fog[1]);
-      } else scene.fog = null;
+      } else scene.fog = NO_FOG;
     }
     // floor: studio gloss always; asphalt only while driving through a projected scene
     const G = P.ground, fm = this.floor.mesh.material;
-    const showFloor = G.kind === 'studio' || !projected;
+    const showFloor = G.kind !== 'asphalt' || !projected;
     this.floor.mesh.visible = showFloor;
     fm.color.setRGB(...G.color, THREE.LinearSRGBColorSpace);
     fm.roughness = G.rough;
@@ -311,13 +302,21 @@ export class Environment {
     const asph = G.kind === 'asphalt';
     fm.map = asph ? this.asphalt.map : null;
     fm.roughnessMap = asph ? this.asphalt.rough : null;
+    fm.normalMap = asph ? this.asphalt.normal : null;
     fm.needsUpdate = true;
-    this.floor.uniforms.uReflStrength.value = this.lite ? 0 : G.refl;
+    const U = this.floor.uniforms;
+    U.uReflStrength.value = G.refl;
+    U.uReflRough.value = G.blur ?? 0.2;
+    U.uMottle.value = G.mottle ?? 0;
+    U.uEnvSpec.value = G.refl > 0 ? 0 : 1;           // the planar reflection replaces the generic one
+    U.uPool.value.fromArray(G.pool || [0, 0, 1, 0]);
+    this.showroom.group.visible = !!P.room && !this.driving;
+    SHADE.uBoxMin.value.set(-ROOM.x, 0, -ROOM.z, this.showroom.group.visible ? 1 : 0);
+    SHADE.uBoxMax.value.set(ROOM.x, ROOM.h, ROOM.z);
     this.floor.uniforms.uWorldUV.value = asph ? 1 / ASPH_TILE : 0;
     this.cyc.visible = !!P.cyc && !this.driving;
     this.catcher.visible = projected;
-    this.catcher.material.opacity = this.current === 'night' ? 0.45 : 0.62;
-    this.lampGround.visible = projected && this.current === 'night';
+    this.catcher.material.opacity = P.night ? 0.45 : 0.62;
     this.bay.visible = false;
   }
 }
@@ -422,77 +421,8 @@ function makeCyc() {
   }
   pts.push(new THREE.Vector2(R0 + cove, top));
   const geo = new THREE.LatheGeometry(pts, 96);
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.60, 0.60, 0.60, THREE.LinearSRGBColorSpace), roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 1.0 });
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.78, 0.78, 0.78, THREE.LinearSRGBColorSpace), roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 1.0 });
   const m = new THREE.Mesh(geo, mat);
   m.visible = false;
   return m;
-}
-
-// Floor with a blurred planar reflection of the scene (white cyc floor in the studio, asphalt
-// while driving)
-function makeGlossFloor(renderer) {
-  const size = 60;
-  const rtSize = new THREE.Vector2(768, 768);
-  const rt = new THREE.WebGLRenderTarget(rtSize.x, rtSize.y, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.012, 0.013, 0.015, THREE.LinearSRGBColorSpace), roughness: 0.3, metalness: 0, envMapIntensity: 0.22 });
-  const uniforms = { tReflect: { value: rt.texture }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0.55 }, uWorldUV: { value: 0 } };
-  mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uReflMatrix; varying vec4 vReflUv; uniform float uWorldUV;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvReflUv = uReflMatrix * modelMatrix * vec4( transformed, 1.0 );')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#if defined( USE_MAP ) || defined( USE_ROUGHNESSMAP )\n{ vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz; vec2 wuv = wp.xz * uWorldUV;\n#ifdef USE_MAP\nvMapUv = wuv;\n#endif\n#ifdef USE_ROUGHNESSMAP\nvRoughnessMapUv = wuv;\n#endif\n}\n#endif');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tReflect; uniform float uReflStrength; varying vec4 vReflUv;')
-      .replace('#include <opaque_fragment>', `
-        vec2 ruv = vReflUv.xy / vReflUv.w;
-        vec3 refl = vec3(0.0);
-        float lod = 2.2;
-        refl += textureLod(tReflect, ruv, lod).rgb * 0.4;
-        refl += textureLod(tReflect, ruv + vec2(0.0, 0.006), lod + 0.6).rgb * 0.3;
-        refl += textureLod(tReflect, ruv + vec2(0.0, 0.014), lod + 1.2).rgb * 0.3;
-        float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(normalize(vViewPosition), -normal) * -1.0, 0.0, 1.0), 5.0);
-        float dist = length(vReflUv.xy / vReflUv.w - 0.5);
-        outgoingLight += refl * uReflStrength * mix(0.12, 1.0, fres) * (1.0 - roughnessFactor * 0.6);
-        #include <opaque_fragment>`);
-  };
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(450, 128), mat);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.receiveShadow = true;
-  const mirrorCam = new THREE.PerspectiveCamera();
-  const tmp = new THREE.Vector3();
-  const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-  function update(scene, camera) {
-    if (!mesh.visible || uniforms.uReflStrength.value <= 0) return;
-    mirrorCam.copy(camera);
-    // reflect camera about y=0
-    mirrorCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
-    const look = camera.getWorldDirection(tmp);
-    mirrorCam.up.set(0, -1, 0);
-    mirrorCam.lookAt(mirrorCam.position.x + look.x, mirrorCam.position.y - look.y, mirrorCam.position.z + look.z);
-    mirrorCam.updateMatrixWorld();
-    mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
-    // oblique clip plane at y=0 so nothing below the floor leaks in
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0).applyMatrix4(mirrorCam.matrixWorldInverse);
-    const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
-    const P = mirrorCam.projectionMatrix, q = new THREE.Vector4();
-    q.x = (Math.sign(clip.x) + P.elements[8]) / P.elements[0];
-    q.y = (Math.sign(clip.y) + P.elements[9]) / P.elements[5];
-    q.z = -1.0; q.w = (1.0 + P.elements[10]) / P.elements[14];
-    clip.multiplyScalar(2.0 / clip.dot(q));
-    P.elements[2] = clip.x; P.elements[6] = clip.y; P.elements[10] = clip.z + 1.0; P.elements[14] = clip.w;
-    uniforms.uReflMatrix.value.copy(bias).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
-    mesh.visible = false;
-    const hidden = [];
-    scene.traverse(o => { if (o.userData.interior && o.visible) { o.visible = false; hidden.push(o); } });
-    const prev = renderer.getRenderTarget();
-    const sm = renderer.shadowMap.needsUpdate;
-    renderer.shadowMap.needsUpdate = false;
-    renderer.setRenderTarget(rt);
-    renderer.clear();
-    renderer.render(scene, mirrorCam);
-    renderer.setRenderTarget(prev);
-    renderer.shadowMap.needsUpdate = sm;
-    for (const o of hidden) o.visible = true;
-    mesh.visible = true;
-  }
-  return { mesh, update, uniforms };
 }

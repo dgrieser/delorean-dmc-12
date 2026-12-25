@@ -1,6 +1,8 @@
 // PBR material library for the DMC-12. Materials are looked up by the names written
 // by the asset pipeline (tools/model/manifest.py) and by the wheel/interior builds.
 import * as THREE from 'three';
+import { bindShade } from './shading.js';
+import { addWater } from './wet.js';
 
 const loader = new THREE.TextureLoader();
 const cache = {};
@@ -232,6 +234,7 @@ export function enhance(mat, tri = null) {
   if (tri) mat.userData.tri = tri;
   const T = mat.userData.tri;
   mat.onBeforeCompile = sh => {
+    bindShade(sh);
     sh.uniforms.uAOOpen = AO.open;
     sh.uniforms.uAOStr = mat.userData.aoStr || AO.strength;
     sh.uniforms.uAODirect = mat.userData.aoDirect || AO.direct;
@@ -271,10 +274,34 @@ export function enhance(mat, tri = null) {
           reflectedLight.indirectSpecular *= computeSpecularOcclusion( dotNVao, ambientOcclusion, material.roughness );
         #endif
       }`);
+    f = f.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef NEUTRAL
+      { // weakly tinted greys become grey; printed colours stay
+        float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, smoothstep(0.25, 0.55, (hi - lo) / max(hi, 1e-4)));
+      }
+      #endif`);
     if (F) {
       f = f.replace('#include <common>', '#include <common>\nvarying float vFascia; uniform vec3 uFasciaTint; uniform float uFasciaRough;')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), uFasciaTint, vFascia);')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = min(roughnessFactor * mix(1.0, uFasciaRough, vFascia), 1.0);');
+    }
+    if (mat.userData.brushedSteel) {
+      // stainless: the scratches tilt the surface across the grain and vary its gloss; the panels'
+      // slight unevenness bends long reflections the way pressed sheet metal does
+      v = v.replace('#include <common>', '#include <common>\nvarying vec2 vSteel;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSteel = uv;');
+      f = f.replace('#include <common>', '#include <common>\nvarying vec2 vSteel; uniform sampler2D uSteelStreak;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec4 fine = texture2D(uSteelStreak, vSteel * vec2(1.7, 7.0)), wide = texture2D(uSteelStreak, vSteel.xy * vec2(0.41, 1.63) + 0.37);
+          float blotch = texture2D(uSteelStreak, vSteel * vec2(0.23, 0.31) + 0.11).b - 0.5;
+          vec2 w = vSteel * vec2(5.1, 7.3);
+          vec2 wave = vec2(sin(w.x + 1.7 * sin(w.y * 0.61)), cos(w.y + 1.3 * sin(w.x * 0.47)));
+          normal = normalize(normal + tbn[1] * ((fine.r - 0.5) * 0.24 + (wide.r - 0.5) * 0.12 + wave.y * 0.0030) + tbn[0] * wave.x * 0.0022);
+          roughnessFactor = clamp(roughnessFactor * (1.0 + (fine.g - 0.5) * 0.55 + (wide.g - 0.5) * 0.35 + blotch * 0.45), 0.05, 1.0);
+          diffuseColor.rgb *= 1.0 + (fine.g - 0.5) * 0.16 + (wide.g - 0.5) * 0.12;
+        }`);
     }
     if (T) {
       const { normal, rough, color, scale, normalScale, roughMul = 1 } = T;
@@ -311,9 +338,15 @@ export function enhance(mat, tri = null) {
           tZ = vec3(tZ.xy + nO.xy, abs(tZ.z) * nO.z);
           vec3 nB = normalize(tX.zyx * w.x + tY.xzy * w.y + tZ.xyz * w.z);
           vec3 nV = normalize(mat3(vNM0, vNM1, vNM2) * nB);
-          normal = gl_FrontFacing ? nV : -nV;
+          #ifdef TRI_DETAIL
+            // grain on top of the material's own normal map
+            normal = normalize(normal + (nV - normalize(mat3(vNM0, vNM1, vNM2) * nO)) * (gl_FrontFacing ? 1.0 : -1.0));
+          #else
+            normal = gl_FrontFacing ? nV : -nV;
+          #endif
         }`);
     }
+    if (!mat.userData.thin) [v, f] = addWater(sh, v, f);        // beads and runnels in the rain (rain.js)
     // guard: a NaN pixel would be smeared over the whole frame by the bloom mip chain
     f = f.replace(/}\s*$/, '  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n}');
     if (mat.userData.thin) {
@@ -327,9 +360,20 @@ export function enhance(mat, tri = null) {
     sh.vertexShader = v;
     sh.fragmentShader = f;
   };
-  const key = (mat.userData.thin ? 'thin' : '') + (mat.userData.fascia ? 'fascia' : '') + 'enh' + (T ? 't' + (T.normal ? 'n' : '') + (T.rough ? 'r' : '') + (T.color ? 'c' : '') : '');
+  const key = (mat.userData.thin ? 'thin' : '') + (mat.userData.brushedSteel ? 'steel' : '') + (mat.userData.fascia ? 'fascia' : '') + 'enh' + (T ? 't' + (T.normal ? 'n' : '') + (T.rough ? 'r' : '') + (T.color ? 'c' : '') : '');
   mat.customProgramCacheKey = () => key;
   return mat;
+}
+
+// Grain direction, stretch and colour of bare stainless (see the `steel` patch above and the
+// reflection sampling in shading.js). The tangent runs along the grain, so the stretch turns 90°.
+export function brushedSteel(m, { color = [0.60, 0.585, 0.56], roughness = 0.17, stretch = 0.24 } = {}) {
+  m.map = m.normalMap = m.roughnessMap = null;
+  m.color.setRGB(...color, THREE.LinearSRGBColorSpace);
+  m.metalness = 1; m.roughness = roughness;
+  m.anisotropy = stretch; m.anisotropyRotation = Math.PI / 2;
+  m.userData.brushedSteel = true;
+  return m;
 }
 
 export function thinGlass(mat, alpha) {

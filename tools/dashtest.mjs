@@ -33,7 +33,7 @@ try {
       c.setLamps({high:true}, false); const high = checksum(c.glow);
       c.setLamps({}, true); const backlit = checksum(c.glow);
       document.querySelector('[data-ign="0"]').click(); a.tick(120); const radioOff=d.radioMat.emissiveIntensity,clockOff=d.clockMat.emissiveIntensity;
-      document.querySelector('[data-ign="1"]').click(); a.tick(120); const radioOn=d.radioMat.emissiveIntensity,clockOn=d.clockMat.emissiveIntensity;
+      document.querySelector('[data-ign="1"]').click(); document.querySelector('#radio').click(); a.tick(120); const radioOn=d.radioMat.emissiveIntensity,clockOn=d.clockMat.emissiveIntensity;
       let consoleLights;
       if(d.controls) {
         await d.controls.ready;
@@ -65,7 +65,7 @@ try {
     assert.equal(result.face[0],4096); assert.equal(result.radio[0],1024);
     if(model==='donor') {
       assert.equal(result.radioFace,2048);
-      const l=result.consoleLights;assert.equal(l.off,0);assert.equal(l.keyOff,0);assert(l.on>l.dim && l.dim>0,'Console illumination did not follow lamps and dimmer');
+      const l=result.consoleLights;assert.equal(l.off,0);assert.equal(l.keyOff,l.dim,'Switch lighting must not depend on the key');assert(l.on>l.dim && l.dim>0,'Console illumination did not follow lamps and dimmer');
     }
     assert.deepEqual(errors,[]);
     console.log(`${model}: six live needles, odometer, warning lamps, backlighting, clock/radio power and console illumination passed`);

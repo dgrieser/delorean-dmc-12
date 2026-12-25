@@ -120,7 +120,7 @@ export function drawFace(c,miles,trip) {
   setup(c);c.fillStyle='#0b0d0d';c.fillRect(0,0,800,221);
   // Individual satin-black face panels, with recessed joins instead of circular bezels.
   for(const [x,y,w,h]of [[0,0,104,221],[105,0,99,109],[105,110,99,111],[205,0,199,221],[405,0,199,221],[605,0,99,109],[605,110,99,111],[705,0,95,221]]) {
-    const grad=c.createLinearGradient(x,y,x+w,y+h);grad.addColorStop(0,'#222525');grad.addColorStop(.5,'#171919');grad.addColorStop(1,'#101212');c.fillStyle=grad;c.fillRect(x+1,y+1,w-2,h-2);
+    const grad=c.createLinearGradient(x,y,x+w,y+h);grad.addColorStop(0,'#1a1b1c');grad.addColorStop(.5,'#121314');grad.addColorStop(1,'#0c0d0e');c.fillStyle=grad;c.fillRect(x+1,y+1,w-2,h-2);
     line(c,x+1,y+1,x+w-2,y+1,'#303232',.65);
   }
   // Same vector logotype used by the procedural car's grille badge.

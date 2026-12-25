@@ -54,12 +54,265 @@
   "radio": {
     "detailed": true
   },
+  "controls": {
+    "Stalk_L_Pivot": {
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "range": [
+        -0.13,
+        0.13
+      ],
+      "type": "rotate",
+      "use": "turn signals: up right, down left",
+      "pushPull": {
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "range": [
+          -0.1,
+          0.1
+        ],
+        "type": "rotate",
+        "use": "+ towards the driver: flash; - away: high beam latched"
+      },
+      "press": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "range": [
+          -0.004,
+          0
+        ],
+        "type": "slide",
+        "use": "- towards the column: horn"
+      }
+    },
+    "Stalk_R_Pivot": {
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "range": [
+        -0.13,
+        0.13
+      ],
+      "type": "rotate",
+      "detents": [
+        -0.13,
+        0,
+        0.065,
+        0.13
+      ],
+      "use": "wipers: up slow then fast, down single wipe or, held, intermittent",
+      "pushPull": {
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "range": [
+          -0.1,
+          0
+        ],
+        "type": "rotate",
+        "use": "- towards the driver: washer"
+      }
+    },
+    "IgnitionKey_Pivot": {
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "range": [
+        0,
+        2.18
+      ],
+      "type": "rotate",
+      "detents": [
+        0,
+        0.7,
+        1.4,
+        2.18
+      ],
+      "use": "clockwise: lock, accessory, run, start (sprung back to run)"
+    },
+    "KeyFob_Pivot": {
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "range": [
+        -2.18,
+        0
+      ],
+      "type": "rotate",
+      "use": "counter-rotate by the key angle so the fob keeps hanging"
+    },
+    "Handbrake_Pivot": {
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "range": [
+        0,
+        0.42
+      ],
+      "type": "rotate",
+      "use": "raised is on; car.js already drives it"
+    },
+    "HandbrakeButton_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        -0.006,
+        0
+      ],
+      "type": "slide",
+      "use": "- pressed in to release"
+    },
+    "GloveLid_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        0,
+        0.72
+      ],
+      "type": "rotate",
+      "use": "hinged at the front, rear edge rises; the windscreen limits it"
+    },
+    "TripReset_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        -0.004,
+        0
+      ],
+      "type": "slide",
+      "use": "- pushed in: trip meter to zero"
+    },
+    "SunVisor_L_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        0,
+        1.75
+      ],
+      "type": "rotate",
+      "use": "swings down and forward, short of the interior mirror"
+    },
+    "SunVisor_R_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        0,
+        1.75
+      ],
+      "type": "rotate",
+      "use": "swings down and forward, short of the interior mirror"
+    },
+    "DomeSwitch_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        -0.16,
+        0.16
+      ],
+      "type": "rotate",
+      "detents": [
+        -0.16,
+        0,
+        0.16
+      ],
+      "use": "rocker: on, door, off"
+    },
+    "RearMirror_Pivot": {
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "range": [
+        -0.2,
+        0.2
+      ],
+      "type": "rotate",
+      "use": "aim left and right",
+      "tilt": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "range": [
+          -0.15,
+          0.15
+        ],
+        "type": "rotate",
+        "use": "aim up and down; -.07 is the night position"
+      }
+    },
+    "HoodRelease_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        0,
+        0.55
+      ],
+      "type": "rotate",
+      "use": "pull back to release the bonnet"
+    },
+    "EngineRelease_Pivot": {
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "range": [
+        0,
+        0.6
+      ],
+      "type": "rotate",
+      "use": "pull out to release the engine cover"
+    }
+  },
   "materials": {
     "Donor_DELOREAN:phong10SG1": {
       "color": [
-        0.1,
-        0.12,
-        0.11
+        0.012,
+        0.014,
+        0.013
       ],
       "roughness": 0.55,
       "metalness": 0,
@@ -189,11 +442,11 @@
     },
     "Donor_DELOREAN:phong20SG1": {
       "color": [
-        0.14000000059604645,
-        0.14000000059604645,
-        0.14000000059604645
+        0.56,
+        0.57,
+        0.58
       ],
-      "roughness": 0.35,
+      "roughness": 0.36,
       "metalness": 0.9,
       "normalMap": "Car_DMC_DeLorean_1983_Rim_N.png"
     },
@@ -211,13 +464,12 @@
     },
     "Donor_DELOREAN:phong3SG1": {
       "color": [
-        1.0,
-        1.0,
-        1.0
+        0.43,
+        0.42,
+        0.405
       ],
-      "roughness": 0.4,
-      "metalness": 0.35,
-      "map": "ai_persona_livery01_dmc_delorean_1983_d.png"
+      "roughness": 0.42,
+      "metalness": 1
     },
     "Donor_DELOREAN:phong4SG1": {
       "color": [
@@ -308,21 +560,51 @@
     },
     "Donor_Time:BTTF_TimeMachine1_1985_Wheel1A_3D_3DWheel1A_Material1": {
       "color": [
-        1.0,
-        1.0,
-        1.0
+        0.7,
+        0.7,
+        0.7
       ],
       "roughness": 0.85,
       "metalness": 0,
       "map": "Wheel1A_DiffuseAOSO.png",
       "normalMap": "BTTF_TimeMachine1_1985_Wheel1A_Normal.png"
     },
+    "Donor_BlackPlastic": {
+      "color": [
+        0.022,
+        0.022,
+        0.023
+      ],
+      "roughness": 0.52,
+      "metalness": 0
+    },
+    "Donor_Bumper": {
+      "color": [
+        0.045,
+        0.045,
+        0.048
+      ],
+      "roughness": 0.55,
+      "metalness": 0
+    },
+    "Donor_GearboxPan": {
+      "color": [
+        0.22,
+        0.22,
+        0.22
+      ],
+      "roughness": 0.55,
+      "metalness": 0,
+      "map": "Chassis_D.png",
+      "normalMap": "Shared_Car_Chassis_N.png",
+      "alphaTest": 0.5
+    },
     "Donor_RearGlass": {
       "kind": "glass",
       "color": [
-        0.1,
-        0.12,
-        0.11
+        0.012,
+        0.014,
+        0.013
       ]
     },
     "Donor_InstrumentBacking": {
@@ -336,9 +618,9 @@
     },
     "Donor_ConsoleTrim": {
       "color": [
-        0.014,
-        0.016,
-        0.014
+        0.012,
+        0.012,
+        0.0122
       ],
       "roughness": 0.78,
       "metalness": 0
@@ -414,11 +696,11 @@
     },
     "Donor_SeatControl": {
       "color": [
-        0.035,
-        0.037,
-        0.04
+        0.012,
+        0.012,
+        0.0125
       ],
-      "roughness": 0.55,
+      "roughness": 0.42,
       "metalness": 0
     },
     "Donor_SeatHardware": {
@@ -471,9 +753,9 @@
     },
     "Donor_CabinPlastic": {
       "color": [
-        0.012,
-        0.013,
-        0.015
+        0.024,
+        0.0245,
+        0.0255
       ],
       "roughness": 0.72,
       "metalness": 0,
@@ -481,9 +763,9 @@
     },
     "Donor_Headliner": {
       "color": [
-        0.2,
-        0.205,
-        0.2
+        0.95,
+        0.97,
+        0.95
       ],
       "roughness": 1,
       "metalness": 0,
@@ -527,13 +809,22 @@
       "metalness": 0,
       "detail": "rubber"
     },
+    "Donor_StalkPrint": {
+      "color": [
+        0.012,
+        0.012,
+        0.0125
+      ],
+      "roughness": 0.55,
+      "metalness": 0
+    },
     "Donor_Jamb": {
       "color": [
-        0.025,
-        0.028,
-        0.027
+        0.034,
+        0.036,
+        0.036
       ],
-      "roughness": 0.64,
+      "roughness": 0.52,
       "metalness": 0.05
     },
     "Donor_ExhaustSteel": {

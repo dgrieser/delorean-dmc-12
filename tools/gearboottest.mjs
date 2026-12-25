@@ -21,15 +21,18 @@ try {
     const rest=meshes.map(m=>m.geometry.attributes.position.array.slice());
     const anchor=new T.Vector3(-.0046,.0824,.0013);
     const neck=()=>anchor.clone().applyQuaternion(s.quaternion).add(s.position);
-    const initialNeck=neck(); let fixed=0,top=0,maxBase=0,maxNeck=0,maxNormal=0,maxReturn=0,movement=0;
+    const initialNeck=neck(),restPos=s.position.clone(),unturn=s.quaternion.clone().invert(); let fixed=0,top=0,maxBase=0,maxNeck=0,maxNormal=0,maxReturn=0,movement=0;
     for(const gear of ['1','2','3','4','5','R','N']){
       a.sim.gear=gear;a.tick(180);const delta=neck().sub(initialNeck);movement=Math.max(movement,delta.length());
+      const turn=s.quaternion.clone().multiply(unturn);
       meshes.forEach((m,k)=>{
         const p=m.geometry.attributes.position,n=m.geometry.attributes.normal,r=rest[k];
         for(let i=0;i<p.count;i++){
           const j=i*3,d=new T.Vector3(p.getX(i)-r[j],p.getY(i)-r[j+1],p.getZ(i)-r[j+2]);
           if(r[j+1]<=.511){fixed++;maxBase=Math.max(maxBase,d.length());}
-          if(r[j+1]>=.6124){top++;maxNeck=Math.max(maxNeck,d.distanceTo(delta));}
+          // the collar and everything above it is one rigid piece with the lever
+          if(r[j+1]>=.6124){top++;const rigid=new T.Vector3(r[j],r[j+1],r[j+2]).sub(restPos).applyQuaternion(turn).add(s.position);
+            maxNeck=Math.max(maxNeck,rigid.distanceTo(new T.Vector3(p.getX(i),p.getY(i),p.getZ(i))));}
           maxNormal=Math.max(maxNormal,Math.abs(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))-1));
           if(gear==='N')maxReturn=Math.max(maxReturn,d.length());
         }

@@ -75,7 +75,8 @@ export class VehicleSim {
   }
 
   get running() { return this.engine === 'running'; }
-  get electrics() { return this.ignition >= 2; }
+  get electrics() { return this.ignition >= 2; }                              // main relay: gauges, wipers, indicators
+  get accessory() { return this.ignition === 1 || this.ignition === 2; }     // drops out while cranking: windows, fan, radio, mirrors
 
   idleTarget() {
     const w = Math.min(1, Math.max(0, (this.coolant - 20) / 60));

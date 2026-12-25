@@ -33,7 +33,7 @@ export class Cluster {
     this.glowTex = new THREE.CanvasTexture(this.glow);
     this.glowTex.colorSpace = THREE.SRGBColorSpace;
     this.glowTex.anisotropy = 8;
-    this.mat = new THREE.MeshStandardMaterial({ map: this.mapTex, emissiveMap: this.glowTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.55, metalness: 0 });
+    this.mat = new THREE.MeshStandardMaterial({ map: this.mapTex, emissiveMap: this.glowTex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.82, metalness: 0 });
     const face = new THREE.Mesh(new THREE.PlaneGeometry(FACE_W, FACE_H), this.mat);
     face.name = 'GaugeFaceMesh';
     pivot.add(face);
@@ -120,15 +120,15 @@ export class Cluster {
         n.w += a * dt; n.v += n.w * dt;
       } else {
         // bimetal / slow movements
-        const tau = k === 'fuel' ? 7 : k === 'temp' ? 2.5 : 0.8;
-        n.v += (tgt[k] - n.v) * Math.min(1, dt / tau);
+        const tau = k === 'fuel' ? 3.5 : k === 'temp' ? 2.5 : 0.8, d = tgt[k] - n.v;
+        n.v += Math.abs(ang(g, tgt[k]) - ang(g, n.v)) < 0.002 ? d : d * Math.min(1, dt / tau);      // come to rest
       }
       n.node.rotation.z = ang(g, n.v);
     }
     const miles = sim.odometer / 1.609344, trip = sim.trip / 1.609344;
-    const odoKey = Math.floor(miles * 10 * 20);
+    const odoKey = `${Math.floor(miles * 10 * 20)}|${Math.floor(trip * 10)}`;
     if (odoKey !== this.odo) { this.odo = odoKey; this.drawBase(miles, trip); if (this.illumOn) this.drawGlow(); }
-    const illum = lights.panel && on ? lights.dimmer : 0;
+    const illum = lights.panel ? lights.dimmer : 0;            // fed by the light switch, in any key position
     this.mat.emissiveIntensity = Math.max(illum * 0.9, Object.values(this.lampState).some(Boolean) ? 1.6 : 0);
     this.needleMat.emissiveIntensity = 0.12 + illum * 2.2;
   }
@@ -170,19 +170,18 @@ export class ConsoleDisplays {
     }
     this.last = '';
   }
-  update(sim, radioOn) {
+  update(sim, radioOn, mhz = 98.5) {
     const d = new Date();
     let hh = d.getHours() % 12; if (hh === 0) hh = 12;
-    const colon = d.getMilliseconds() < 500;
-    const txt = `${String(hh).padStart(2, ' ')}${colon ? ':' : ' '}${String(d.getMinutes()).padStart(2, '0')}|${radioOn}`;
-    const live = sim.ignition >= 1;
+    const txt = `${String(hh).padStart(2, ' ')}:${String(d.getMinutes()).padStart(2, '0')}|${radioOn}|${mhz}`;
+    const live = sim.accessory;
     this.clockMat.emissiveIntensity = live ? 2.2 : 0;
     this.radioMat.emissiveIntensity = live && radioOn ? 1.6 : 0;
     if (txt === this.last) return;
     this.last = txt;
-    drawClock(this.clock.ctx, this.clock.c.width, this.clock.c.height, hh, d.getMinutes(), colon);
+    drawClock(this.clock.ctx, this.clock.c.width, this.clock.c.height, hh, d.getMinutes(), true);
     this.clock.t.needsUpdate = true;
-    drawRadioDisplay(this.radio.ctx, this.radio.c.width, this.radio.c.height);
+    drawRadioDisplay(this.radio.ctx, this.radio.c.width, this.radio.c.height, mhz);
     this.radio.t.needsUpdate = true;
   }
 }

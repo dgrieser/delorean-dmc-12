@@ -1,6 +1,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DMC-12 Garage</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314171a'/%3E%3Cpath d='M4 20l5-6 9-3 10 6v3z' fill='%23c7ccd1'/%3E%3Ccircle cx='10' cy='21' r='3' fill='%23e9ecef'/%3E%3Ccircle cx='23' cy='21' r='3' fill='%23e9ecef'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -83,9 +84,12 @@
   .ui-hidden :is(.brand, .hud, .fab, .tools, #help, #note) { display: none !important; }
 
   #help { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4,5,6,0.6); backdrop-filter: blur(6px); z-index: 20; padding: 16px; }
+  #tip { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; max-width: min(320px, 80vw); padding: 6px 10px; border-radius: 4px;
+    background: rgba(10, 11, 12, .82); color: #e9e7e1; font-size: 13px; line-height: 1.3; letter-spacing: .01em; }
+  #tip[hidden] { display: none; }
   #help .credits { margin: 14px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
   #help .credits a { color: var(--steel); }
-  #help .card { max-width: 640px; width: 100%; background: var(--glass-hi); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; max-height: 86vh; overflow: auto; }
+  #help .card { box-sizing: border-box; max-width: 640px; width: 100%; background: var(--glass-hi); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; max-height: 86vh; overflow: auto; }
   #help h3 { margin: 0 0 4px; font-family: var(--font-display); font-weight: 400; letter-spacing: 0.2em; font-size: 15px; color: var(--steel); }
   #help p { color: var(--muted); margin: 0 0 14px; font-size: 14px; line-height: 1.45; max-width: 60ch; }
   #help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
@@ -113,6 +117,17 @@
     .fab { right: calc(82px + env(safe-area-inset-right, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); }
     #ui-toggle { top: calc(10px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
   }
+  /* a phone on its side: panel on the right, the readout keeps speed, engine speed and gear */
+  @media (max-height: 480px) and (min-width: 721px) {
+    .rack { width: 280px; }
+    .fab { right: max(300px, calc(env(safe-area-inset-right, 0px) + 300px)); }
+    .hud div:nth-child(n+4) { display: none; }
+    .hud { grid-template-columns: repeat(3, auto); padding: 6px 10px; }
+    .brand p { display: none; }
+  }
+  @media (max-width: 400px) { .hud div:nth-child(n+5) { display: none; } }
+  #help .touch { display: none; }
+  @media (pointer: coarse) { #help .touch { display: grid; } #help .keys { display: none; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -142,13 +157,15 @@
     </div>
     <p id="free-touch-help" hidden>One finger: rotate in place · Two fingers: pan · Pinch: move closer/farther</p>
     <div class="row">
-      <button data-shot="engine">Engine bay</button><button data-shot="frunk">Front trunk</button><button data-shot="wheel">Wheel</button><button data-shot="cockpit">Cockpit</button>
+      <button data-shot="engine">Engine bay</button><button data-shot="frunk">Front trunk</button><button data-shot="wheel">Wheel</button><button data-shot="cockpit">Cockpit</button><button data-shot="key">Key</button>
     </div>
   </section>
 
   <section class="sec">
     <h2>Scene</h2>
-    <div class="seg" data-group="env"><button data-env="studio" aria-pressed="true">Studio</button><button data-env="day">Day</button><button data-env="night">Night</button></div>
+    <div class="seg" data-group="env"><button data-env="showroom" aria-pressed="true">Showroom</button><button data-env="studio">Studio</button><button data-env="day">Day</button></div>
+    <div class="seg" data-group="env"><button data-env="sunset">Sunset</button><button data-env="dusk">Dusk</button><button data-env="night">Night</button></div>
+    <div class="seg" data-group="rain" aria-label="Rain"><button data-rain="0" aria-pressed="true">Dry</button><button data-rain="0.5">Rain</button><button data-rain="1">Heavy rain</button></div>
     <div class="row">
       <div class="seg" data-group="trim" style="flex:1 1 60%"><button data-trim="grey" aria-pressed="false">Grey hide</button><button data-trim="black" aria-pressed="true">Black hide</button></div>
       <button id="snd" aria-pressed="false" style="flex:0 0 auto">Sound</button>
@@ -187,7 +204,7 @@
       <button id="turnL">◀ Turn</button><button id="hazard">Hazard</button><button id="turnR">Turn ▶</button>
     </div>
     <div class="row">
-      <button class="hold" id="flash">Flash</button>
+      <button class="hold" id="flash">Flash</button><button class="hold" id="horn">Horn</button>
       <div class="seg" data-group="cabin" style="flex:1 1 60%"><button data-cabin="door" aria-pressed="true">Dome: door</button><button data-cabin="on">On</button><button data-cabin="off">Off</button></div>
     </div>
   </section>
@@ -197,17 +214,38 @@
     <div class="seg" data-group="wipe"><button data-wipe="off" aria-pressed="true">Off</button><button data-wipe="int">Int</button><button data-wipe="low">Low</button><button data-wipe="high">High</button></div>
     <div class="row"><button class="hold" id="wash">Wash</button></div>
   </section>
+
+  <section class="sec">
+    <h2>Cabin <small>fan · radio <b id="mhz">98.5</b></small></h2>
+    <div class="seg" data-group="fan" aria-label="Heater fan speed"><button data-fan="0" aria-pressed="true">Fan 0</button><button data-fan="1">1</button><button data-fan="2">2</button><button data-fan="3">3</button><button data-fan="4">4</button></div>
+    <div class="row">
+      <button id="radio" aria-pressed="false">Radio</button><button id="scan">Scan</button><button id="defrost" aria-pressed="false">Rear heater</button>
+    </div>
+    <div class="row">
+      <button data-flap="glove" aria-pressed="false">Glovebox</button><button data-flap="visor" aria-pressed="false">Visors</button>
+    </div>
+  </section>
   </div>
 </aside>
 
-<div class="fab"><button id="help-btn" aria-label="Keyboard shortcuts">? Keys</button></div>
+<div id="tip" role="tooltip" hidden></div>
+<div class="fab"><button id="help-btn" aria-label="How to use the controls">Help</button></div>
 <button id="ui-toggle" type="button" aria-expanded="true" aria-controls="hud">Hide UI</button>
 
 <div id="help" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <h3 id="help-title">Controls</h3>
-    <p>Drag to look around, scroll to zoom. On touchscreens, Free view uses one finger to look, two fingers to pan sideways/up/down, and pinch to move closer or farther. In seat views, drag turns your head and pinch or scroll zooms. Turn the key to On, then hold Start until the V6 catches.</p>
-    <dl>
+    <p>Every control in the cabin works: tap, hold or drag the stalks, knobs, rockers, levers and pedals themselves. Tap a door or lid from outside to open it. Turn the key to On, then hold Start until the V6 catches.</p>
+    <dl class="touch">
+      <dt>Drag · pinch</dt><dd>Orbit the car, move closer. In a seat: turn your head, zoom</dd>
+      <dt>Free view</dt><dd>One finger looks, two fingers pan, pinch moves</dd>
+      <dt>Tap</dt><dd>Switches, buttons, doors and lids</dd>
+      <dt>Drag</dt><dd>Gear lever, knobs, stalks, steering wheel, mirrors</dd>
+      <dt>Hold</dt><dd>Key at On to start, pedals, horn, washer</dd>
+      <dt>Controls</dt><dd>Drag the bar of the panel up or down, tap it to fold</dd>
+    </dl>
+    <dl class="keys">
+      <dt>Drag · scroll</dt><dd>Look around · zoom</dd>
       <dt>1 2 3 4 5</dt><dd>Orbit, free roam, driver, passenger, cinematic</dd>
       <dt>W A S D · Q E</dt><dd>Free roam: move, down/up (Shift = fast)</dd>
       <dt>O · P</dt><dd>Driver / passenger gull-wing door</dd>
@@ -222,10 +260,12 @@
       <dt>L · J (hold)</dt><dd>Lights Off/Park/Low/High · flash high beams</dd>
       <dt>, · . · /</dt><dd>Left / right indicator · hazards</dd>
       <dt>I · U (hold)</dt><dd>Wiper speed · washer</dd>
-      <dt>B · M</dt><dd>Scene (studio/day/night) · sound</dd>
+      <dt>F (hold) · C · Y</dt><dd>Horn · heater fan · radio</dd>
+      <dt>− · =</dt><dd>Instrument lighting dimmer</dd>
+      <dt>B · Shift+B · M</dt><dd>Next scene · rain · sound</dd>
       <dt>Tab</dt><dd>Fold / unfold the control panel (or drag its latch)</dd>
     </dl>
-    <p class="credits">Wheels &amp; tyres: <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a> by Peter_D, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (decimated, fitted). Day and night environments: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>, CC0.</p>
+    <p class="credits">Wheels &amp; tyres: <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a> by Peter_D, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (decimated, fitted). Environments, leather, carpet, asphalt and concrete: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> and <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a>, CC0.</p>
     <div class="row" style="margin-top:16px"><button id="help-close">Close</button></div>
   </div>
 </div>

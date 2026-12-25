@@ -11,7 +11,7 @@ Source: user-supplied `1981-dmc-delorean.zip`, nested `source/FINAL_MODEL_DMC12.
 It preserves the source body geometry, UVs and split normals, separates moving panels along the
 existing surface seams, and copies the diffuse and normal maps used by `config.json`.
 The missing right front marker lens is reflected from the left. Wipers and live dashboard
-faces are supplied by the viewer.
+faces are supplied by the viewer. The bonnet turns about its front edge, as on the real car.
 The steering wheel is welded across export seams, reconstructed into quads where possible,
 and subdivided twice in Blender. Smooth normals round the rim and padded spokes while
 retaining the source UV atlas and steering pivot. Other donor geometry keeps its source normals.
@@ -44,15 +44,29 @@ sit in front. Interior components 84–87 and 92–93 are replaced by the detail
 the corrected `RadioFace_Pivot`. Its face is generated from vectors, not enlarged atlas pixels.
 The radio retains its existing power-dependent display; the added knobs and buttons are visual details.
 
-`web/js/console.js` replaces the native low-resolution HVAC, vent, lighter, switch,
-mirror-control and ashtray detail assemblies. It uses the studio interior close-ups
-(`10_interior_radio_hvac.jpg`, `11_interior_console_gauge.jpg`), the supplied stock-radio
-photo, and `ref/Delorean_early_1981_clock.jpg`. The existing stock lighter/clock layout is
-retained rather than adopting the studio car's aftermarket boost gauge. HVAC artwork is
-drawn at 2000 × 1060; molded controls and vent slats are geometry, batched by material.
-The green segmented clock now sits beside the lighter. Its ignition behavior is preserved,
-and the HVAC legends follow the panel illumination/dimmer. These control meshes are visual;
-they do not add a new HVAC or mirror-adjustment simulation.
+`web/js/console.js` replaces the native low-resolution HVAC, vent, switch and ashtray detail
+assemblies. It uses the studio interior close-ups (`10_interior_radio_hvac.jpg`,
+`11_interior_console_gauge.jpg`), the supplied stock-radio photo, and
+`ref/Delorean_early_1981_clock.jpg`. The stock layout is kept rather than the studio car's
+aftermarket boost gauge: dimmer knob and clock ahead of the lever, cigar lighter behind it, then
+five rockers (door locks, windows, rear-window heating) and the sliding ashtray cover. HVAC artwork
+is drawn at 2000 x 1060; molded controls and vent slats are geometry, batched by material. The clock
+runs with the key at Acc or On, and the HVAC legends follow the light switch and dimmer.
+Moving parts stay separate nodes, which `web/js/controls.js` poses from the vehicle's state.
+
+`tools/model/donor_controls.py` rebuilds the dashboard and what the driver handles: padded top with
+glovebox lid, demister slots and speaker grilles, wrinkled passenger roll, binnacle, column shroud,
+two stalks, ignition lock with key and fob, bonnet and engine-cover releases, pedal area, handbrake
+with its release button, sun visors, dome-lamp switch and interior mirror. Each moving part has a
+pivot whose own axes lie along the part; `config.json` lists axis, range and meaning under
+`controls`. The blank legends on the stalks and visors (`stalk_print_*`, `visor_placard_*`) are drawn
+at run time by `web/js/prints.js`.
+
+`tools/model/donor_trim.py` rebuilds the trim around it: leather door panels with stitched seams,
+armrests, pull cups with release levers, demist vents, lock plungers and the mirror joystick
+(`MirrorSwitch_L_Pivot`); A-pillar covers, headliner, quarter trims with speaker grilles, carpeted
+sills with ribbed step plates, rear bulkhead and shelf, and the doorway seal. Parts on the doors are
+children of the door pivots. Both modules skip the donor components they replace (`SKIP_*` lists).
 
 Phong materials are mapped to PBR by surface type. The steel's material/opacity image is not
 used as a normal map (the FBX connects it incorrectly). Glass and mirror shading are assigned
@@ -62,10 +76,12 @@ existing Engine Cover control. This is a viewer rig, not an animation supplied w
 The interior, engine, chassis and badge atlases use alpha cutouts (`alphaTest: 0.5`),
 including the transparent white backgrounds around knobs, pedals and decals. These
 materials retain opaque depth writes; glass uses blending separately. The body's livery
-alpha is a paint mask and is not used to cut holes in the fascia.
+image is not used: nose and tail are plain silver, a shade darker than the steel. The swatch
+image paints every plastic part the same dead black, so the build gives bumpers (graphite) and
+trim their own materials, and it paints the tyre lettering out of the wheel atlas.
 The native roof diffuser has its own `cabin_lens` material, using the interior atlas as
 an emission map so its lens pattern and dark border remain visible. Dome On/Off/Door
-drives both the diffuser and a downward light at the fixture, avoiding ceiling and mirror glare.
+drives both the diffuser and the cabin light computed in the shaders (`web/js/lamp-optics.js`).
 `node tools/donor-materialtest.mjs` checks rendered transparent and opaque texels from all
 four atlases, including white cabin lettering, against the viewer's live materials.
 
@@ -124,8 +140,7 @@ Upholstery texture splits are welded only in the AO bake proxy to prevent
 triangular shading seams. The seats are visual geometry; their adjusters do
 not add interactive controls.
 
-The same module adds a carpeted rear shelf and split rear bulkhead panels with
-bound edges and fasteners, ribbed sill plates, and leather door-pull loops. Pulls
+The same module adds leather door-pull loops. Pulls
 have dedicated pivots: the attachment moves with the door while the loop hangs
 down. The door test verifies this at closed, halfway and fully open poses.
 Windshield, door glass, toll-window aperture, quarter-glass and rear-window seals
@@ -156,11 +171,10 @@ A-pillar trim and jamb returns. These small caps use the surrounding fixed
 geometry's local envelope, blocking background leaks with the doors raised.
 The door test checks the reported sightlines at closed, half-open and open poses.
 
-The donor's exterior steel uses the existing CC0 ambientCG Metal009 color,
-normal and roughness scans at six tiles per metre, mapped along the car's length
-and across end faces. Leather026 and Carpet012 supply fine leather and carpet
-detail; `tools/tex/import_cc0.py` documents their preparation. The old brushed
-diffuse map is no longer loaded by the viewer. Fascia, lights, decals and other
+The donor's exterior steel is shaded as bare brushed stainless: grain along the car's
+length, reflections stretched across it (`brushedSteel` in `web/js/materials.js`). Leather, plastic,
+carpet and headliner cloth use CC0 scans at their real size; see `web/assets/env/NOTES.md`. The old
+brushed diffuse map is no longer loaded by the viewer. Fascia, lights, decals and other
 atlas-mapped parts keep their original UVs. Glass uses the viewer's thin-glass
 shader to reduce diffuse haze while retaining reflections.
 

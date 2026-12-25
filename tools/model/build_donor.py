@@ -9,15 +9,18 @@ from pathlib import Path
 import bpy
 import bmesh
 import numpy as np
+from collections import defaultdict
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).parent))
 from import_mirrors import components, Reporter, FBX_SHA256
 from donor_doors import skin_geometry, contains_outline, door_shell, edge_details, body_jamb
 from donor_hinges import attachments, BODY_BALL, DOOR_BALL, HINGE_Z, HINGE_SLOPE
-from donor_cabin import seats, rear_cabin, glass_seals, door_pull, sill_details, rear_plate, seat_badge_uv, seat_belts, PULL_ANCHOR, PULL_CLOSED_SCALE, PULL_FREE_ANGLE
+from donor_cabin import seats, glass_seals, door_pull, rear_plate, seat_badge_uv, seat_belts, PULL_ANCHOR, PULL_CLOSED_SCALE, PULL_FREE_ANGLE
 from donor_boot import gear_boot, cut_boot_opening, BASE_Z as BOOT_BASE, TOP_Z as BOOT_TOP
 from donor_fittings import aerial, rear_heater, louvre_fixings, pedal, dash_ducts, floor_mats
+import donor_trim as trim
+import donor_controls as hand_controls
 from io_scene_fbx import import_fbx
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +69,21 @@ for o in bpy.data.objects:
         mats=np.array([t.material_index for t in me.loop_triangles]),
         materials=[m.name for m in me.materials], comp=connected(me,v))
 
+def blacken_sidewall(path):
+    """The atlas prints wide white outline letters; the car wears plain black sidewalls."""
+    image=bpy.data.images.load(str(path))
+    w,h=image.size;px=np.empty(w*h*4,np.float32);image.pixels.foreach_get(px);px=px.reshape(h,w,4)
+    y,x=np.mgrid[0:h,0:w];r=np.hypot(x-w/2+.5,y-h/2+.5)*800/w
+    ring=(r>172)&(r<305)&(px[...,:3].max(-1)>36/255)
+    px[ring,:3]=36/255
+    image.pixels.foreach_set(px.ravel());image.save();bpy.data.images.remove(image)
+
+def swatch_sampler(path):
+    image=bpy.data.images.load(str(path));w,h=image.size
+    px=np.empty(w*h*4,np.float32);image.pixels.foreach_get(px);px=px.reshape(h,w,4)[...,:3].copy()
+    bpy.data.images.remove(image)
+    return lambda uv:px[int(uv[1]%1*h)%h,int(uv[0]%1*w)%w]
+
 # Diffuse/normal maps remain in their original UV layout. Phong FBX values are
 # translated to PBR by semantic material type in the viewer.
 materials = {}
@@ -87,19 +105,20 @@ for m in bpy.data.materials:
     name = m.name
     if any(k in name for k in ['phong4SG','phong13SG','phong14SG','phong20SG']): spec.update(metalness=.9,roughness=.35)
     if 'phong6SG' in name: spec.update(metalness=.85,roughness=.24)
-    if 'phong3SG' in name: spec.update(metalness=.35,roughness=.4)
+    if 'phong3SG' in name:                            # nose and tail: silver paint, a shade darker than the steel
+        spec.pop('map',None);spec.update(color=[.43,.42,.405],metalness=1,roughness=.42)
+    if 'phong20SG' in name: spec.update(color=[.56,.57,.58],roughness=.36)
     if 'phong4SG' in name: spec.pop('normalMap',None)  # FBX mislabels its material/opacity atlas as a normal map.
-    if 'phong10SG' in name: spec.update(kind='glass',color=[.10,.12,.11])
+    if 'phong10SG' in name: spec.update(kind='glass',color=[.012,.014,.013])
     if 'phong9SG' in name: spec.update(kind='mirror',metalness=1,roughness=.035)
     if 'phong16SG' in name: spec.update(kind='lamp',color=[.65,.65,.60],emissive=[1,.92,.78],opacity=.35)
     if 'phong17SG' in name: spec.update(kind='lamp',color=[.45,.008,.003],emissive=[1,.015,.003])
     if 'phong18SG' in name: spec.update(kind='lamp',color=[.55,.16,.003],emissive=[1,.28,.005])
-    if 'Wheel1A_3D' in name: spec.update(roughness=.85)
+    if 'Wheel1A_3D' in name: spec.update(roughness=.85,color=[.7,.7,.7])
     if 'phong8SG' in name: spec['trim']=True
     # These atlases use alpha to cut out decal backgrounds and grille holes.
     # Their zero-alpha RGB pixels are white, so treating them as opaque creates
     # white rectangles around cabin controls, pedals, badges and engine details.
-    # The body livery's alpha is a paint mask, not a geometry cutout.
     if spec.get('map') in ['Interior_D.png', 'Engine_D.png', 'Chassis_D.png', 'Badge_SetA_D.png']:
         spec['alphaTest']=.5
     for kind in ['map', 'normalMap']:
@@ -107,10 +126,14 @@ for m in bpy.data.materials:
             file = texture_files[spec[kind]]
             if not file.is_file():raise FileNotFoundError(f'Missing donor texture: {file}')
             shutil.copyfile(file, WEB/file.name)
+            if file.name=='Wheel1A_DiffuseAOSO.png':blacken_sidewall(WEB/file.name)
     materials['Donor_'+name] = spec
-materials['Donor_RearGlass'] = dict(kind='glass',color=[.10,.12,.11])
+materials['Donor_BlackPlastic'] = dict(color=[.022,.022,.023],roughness=.52,metalness=0)
+materials['Donor_Bumper'] = dict(color=[.045,.045,.048],roughness=.55,metalness=0)      # graphite moulding
+materials['Donor_GearboxPan'] = dict(materials['Donor_DELOREAN:phong5SG1'],color=[.22,.22,.22])
+materials['Donor_RearGlass'] = dict(kind='glass',color=[.012,.014,.013])
 materials['Donor_InstrumentBacking'] = dict(color=[.008,.009,.009],roughness=.8,metalness=0)
-materials['Donor_ConsoleTrim'] = dict(color=[.014,.016,.014],roughness=.78,metalness=0)
+materials['Donor_ConsoleTrim'] = dict(color=[.012,.012,.0122],roughness=.78,metalness=0)
 materials['Donor_DoorSteel'] = dict(color=[.43,.44,.42],roughness=.42,metalness=.85)
 materials['Donor_DoorLatch'] = dict(color=[.15,.16,.15],roughness=.34,metalness=.8)
 materials['Donor_DoorRecess'] = dict(color=[.006,.007,.006],roughness=.7,metalness=0)
@@ -118,19 +141,20 @@ materials['Donor_Weatherstrip'] = dict(color=[.009,.010,.011],roughness=.82,meta
 materials['Donor_BootLeather'] = dict(color=[.022,.023,.025],roughness=.82,metalness=0,detail='boot_leather',cabinTrim='leather')
 materials['Donor_SeatLeather'] = dict(color=[.022,.023,.025],roughness=.64,metalness=0,detail='leather',cabinTrim='leather')
 materials['Donor_SeatPiping'] = dict(color=[.012,.013,.014],roughness=.65,metalness=0,cabinTrim='piping')
-materials['Donor_SeatControl'] = dict(color=[.035,.037,.040],roughness=.55,metalness=0)
+materials['Donor_SeatControl'] = dict(color=[.012,.012,.0125],roughness=.42,metalness=0)
 materials['Donor_SeatHardware'] = dict(color=[.025,.028,.030],roughness=.45,metalness=.65)
 materials['Donor_SeatThread'] = dict(color=[.055,.056,.058],roughness=.92,metalness=0)
 materials['Donor_SeatMark'] = dict(color=[.7,.7,.67],roughness=.95,metalness=0,detail='seat_mark')
 materials['Donor_BuckleRed'] = dict(color=[.32,.012,.006],roughness=.57,metalness=0)
 materials['Donor_Carpet'] = dict(color=[.045,.047,.050],roughness=1,metalness=0,detail='carpet',cabinTrim='carpet')
-materials['Donor_CabinPlastic'] = dict(color=[.012,.013,.015],roughness=.72,metalness=0,detail='rubber')
-materials['Donor_Headliner'] = dict(color=[.20,.205,.20],roughness=1,metalness=0,detail='cloth')
+materials['Donor_CabinPlastic'] = dict(color=[.024,.0245,.0255],roughness=.72,metalness=0,detail='rubber')
+materials['Donor_Headliner'] = dict(color=[.95,.97,.95],roughness=1,metalness=0,detail='cloth')
 materials['Donor_Webbing'] = dict(color=[.025,.029,.031],roughness=.88,metalness=0,detail='webbing')
 materials['Donor_AerialSteel'] = dict(color=[.55,.56,.58],roughness=.24,metalness=.95)
 materials['Donor_HeaterTrace'] = dict(color=[.12,.065,.028],roughness=.75,metalness=.35)
 materials['Donor_PedalRubber'] = dict(color=[.024,.025,.027],roughness=.60,metalness=0,detail='rubber')
-materials['Donor_Jamb'] = dict(color=[.025,.028,.027],roughness=.64,metalness=.05)
+materials['Donor_StalkPrint'] = dict(color=[.012,.012,.0125],roughness=.55,metalness=0)  # symbols drawn at runtime
+materials['Donor_Jamb'] = dict(color=[.034,.036,.036],roughness=.52,metalness=.05)
 materials['Donor_ExhaustSteel'] = dict(color=[.10,.105,.11],roughness=.48,metalness=.85)
 materials['Donor_ChassisGrey'] = dict(color=[.12,.125,.13],roughness=.68,metalness=.12)
 materials['Donor_ZincBrackets'] = dict(color=[.38,.32,.19],roughness=.44,metalness=.9)
@@ -192,11 +216,14 @@ def classify(name, cid, center, lo, hi):
     if 'PlasticSmooth' in name and cid<=101 and lo[0]>.66 and lo[2]>.76 and hi[2]<.865 and hi[1]<.70 and lo[1]>-.71:return 'SKIP',None  # static donor wipers; animated replacements follow the windshield.
     if 'PlasticRough' in name and cid in [121,122,123,124,125,126]:return 'EngineLid',None
     if 'Chassis' in name and cid in [358,359,360,362]:return 'Hood',None
-    if 'GrilleA' in name:return 'EngineLid',None
+    if 'GrilleA' in name:return ('EngineLid' if x<0 else 'Body'),None  # louvre slats; the same material covers one bar at the nose
     if 'PlasticSmooth' in name and cid in [87,125]:return 'Door_'+side,None
     if 'GlassOpaque' in name:
+        if cid in hand_controls.SKIP_MIRROR:return 'SKIP',None  # interior mirror glass moves with its housing
         return ('Door_'+side if abs(y)>.7 else 'Body'),None
     if 'Interior' in name:
+        if trim.replaces(cid):return 'SKIP',None  # donor_trim.py rebuilds the cabin trim
+        if cid in hand_controls.SKIP_COMPONENTS:return 'SKIP',None  # dash, column and hand controls rebuilt in donor_controls.py
         # Original door pulls remained static beside the seats; replacements
         # already follow their doors. Belts and seat adjusters have detailed replacements.
         if cid in [31,32,33,69,70,71,72,79,128,129,130,131,139,148,149,155,157,158,159,167,169]:return 'SKIP',None
@@ -283,7 +310,7 @@ def material(name):
         m=bpy.data.materials.new(name);m.use_nodes=True;mesh_materials[name]=m
     return mesh_materials[name]
 
-def make_mesh(name,v,n,uv,parent,mat):
+def make_mesh(name,v,n,uv,parent,mat,box=True):
     if mat=='Donor_ConsoleTrim':
         v,n,uv=cut_boot_opening(v,n,uv)
     if mat=='Decal_Plate':
@@ -291,7 +318,7 @@ def make_mesh(name,v,n,uv,parent,mat):
         uv=np.column_stack([.5-v[:,1]/.3048,.5-(v-[-2.014,0,.776])@np.array([.28,0,.96])/.1524])
     if mat=='Donor_SeatMark':
         uv=seat_badge_uv(v)
-    if mat in ['Donor_BootLeather','Donor_SeatLeather','Donor_Carpet','Donor_Weatherstrip','Donor_CabinPlastic','Donor_Headliner','Donor_Webbing','Donor_PedalRubber']:
+    if box and mat in ['Donor_BootLeather','Donor_SeatLeather','Donor_Carpet','Donor_Weatherstrip','Donor_CabinPlastic','Donor_Headliner','Donor_Webbing','Donor_PedalRubber']:
         # Metre UVs: one consistent physical grain size on every generated part.
         axes=np.argmax(np.abs(n.reshape(-1,3,3).mean(axis=1)),axis=1)
         uv=np.empty((len(v),2))
@@ -318,7 +345,7 @@ def header_corner(jamb, side):
     fixed = [v for (parent, name, _), pieces in buckets.items()
              if parent == 'Body' and name.startswith(('donor_M_Interior_Max_', 'donor_M_Opaque_Plastic'))
              for v, _, _ in pieces]
-    points = np.concatenate(fixed+[jamb])
+    points = np.concatenate(fixed+trim_dropped+[jamb])  # donor trim the rebuilt pillar replaces
     y = points[:, 1]*(1 if side=='L' else -1)
     mask = ((points[:, 0]>-.04)&(points[:, 0]<.12)&(y>.45)&(y<.56)
             &(points[:, 2]>1.03)&(points[:, 2]<1.135))
@@ -387,7 +414,9 @@ def roof_trim_face(v, n, uv, moving):
     return tri[:,:3],normals,tri[:,6:]
 
 
-buckets={};audit=[];outline_membership={}
+swatch=swatch_sampler(WEB/'Swatches_D.png');recoloured=set()
+buckets={};audit=[];outline_membership={};trim_dropped=[]
+trim.clear_front_jamb(sources)  # chassis wall and closeouts behind the fender edge
 wheel_names={
  'DELOREAN:M_Rim_Main_Max1':('F','rim'), 'DELOREAN:M_RimBadge_Max1':('F','badge'), 'polySurface1':('F','tyre'), 'polySurface500':('F','caliper'),
  'DELOREAN:M_Rim_Main_Max':('R','rim'), 'DELOREAN:M_RimBadge_Max':('R','badge'), 'polySurface333':('R','tyre'), 'polySurface668':('R','caliper')}
@@ -401,6 +430,8 @@ for name,s in sources.items():
         parent,semantic=classify(name,int(cid),center,lo,hi)
         ti=np.where(s['comp'][s['loops'][s['tris'][:,0]]]==cid)[0]
         if parent=='SKIP':continue
+        # Loose splinters of the old window frames pierce the rebuilt rubber seals.
+        if 'PlasticSmoothBlack' in name and parent.startswith('Door') and lo[2]>.77 and len(ti)<=60:continue
         for i in ti:
             loops=s['tris'][i];v=s['v'][s['loops'][loops]]
             pp=parent
@@ -415,6 +446,7 @@ for name,s in sources.items():
                 if (1366<=island<=1380 or 1387<=island<=1421 or
                     1477<=island<=1509 or 1525<=island<=1541 or island in
                     [1544,1581,1547,1863,1905,1909,1910,1913,1914,2194,2195,2199,2200,2203,2204]):continue
+                if island in hand_controls.SKIP_ISLANDS:continue  # dash cover, see donor_controls.py
                 ip=s['v'][s['islands']==island]
                 a,b=ip.min(0),ip.max(0); c=ip.mean(0)
                 ay=np.abs(ip[:,1]); z=ip[:,2]
@@ -436,6 +468,8 @@ for name,s in sources.items():
                 if island in [423,426,553,1621,1978]:
                     pp='Body'; surface='Donor_SeatLeather'
                     detail_label='dash_end_cheeks'
+                if trim.replaces(0,island,pp,v):
+                    trim_dropped.append(v);continue  # rebuilt by donor_trim.py
             mat='Donor_'+s['materials'][s['mats'][i]]
             if surface:mat=surface
             if semantic=='rear_window':mat='Donor_RearGlass'
@@ -451,6 +485,12 @@ for name,s in sources.items():
             if semantic=='carpet':mat='Donor_Carpet'
             if semantic=='webbing':mat='Donor_Webbing'
             label=detail_label or ('turn_front_bulb' if semantic=='turn_front' and 'phong16' in mat else semantic) or ('donor_'+name.split(':')[-1]+'_'+pp)
+            # The swatch atlas paints every plastic part the same dead black: bumpers, grille and trim.
+            if mat=='Donor_DELOREAN:phong1SG1' and swatch(s['uv'][loops].mean(0)).max()<.12:
+                mat='Donor_Bumper' if (lo[0]<-1.9 or hi[0]>1.9) and hi[2]<.80 and hi[1]-lo[1]>1.2 else 'Donor_BlackPlastic'
+            if mat=='Donor_DELOREAN:phong5SG1' and hi[0]<-1.0 and lo[2]<.36 and center[2]<.36:mat='Donor_GearboxPan'
+            if mat!='Donor_'+s['materials'][s['mats'][i]] and mat in ['Donor_Bumper','Donor_BlackPlastic','Donor_GearboxPan']:
+                label+='_'+mat[6:].lower();recoloured.add((name,int(cid),mat,len(ti),*np.round([*lo,*hi],2)))
             key=(pp,label,mat)
             face=(v,s['n'][loops],s['uv'][loops])
             if 'Interior' in name and cid==0:
@@ -461,14 +501,36 @@ for name,s in sources.items():
                     v[mask,1]=np.sign(v[mask,1])*np.minimum(abs(v[mask,1]),.128)
                     face=(v,s['n'][loops],s['uv'][loops])
                 face=roof_trim_face(*face,pp.startswith('Door_'))
+            if semantic=='chassis_grey':
+                # The frame's rear fork rises through the carpet beside the console: lower it.
+                v=face[0].copy()
+                v[(v[:,2]>.45)&(v[:,0]>-.65)&(v[:,0]<-.40)&(abs(v[:,1])<.10),2]-=.12
+                face=(v,*face[1:])
             if face is not None:buckets.setdefault(key,[]).append(face)
             if semantic=='marker_front':
                 mv=v[::-1]*[1,-1,1]; mn=s['n'][loops][::-1]*[1,-1,1]
                 buckets[key].append((mv,mn,s['uv'][loops][::-1]))
         audit.append(dict(source=name,component=int(cid),parent=parent,semantic=semantic,triangles=len(ti)))
 
+def weld_flat_faces(v,n):
+    """Give an isolated facet inside a smooth panel the normals of the faces around it."""
+    n=n.copy();T=v.reshape(-1,3,3);N=n.reshape(-1,3,3)
+    flat=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);flat/=np.maximum(np.linalg.norm(flat,axis=1,keepdims=True),1e-12)
+    corners=defaultdict(list)
+    for i,p in enumerate(np.round(v,5)):corners[tuple(p)].append(i)
+    for t in np.where((np.einsum('tcj,tj->tc',N,flat)>.99995).all(1))[0]:
+        near=[[i for i in corners[tuple(p)] if i//3!=t] for p in np.round(T[t],5)]
+        if not all(near):continue
+        dots=[N.reshape(-1,3)[c]@flat[t] for c in near]
+        if any(d.max()>.9999 for d in dots):continue        # part of a real flat
+        for c in range(3):n[3*t+c]=N.reshape(-1,3)[near[c][int(np.argmax(dots[c]))]]
+        print('Welded facet',name,t,np.round(T[t].mean(0),3))
+    return n
+
+for r in sorted(recoloured,key=str):print('Recoloured',*r)
 for (parent,name,mat),triangles in buckets.items():
     v,n,uv=(np.concatenate([t[i]for t in triangles])for i in range(3))
+    if 'CarPaint' in name:n=weld_flat_faces(v,n)
     pn=parent+'_Pivot' if parent not in ['Body'] else parent
     o = make_mesh(name,v,n,uv,pn,mat)
     if parent == 'SteeringWheel':
@@ -478,7 +540,7 @@ cabin_materials={'leather':'Donor_SeatLeather','piping':'Donor_SeatPiping',
     'webbing':'Donor_Webbing','control':'Donor_SeatControl','hardware':'Donor_SeatHardware','recess':'Donor_DoorRecess',
     'thread':'Donor_SeatThread','plastic':'Donor_CabinPlastic','metal':'Donor_DoorLatch','carpet':'Donor_Carpet','badge':'Donor_SeatMark','red':'Donor_BuckleRed','plate':'Decal_Plate'}
 cabin_materials.update(rubber='Donor_Weatherstrip',bright='Donor_AerialSteel',conductor='Donor_HeaterTrace',grip='Donor_PedalRubber')
-for assembly,parts in [('seat',seats()),('belts',seat_belts()),('rear_cabin',rear_cabin()),('sill',sill_details()),('rear_plate',rear_plate())]:
+for assembly,parts in [('seat',seats()),('belts',seat_belts()),('rear_plate',rear_plate())]:
     for finish,(v,n) in parts.items():
         make_mesh(assembly+'_'+finish,v,n,np.zeros((len(v),2)),'Body',cabin_materials[finish])
 
@@ -498,10 +560,25 @@ for finish,(v,n) in gear_boot().items():
     mat='Donor_BootLeather' if finish=='leather' else cabin_materials[finish]
     make_mesh('gear_boot_'+finish,v,n,np.zeros((len(v),2)),'Body',mat)
 
+# ---- Dashboard, column and hand controls (donor_controls.py) ----------------
+# New or re-posed pivots first, then one mesh per moving parent and material.
+for name,parent,pose in hand_controls.pivots():
+    if name not in nodes:node(name,parent=parent)
+    nodes[name].matrix_world=Matrix(pose.tolist())
+    bpy.context.view_layer.update()
+mirror_material=next(k for k,m in materials.items() if m.get('kind')=='mirror')
+for part in hand_controls.controls():
+    make_mesh(part['name'],part['v'],part['n'],part['uv'],part['parent'],
+              mirror_material if part['material']=='mirror' else part['material'],box=False)
+wheel=max((o for o in nodes['SteeringWheel_Pivot'].children if o.type=='MESH'),key=lambda o:len(o.data.vertices))
+v,n=hand_controls.wheel_stitching([wheel.matrix_world@p.co for p in wheel.data.vertices])
+make_mesh('steering_thread',v,n,np.zeros((len(v),2)),'SteeringWheel_Pivot','Donor_SeatThread')
+# ---- end of dashboard and hand controls -------------------------------------
+
 glass=sources['DELOREAN:M_Glass_WindowFront_Max']
 for component,parent,label,radius in [(0,'Body','windshield',.007),
-        (5,'Door_R_Pivot','door_R',.004),(6,'Door_L_Pivot','door_L',.004),
-        (4,'Door_R_Pivot','toll_R',.003),(8,'Door_L_Pivot','toll_L',.003),
+        (5,'Door_R_Pivot','door_R',.0055),(6,'Door_L_Pivot','door_L',.0055),
+        (4,'Door_R_Pivot','toll_R',.0045),(8,'Door_L_Pivot','toll_L',.0045),
         (11,'Body','quarter_L',.005),(13,'Body','quarter_R',.005)]:
     v,n=glass_seals(glass,component,radius)
     make_mesh('seal_'+label,v,n,np.zeros((len(v),2)),parent,'Donor_Weatherstrip')
@@ -518,11 +595,14 @@ for side, component in [('L', 2), ('R', 1)]:
         make_mesh('hinge_'+parent+'_'+finish+'_'+side,hv,hn,np.zeros((len(hv),2)),
                   'Body' if parent=='Body' else 'Door_'+side+'_Pivot',mat)
     for part,(jv,jn) in body_jamb(skin).items():
+        if part in ['shell','seal']:jv=trim.tuck_jamb(skin,jv,part=='seal')  # stay behind the rebuilt pillars
         mat={'shell':'Donor_Jamb','seal':'Donor_Weatherstrip','striker':'Donor_DoorLatch',
              'housing':'Donor_DoorRecess','flange':'Donor_DoorSteel'}[part]
-        make_mesh('jamb_'+part+'_'+side,jv,jn,np.zeros((len(jv),2)),'Body',mat)
+        fv,fn=trim.cut_front(part,jv,jn)  # the front run is rebuilt in donor_trim.py
+        make_mesh('jamb_'+part+'_'+side,fv,fn,np.zeros((len(fv),2)),'Body',mat)
         if part=='shell':
             cv,cn=header_corner(jv,side)
+            cv=trim.tuck_header(cv,1 if side=='L' else -1)
             make_mesh('header_corner_'+side,cv,cn,np.zeros((len(cv),2)),'Body','Donor_CabinPlastic')
     make_mesh('door_box_'+side, v, n, np.zeros((len(v),2)),
               'Door_'+side+'_Pivot', 'Donor_DoorSteel')
@@ -533,11 +613,31 @@ for side, component in [('L', 2), ('R', 1)]:
         make_mesh(name,v,n,np.zeros((len(v),2)),'Door_'+side+'_Pivot',mat)
 
 
+# --- donor_trim.py: rebuilt cabin trim ------------------------------------
+cabin_materials.update(headliner='Donor_Headliner',jamb='Donor_Jamb')
+for side in ['L','R']:
+    for finish,(v,n,uv) in trim.door_trim(paint,glass,side).items():
+        make_mesh('door_trim_'+finish+'_'+side,v,n,uv,'Door_'+side+'_Pivot',cabin_materials[finish],box=False)
+    for name,pivot,parts in trim.door_controls(side):
+        parent='Door_'+side+'_Pivot'
+        node(name+'_'+side+'_Pivot',nodes[parent].matrix_world.inverted()@Vector(pivot),parent)
+        bpy.context.view_layer.update()
+        for finish,(v,n,uv) in parts.items():
+            make_mesh(name+'_'+finish+'_'+side,v,n,uv,name+'_'+side+'_Pivot',cabin_materials[finish],box=False)
+for finish,(v,n,uv) in trim.cabin_trim(paint,glass).items():
+    make_mesh('cabin_trim_'+finish,v,n,uv,'Body',cabin_materials[finish],box=False)
+# The kick panel ends short of the wheel housing: close the slot, which showed the chassis from the seats.
+for side,sign in [('L',1),('R',-1)]:
+    q=np.array([[.50,.737*sign,.235],[.80,.737*sign,.235],[.80,.737*sign,.500],[.50,.737*sign,.500]])
+    q=q[[0,1,2,0,2,3] if sign>0 else [0,2,1,0,3,2]]
+    make_mesh('footwell_closeout_'+side,q,np.tile([0.,-sign,0.],(6,1)),np.zeros((6,2)),'Body','Donor_DoorRecess')
+# --- end donor_trim.py ----------------------------------------------------
+
 config=dict(windshield=dict(bx=.82,bz=.79,nx=.383,nz=.924,wrap=.20),lowProfile=False,tollWindow=dict(lean=34,travel=.19),tyreRadius=dict(F=.295,R=.332),wheelbase=2.434,track=1.56,
     gearBoot=dict(base=BOOT_BASE+.002,top=BOOT_TOP,anchor=[-.0046,.0824,.0013]),
     doorPull=dict(closedScale=PULL_CLOSED_SCALE,freeAngle=float(PULL_FREE_ANGLE)),
     cameraEyes=dict(driver=[-.27,1.005,-.40],passenger=[-.37,.995,.40]),
-    dashboard=dict(center=[.35,.773,-.369],scale=.80,heightScale=.90),radio=dict(detailed=True),materials=materials,sourceSha256=FBX_SHA256)
+    dashboard=dict(center=[.35,.773,-.369],scale=.80,heightScale=.90),radio=dict(detailed=True),controls=hand_controls.control_table(),materials=materials,sourceSha256=FBX_SHA256)
 (WEB/'config.json').write_text(json.dumps(config,indent=2)+'\n')
 (OUT/'donor-rig-audit.json').write_text(json.dumps(audit,indent=2))
 

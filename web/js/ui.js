@@ -1,13 +1,16 @@
 // Control rack + keyboard bindings. Smooths pedal inputs, auto-clutch, hold-to-crank key.
 import { initPanel } from './panel.js';
+import { Car } from './car.js';
+import { bindControls3D, makeTip } from './controls.js';
+import { STATIONS } from './audio.js';
 
 export function bindUI(ctx) {
-  const { car, sim, lamps, audio, rig, env, state } = ctx;
+  const { car, sim, lamps, audio, rig, env, state, controls } = ctx;
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
-  const held = { throttle: false, brake: false, start: false, flash: false, wash: false, left: false, right: false };
-  const ui = { steer: 0 };
-  let keyHold = 0, kDown = false, shiftT = 0;
+  const held = { throttle: false, brake: false, start: false, flash: false, wash: false, horn: false, clutch: false };
+  const ui = { steer: 0, steerHeld: false };
+  let thrWas = false, keyHold = 0, kDown = false, shiftT = 0, flashT = 0, turned = 0;
 
   let noteT = 0;
   function flashNote(msg) {
@@ -23,6 +26,7 @@ export function bindUI(ctx) {
     $('#cam-name').textContent = { orbit: 'Orbit', free: 'Free roam', driver: 'Driver seat', passenger: 'Passenger seat', cinematic: 'Cinematic' }[rig.mode];
     group('env', state.env, 'env');
     group('trim', state.trim, 'trim');
+    group('rain', state.rain, 'rain');
     group('ign', sim.ignition, 'ign');
     group('gear', sim.gear, 'gear');
     group('lights', lamps.state.headlights, 'lights');
@@ -37,56 +41,122 @@ export function bindUI(ctx) {
     press('#hazard', lamps.state.hazard);
     press('#turnL', lamps.state.turn < 0);
     press('#turnR', lamps.state.turn > 0);
+    group('fan', controls.hvac.mode ? controls.hvac.fan : 0, 'fan');
+    press('#radio', state.radio.on);
+    press('#defrost', controls.defrost);
+    press('[data-flap="glove"]', controls.open.glove);
+    press('[data-flap="visor"]', controls.open.visorL && controls.open.visorR);
+    $('#mhz').textContent = state.radio.mhz.toFixed(1);
   }
 
   // ---- actions
+  // like the toll windows: a tap on the control also turns the key far enough
+  // see the key turn. `eyes`: the driver is looking at some other control, or at the key already
+  const look = (s, eyes) => { if (rig.mode === 'driver' && (!eyes || rig.leaning.time > 0)) rig.lean(s); };
+  const wiperPower = () => { if (!sim.electrics) { A.ign(2, true); flashNote('Ignition switched on for the wipers'); } };
   const A = {
     cam: m => { rig.setMode(m); refresh(); },
-    panel: k => { car.panels[k].toggle(); refresh(); },
-    ign: v => {
+    panel: k => { if (k.startsWith('door') && controls.locked && car.panels[k].latched) A.lock(); car.panels[k].toggle(); refresh(); },
+    ign: (v, eyes) => {
       v = +v;
       if (v === 3) return;                    // start is hold-only
-      if (v !== sim.ignition) audio.key();
+      if (v !== sim.ignition) { audio.key(); look(2.2, eyes); }
       sim.setIgnition(v); refresh();
     },
     gear: g => {
       if (g === sim.gear) return;
       // auto clutch: dip for the shift
-      sim.clutch = 1; shiftT = 0.35;
-      sim.gear = g; lamps.state.reverse = g === 'R'; audio.switchClick(); refresh();
+      sim.clutch = 1; shiftT = Car.shiftTime(sim.gear, g);
+      sim.gear = g; lamps.state.reverse = g === 'R'; refresh();
     },
     toll: k => {
       const t = car.toll[k]; if (!t) return;
-      if (sim.ignition < 2) {
-        A.ign(2);
+      if (!sim.accessory) {
+        A.ign(2, true);
         flashNote('Ignition switched on for toll windows');
       }
       car.setToll(k, t.target < 0.5);
       audio.switchClick(); refresh();
     },
-    lights: v => { lamps.state.headlights = +v; audio.switchClick(); refresh(); },
+    lights: v => {
+      v = +v;
+      // main beam sits on the left stalk, the other steps on the push button
+      if (Math.min(v, 2) === Math.min(lamps.state.headlights, 2)) audio.stalk(); else audio.switchClick();
+      lamps.state.headlights = v; refresh();
+    },
     cabin: v => { lamps.state.interior = v; audio.switchClick(); refresh(); },
-    wipe: v => { car.wipers.setMode(v); audio.switchClick(); refresh(); },
-    env: async v => { await ctx.setEnv(v); refresh(); },
+    wipe: v => { if (v === car.wipers.mode) return; if (v !== 'off') wiperPower(); car.wipers.setMode(v); audio.stalk(); refresh(); },
+    wash: on => { if (held.wash === on) return; held.wash = on; if (on) wiperPower(); car.wipers.wash(on); },
+    env: async v => {
+      if (state.drive && (env.presets[v].room || env.presets[v].cyc)) ctx.setDrive(false);       // no road indoors
+      await ctx.setEnv(v); refresh();
+    },
+    rain: v => { state.rain = +v; refresh(); },
     trim: v => { ctx.setTrimColor(v); refresh(); },
     turn: d => {
-      lamps.state.turn = lamps.state.turn === d ? 0 : d;
+      A.turnTo(lamps.state.turn === d ? 0 : d);
+    },
+    turnTo: d => {
+      lamps.state.turn = d; turned = 0;
       if (lamps.state.turn && !sim.electrics && !lamps.state.hazard)
         flashNote('Indicators need ignition On. Hazards work with ignition off.');
-      audio.switchClick(); refresh();
+      audio.stalk(); refresh();
     },
     hazard: () => { lamps.state.hazard = !lamps.state.hazard; audio.switchClick(); refresh(); },
-    handbrake: () => { sim.handbrake = sim.handbrake > 0.5 ? 0 : 1; audio.click(0.3, 900, 0.05); refresh(); },
+    handbrake: () => { sim.handbrake = sim.handbrake > 0.5 ? 0 : 1; if (!sim.handbrake) audio.click(0.3, 900, 0.05); refresh(); },
+    start: (on, eyes, quiet) => startKey(on, eyes, quiet),
+    flash: () => { flashT = 0.45; audio.stalk(); },
+    horn: on => { held.horn = on; controls.horn = on; },
+    dimmer: v => { lamps.state.dimmer = Math.max(0.05, Math.min(1, v)); refresh(); },
+    hvac: (k, v) => {
+      const h = controls.hvac, before = h[k];
+      h[k] = k === 'temp' ? Math.max(0, Math.min(1, v)) : Math.max(0, Math.min(k === 'fan' ? 4 : 6, Math.round(v)));
+      if (h[k] === before) return;
+      if (k !== 'temp') audio.switchClick();
+      refresh();
+    },
+    fan: v => {
+      if (+v && !controls.hvac.mode) controls.hvac.mode = 4;                 // the blower rests while the mode knob is off
+      A.hvac('fan', +v); if (+v && !sim.accessory) flashNote('The blower needs ignition Acc or On'); refresh();
+    },
+    defrost: () => {
+      controls.defrost = !controls.defrost;
+      if (controls.defrost && !sim.accessory) flashNote('Rear window heating needs ignition Acc or On');
+      audio.switchClick(); refresh();
+    },
+    flap: k => {
+      const set = k === 'visor' ? ['visorL', 'visorR'] : [k], to = controls.open[set[0]] ? 0 : 1;
+      for (const n of set) controls.open[n] = to;
+      audio.click(0.2, 1300, 0.03); refresh();
+    },
+    click: () => audio.switchClick(),
+    lock: () => { controls.locked = !controls.locked; audio.thunk(0.45, 150, 0.08); setTimeout(() => audio.thunk(0.35, 135, 0.08), 55); refresh(); },
+    tiltMirror: (side, dx, dy) => {
+      const t = controls.mirrorTilt[side], lim = side === 'M' ? 0.3 : 0.16;
+      t[0] = Math.max(-lim, Math.min(lim, t[0] + dx * 0.0016)); t[1] = Math.max(-lim, Math.min(lim, t[1] + dy * 0.0016));
+      ctx.setMirror?.(side, t[0], t[1]);
+    },
+    dipMirror: () => { const t = controls.mirrorTilt.M; t[1] = Math.abs(t[1]) < 0.01 ? -0.07 : 0; ctx.setMirror?.('M', ...t); audio.click(0.2, 1500, 0.02); },
+    radio: (k, v) => {
+      const R = state.radio;
+      if (k === 'power') { R.on = !R.on; audio.switchClick(); if (R.on && sim.ignition < 1) flashNote('The radio needs ignition Acc or On'); else if (R.on && !state.sound) A.sound(); }
+      if (k === 'volume') R.volume = Math.max(0, Math.min(1, R.volume + v));
+      if (k === 'tune') R.mhz = +Math.max(87.9, Math.min(107.9, R.mhz + v * 0.2)).toFixed(1);
+      if (k === 'scan') { R.mhz = (STATIONS.find(x => x.mhz > R.mhz + 0.05) || STATIONS[0]).mhz; audio.switchClick(); }
+      R.turn += k === 'tune' ? v * 0.3 : k === 'scan' ? 0.9 : 0;
+      refresh();
+    },
     drive: () => { ctx.setDrive(!state.drive); refresh(); },
     sound: async () => { await ctx.toggleSound(!state.sound); refresh(); },
     shot: s => {
       const V = (x, y, z) => ({ x, y, z });
       const shots = {
         engine: [[-4.2, 2.6, 1.6], [-1.3, 0.75, 0], 34, () => { if (car.lid.latched) car.lid.toggle(); }],
-        frunk: [[4.4, 2.3, 1.7], [1.45, 0.62, 0], 34, () => { if (car.hood.latched) car.hood.toggle(); }],
+        frunk: [[-0.5, 2.35, 2.5], [1.35, 0.66, 0], 36, () => { if (car.hood.latched) car.hood.toggle(); }],
         wheel: [[1.9, 0.55, 2.0], [1.2, 0.32, 0.8], 30],
         cockpit: [[1.2, 1.55, -2.1], [0.2, 0.75, -0.2], 40, () => { if (car.doorL.latched) car.doorL.toggle(); }],
       };
+      if (s === 'key') { if (rig.mode !== 'driver') A.cam('driver'); rig.yaw = 0; rig.pitch = -0.12; rig.lean(8); return; }
       const [p, t, f, fn] = shots[s];
       fn?.();
       import('three').then(T => { rig.goto(new T.Vector3(...p), new T.Vector3(...t), f); refresh(); });
@@ -106,8 +176,14 @@ export function bindUI(ctx) {
     else if (d.lights !== undefined) A.lights(d.lights);
     else if (d.cabin) A.cabin(d.cabin);
     else if (d.wipe) A.wipe(d.wipe);
+    else if (d.fan !== undefined) A.fan(d.fan);
+    else if (d.flap) A.flap(d.flap);
+    else if (b.id === 'radio') A.radio('power');
+    else if (b.id === 'scan') A.radio('scan');
+    else if (b.id === 'defrost') A.defrost();
     else if (d.env) A.env(d.env);
     else if (d.trim) A.trim(d.trim);
+    else if (d.rain !== undefined) A.rain(d.rain);
     else if (d.shot) A.shot(d.shot);
     else if (b.id === 'turnL') A.turn(-1);
     else if (b.id === 'turnR') A.turn(1);
@@ -133,18 +209,21 @@ export function bindUI(ctx) {
   function toggleRack() { panel.toggle(); }
   $('#help').addEventListener('click', e => { if (e.target.id === 'help') $('#help').hidden = true; });
   // hold buttons (pointer)
-  const holdMap = { throttle: '#throttle', brake: '#brake', flash: '#flash', wash: '#wash', start: '[data-ign="3"]' };
+  const holdMap = { throttle: '#throttle', brake: '#brake', flash: '#flash', horn: '#horn', wash: '#wash', start: '[data-ign="3"]' };
   for (const [k, sel] of Object.entries(holdMap)) {
     const b = $(sel);
     if (!b) continue;
-    const on = e => { e.preventDefault(); held[k] = true; b.classList.add('active'); if (k === 'start') startKey(true); if (k === 'wash') car.wipers.wash(true); };
-    const off = () => { if (!held[k]) return; held[k] = false; b.classList.remove('active'); if (k === 'start') startKey(false); if (k === 'wash') car.wipers.wash(false); };
+    const on = e => { e.preventDefault(); b.classList.add('active'); if (k === 'wash') { A.wash(true); return; } held[k] = true; if (k === 'start') startKey(true); if (k === 'horn') A.horn(true); if (k === 'flash') audio.stalk(); };
+    const off = () => { if (!held[k]) return; if (k === 'wash') A.wash(false); held[k] = false; b.classList.remove('active'); if (k === 'start') startKey(false); if (k === 'horn') A.horn(false); };
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
   }
-  function startKey(on) {
-    if (on) { if (sim.ignition < 2) { sim.setIgnition(2); } audio.key(); sim.setIgnition(3); }
-    else if (sim.ignition === 3) sim.setIgnition(2);
+  function startKey(on, eyes, quiet) {
+    if (on) { if (sim.ignition < 2) { sim.setIgnition(2); } audio.key(); sim.setIgnition(3); look(3, eyes); }
+    else if (sim.ignition === 3) {
+      if (!sim.running && !quiet) flashNote('Hold Start until the engine runs');
+      sim.setIgnition(2);
+    }
     refresh();
   }
 
@@ -179,13 +258,20 @@ export function bindUI(ctx) {
       case 'KeyV': A.handbrake(); break;
       case 'KeyG': A.drive(); break;
       case 'KeyL': A.lights((lamps.state.headlights + 1) % 4); break;
-      case 'KeyJ': held.flash = true; break;
+      case 'KeyJ': held.flash = true; audio.stalk(); break;
+      case 'KeyF': A.horn(true); break;
+      case 'KeyC': if (!free) A.fan((controls.hvac.fan + 1) % 5); break;
+      case 'KeyY': A.radio('power'); break;
+      case 'Minus': A.dimmer(lamps.state.dimmer - 0.1); break;
+      case 'Equal': A.dimmer(lamps.state.dimmer + 0.1); break;
       case 'Comma': A.turn(-1); break;
       case 'Period': A.turn(1); break;
       case 'Slash': A.hazard(); break;
       case 'KeyI': A.wipe({ off: 'int', int: 'low', low: 'high', high: 'off' }[car.wipers.mode]); break;
-      case 'KeyU': held.wash = true; car.wipers.wash(true); break;
-      case 'KeyB': A.env({ studio: 'day', day: 'night', night: 'studio' }[state.env]); break;
+      case 'KeyU': A.wash(true); break;
+      case 'KeyB':
+        if (e.shiftKey) { A.rain({ 0: 0.5, 0.5: 1 }[state.rain] ?? 0); break; }
+        A.env(SCENES[(SCENES.indexOf(state.env) + 1) % SCENES.length]); break;
       case 'KeyM': A.sound(); break;
       case 'Tab': e.preventDefault(); toggleRack(); break;
       case 'Escape': $('#help').hidden = true; break;
@@ -196,32 +282,48 @@ export function bindUI(ctx) {
   });
   addEventListener('keyup', e => {
     keys[e.code] = false;
-    if (e.code === 'KeyK') { kDown = false; if (sim.ignition === 3) { sim.setIgnition(2); refresh(); } }
+    if (e.code === 'KeyK') { kDown = false; startKey(false); }
     if (e.code === 'KeyJ') held.flash = false;
-    if (e.code === 'KeyU') { held.wash = false; car.wipers.wash(false); }
+    if (e.code === 'KeyU') A.wash(false);
+    if (e.code === 'KeyF') A.horn(false);
   });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; A.horn(false); A.wash(false); held.flash = held.throttle = held.brake = held.clutch = false; });
+  const SCENES = $$('[data-env]').map(b => b.dataset.env);
   const ORDER = ['R', 'N', '1', '2', '3', '4', '5'];
   function stepGear(d) { const i = ORDER.indexOf(String(sim.gear)); A.gear(ORDER[Math.max(0, Math.min(ORDER.length - 1, i + d))]); }
 
   // ---- per-frame input integration
   ui.input = dt => {
-    if (kDown) { keyHold += dt; if (keyHold > 0.35 && sim.ignition === 2) { audio.key(); sim.setIgnition(3); refresh(); } }
+    if (kDown) { keyHold += dt; if (keyHold > 0.35 && sim.ignition === 2 && !sim.running) startKey(true); }
     const thr = held.throttle || keys.ArrowUp;
     const brk = held.brake || keys.ArrowDown || (keys.Space && rig.mode !== 'free');
+    if (thr && !thrWas) {
+      if (state.drive && !sim.running) flashNote('Start the engine first');
+      else if (sim.running && sim.gear !== 'N' && sim.handbrake > 0.5) flashNote('Handbrake is on');
+      else if (state.drive && sim.gear === 'N') flashNote('Select a gear to drive off');
+    }
+    thrWas = thr;
     sim.throttle += ((thr ? 1 : 0) - sim.throttle) * Math.min(1, dt * (thr ? 5 : 9));
     sim.brake += ((brk ? 1 : 0) - sim.brake) * Math.min(1, dt * (brk ? 7 : 10));
     lamps.state.brake = sim.brake > 0.08;
-    lamps.state.flash = held.flash;
+    flashT = Math.max(0, flashT - dt);
+    lamps.state.flash = held.flash || flashT > 0;
     // steering: ~1.2 turns each way (2.4 turns lock to lock), self-centres with speed
     const sl = keys.ArrowLeft, sr = keys.ArrowRight;
     const maxA = 1.2 * 2 * Math.PI;
     const rate = 4.5;
     if (sl || sr) ui.steer += (sl ? 1 : -1) * rate * dt;
-    else if (Math.abs(sim.speed) > 0.5) ui.steer -= ui.steer * Math.min(1, dt * Math.min(3, Math.abs(sim.speed) * 0.3));
+    else if (Math.abs(sim.speed) > 0.5 && !ui.steerHeld) ui.steer -= ui.steer * Math.min(1, dt * Math.min(3, Math.abs(sim.speed) * 0.3));
     ui.steer = Math.max(-maxA, Math.min(maxA, ui.steer));
+    // the cancelling cam: once the wheel has been turned into the corner, unwinding it trips the stalk
+    const T = lamps.state.turn;
+    if (T) {
+      turned = Math.max(turned, -T * ui.steer);
+      if (turned > 1.6 && -T * ui.steer < turned - 1.3) A.turnTo(0);
+    } else turned = 0;
     // auto clutch: shift dip, then launch slip control
     if (shiftT > 0) { shiftT -= dt; sim.clutch = 1; }
+    else if (held.clutch) sim.clutch += (1 - sim.clutch) * Math.min(1, dt * 14);
     else if (state.drive && sim.gear !== 'N' && sim.running) {
       // a driver's left foot: slip the clutch to launch, disengage before the engine would stall
       const idle = sim.idleTarget();
@@ -260,6 +362,8 @@ export function bindUI(ctx) {
     group('ign', sim.ignition, 'ign');
   };
   ui.refresh = refresh;
+  ui.actions = A;
+  ui.controls3d = bindControls3D(controls, { camera: rig.camera, dom: rig.dom, rig, actions: A, ui, held, tip: makeTip($('#tip')) });
   refresh();
   return ui;
 }

@@ -86,8 +86,8 @@ try {
   }
   // Preset transitions use the same orbit destination mechanism.
   const presetError=await page.evaluate(()=>{
-    const a=window.app,T=window.THREE,p=new T.Vector3(34,2,-17),t=new T.Vector3(30,.6,-20);
-    a.rig.goto(p,t,40);a.tick(120);return a.camera.position.distanceTo(p);
+    const a=window.app,T=window.THREE,p=new T.Vector3(4,2,3),t=new T.Vector3(0,.6,0);
+    a.rig.goto(p,t,40);a.tick(120);return a.camera.position.distanceTo(a.car.root.localToWorld(p));
   });
   assert(presetError<.01,'Orbit preset drifted toward its starting position');
   const movingError=await page.evaluate(()=>{

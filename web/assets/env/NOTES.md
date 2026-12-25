@@ -1,11 +1,18 @@
 # Environment maps
 
-Day and night are photographic HDRIs from [Poly Haven](https://polyhaven.com), CC0 (public domain):
+The outdoor scenes are photographic HDRIs from [Poly Haven](https://polyhaven.com), CC0 (public domain):
 
-| scene | source | files |
-|-------|--------|-------|
-| day | [Driving School](https://polyhaven.com/a/driving_school) (Dimitrios Savva, Jarod Guest) | `day.hdr`, `day_bg.jpg` |
-| night | [Hansaplatz](https://polyhaven.com/a/hansaplatz) (Sergej Majboroda) | `night.hdr`, `night_bg.jpg` |
+| scene | source | author |
+|-------|--------|--------|
+| day | [Derelict Airfield 02](https://polyhaven.com/a/derelict_airfield_02) | Alexander Scholten |
+| sunset | [Goegap Road](https://polyhaven.com/a/goegap_road) | Greg Zaal, backplates James Ray Cock |
+| dusk | [Neuer Zollhof](https://polyhaven.com/a/neuer_zollhof) | Greg Zaal |
+| night | [Rooftop Night](https://polyhaven.com/a/rooftop_night) | Greg Zaal |
+
+Each has `<scene>.hdr` (lighting), `<scene>_bg.jpg` (8192 px backdrop) and `<scene>_bg_4096.jpg` (phones).
+
+The showroom has no files: `web/js/stage.js` models the room with its lamps and renders it into the
+reflection map at start.
 
 The studio is generated: `tools/tex/studio_env.py` writes `studio.hdr`, a car-photography studio
 (one large overhead softbox, two strip boxes, dark ceiling, white cyc wall band, and a floor that
@@ -13,16 +20,19 @@ reads dark close to the car) that gives brushed steel the light-over-dark flank 
 studio reference photos (`ref/studio`). The camera sees a separate white cyclorama set
 (`makeCyc` in `web/js/env.js`).
 
-`tools/tex/prep_hdri.py` turns the 4k day/night downloads into what the viewer loads:
+`tools/tex/prep_hdri.py` turns the downloads into what the viewer loads:
 
-- The over-bright key light (sun, lamp or softbox core) is clamped out of the map. Its energy and
-  mean direction are measured and stored in `env.json` (`keyDir`, `keyIrradiance`), and
-  `web/js/env.js` puts a shadow-casting `DirectionalLight` there, so the car's shadow comes from
-  the same place as the light in the photo.
-- `*.hdr`: 2048 x 1024 Radiance (RLE) of the clamped map, for PMREM lighting and reflections.
-- `*_bg.jpg`: 4096 x 2048 sRGB backdrop holding `srgb(L * backdropScale)`. The viewer projects
-  it onto a `GroundedSkybox` (camera height 1.65 m) and divides by `backdropScale` in the
-  material colour, so it renders at the HDR's real radiance under the same exposure.
+- The panorama is turned so that its best view lies behind the car from the opening camera (`yaw`).
+- The over-bright key light (sun or lamp) is clamped out of the map. Its energy and direction are
+  measured and stored in `env.json` (`keyDir`, `keyIrradiance`), and `web/js/env.js` puts a
+  shadow-casting `DirectionalLight` there, so the car's shadow comes from the same place as the
+  light in the photo.
+- `*.hdr`: 1024 x 512 Radiance (RLE) of the clamped map, for PMREM lighting and reflections.
+- `*_bg.jpg`: sRGB backdrop holding `srgb(x / (1 + x))` with `x = L * backdropScale`
+  (`backdropCurve: "soft"`), so the sun and lamps keep their brightness. `web/js/groundproj.js`
+  undoes the curve.
+- `ground`: `[azimuth, metres, degrees above the horizon]` of the walls, posts and trees round the
+  photo's ground. The backdrop is projected on a flat floor out to there and stands upright beyond.
 
 Direction convention: three.js equirect lookup (`u = atan2(z, x) / 2π + 0.5`, top row = +Y);
 car front = +X. A preset with `keyAzimuth` turns its map (`environmentRotation` /
@@ -32,11 +42,27 @@ already laid out around the car.
 Re-create (after downloading the HDRIs into `<src>`):
 
 ```bash
-python3 tools/tex/prep_hdri.py <src> web/assets/env day=driving_school_4k.hdr:40:0.32 night=hansaplatz_4k.hdr:25:1.6
+python3 tools/tex/prep_hdri.py <src> web/assets/env day sunset dusk night
 python3 tools/tex/studio_env.py
 ```
 
-# Textures (`../tex/`)
+# Photographic textures (`../tex/cabin/`, `../tex/ground/`)
+
+CC0 scans, prepared by `tools/tex/prep_photo_tex.py`. Normal maps are OpenGL (+Y up).
+
+| file | source | tile |
+|------|--------|------|
+| `cabin/hide_n`, `hide_r` | [Leather037](https://ambientcg.com/a/Leather037) | 0.16 m |
+| `cabin/plastic_n`, `plastic_r` | [Plastic004](https://ambientcg.com/a/Plastic004), [Plastic012A](https://ambientcg.com/a/Plastic012A) | 0.12 m |
+| `cabin/carpet_c`, `carpet_n` | [Carpet012](https://ambientcg.com/a/Carpet012) | 0.25 m |
+| `cabin/headliner_c`, `headliner_n` | [Fabric063](https://ambientcg.com/a/Fabric063) | 0.20 m |
+| `ground/concrete` | [Concrete Floor Worn 001](https://polyhaven.com/a/concrete_floor_worn_001) (Dimitrios Savva, Rico Cilliers) | 3 m |
+| `ground/asphalt_c`, `asphalt_n`, `asphalt_r` | [Asphalt025A](https://ambientcg.com/a/Asphalt025A) | 2 m |
+
+`ground/concrete.jpg` packs tone, roughness and slope into red, green and blue, each around 0.5.
+The ambientCG sets are by Lennart Demes.
+
+# Generated textures (`../tex/`)
 
 All maps tile seamlessly and are generated by `tools/tex/gen_textures.py`, using FFT-shaped
 periodic noise and periodic Voronoi. Normal maps are tangent space, OpenGL convention
