@@ -2,7 +2,13 @@
 // degrees apart share a manifold, whose pipe answers with an echo. The two banks are 150 degrees apart: the
 // uneven beat of the PRV V6. The cross-flow silencer couples the banks.
 export class EngineSynth {
-  constructor(sr, full) {
+  constructor(sr, full, clips) {
+    // All engines in the worklet share one set of samples. Give the
+    // opponents independent playheads so two idling cars don't phase-lock.
+    this.layers = clips?.map((data, i) => ({
+      data, rpm: [700, 1120, 2460, 5300, 190][i],
+      at: full ? 0 : Math.random() * data.length, level: 0,
+    }));
     this.sr = sr; this.full = full; this.phase = 0; this.rpm = 0; this.load = 0; this.on = 0;
     this.to = { rpm: 0, load: 0, cut: 0, on: 0, crank: 0 };
     this.seed = 987654 + (full ? 0 : Math.random() * 1e6 | 0); this.cyl = [1.03, 0.88, 1.09, 0.89, 1.07, 0.95]; this.jit = [1, 1, 1, 1, 1, 1]; this.last = [0, 0];
@@ -23,6 +29,38 @@ export class EngineSynth {
   rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 2147483648 - 1; }
   res(f, q) { const w = 2 * Math.PI * f / this.sr, a = Math.sin(w) / (2 * q), n = 1 + a; return { b: a / n, p: -2 * Math.cos(w) / n, q: (1 - a) / n, x1: 0, x2: 0, y1: 0, y2: 0 }; }
   biq(s, x) { const y = s.b * (x - s.x2) - s.p * s.y1 - s.q * s.y2; s.x2 = s.x1; s.x1 = x; s.y2 = s.y1; s.y1 = y; return y; }
+  // Keep the crank model underneath the recorded texture. Interpolate the
+  // playhead and ramp gains through each block, including cuts and stalls.
+  layer(output, n, layer, level, rpm) {
+    if (!level && !layer.level) return;
+    const data = layer.data, step = Math.min(1.95, Math.max(0.53, rpm / layer.rpm));
+    let at = layer.at, amp = layer.level;
+    const delta = (level - amp) / n;
+    for (let i = 0; i < n; i++) {
+      const j = at | 0, next = j + 1 === data.length ? 0 : j + 1;
+      amp += delta;
+      output[i] += (data[j] + (data[next] - data[j]) * (at - j)) * amp;
+      at += step;
+      if (at >= data.length) at -= data.length;
+    }
+    layer.at = at; layer.level = level;
+  }
+
+  textures(out, front, n) {
+    const rpm = this.rpm;
+    // Crossfade adjacent recordings. The strongest component of the idle
+    // clip is the second harmonic, the others follow the V6 firing rate.
+    const idle = Math.max(0, Math.min(1, (1240 - rpm) / 390));
+    const low = Math.max(0, Math.min(1, (1890 - rpm) / 560));
+    const high = Math.max(0, Math.min(1, (rpm - 2700) / 1400));
+    const level = this.on * (0.32 + this.load * 0.58 + Math.min(1, rpm / 5300) * 0.11);
+    this.layer(out, n, this.layers[0], level * Math.sqrt(idle), rpm);
+    this.layer(out, n, this.layers[1], level * Math.sqrt(low - idle), rpm);
+    this.layer(out, n, this.layers[2], level * Math.sqrt(1 - low - high), rpm);
+    this.layer(out, n, this.layers[3], level * Math.sqrt(high), rpm);
+    if (front) this.layer(front, n, this.layers[4], 0.68 * this.crank, Math.min(212, rpm));
+  }
+
   // out: exhaust; front (player only): intake, valve train and starter
   render(out, front, n) {
     const T = this.to, sr = this.sr, k = this.smooth, full = this.full;
@@ -30,6 +68,17 @@ export class EngineSynth {
       this.rpm = 0; out.fill(0); front?.fill(0); return;
     }
     if (!this.rpm) this.rpm = T.rpm;
+    if (!full && this.layers) {
+      // Distant rivals only need the moving exhaust source. Smooth their
+      // controls once per block instead of modelling six more cylinders.
+      const glide = 1 - (1 - k) ** n;
+      this.rpm += (T.rpm - this.rpm) * glide;
+      this.on += (T.on - this.on) * glide;
+      this.load += ((T.cut ? 0 : T.load) - this.load) * glide;
+      out.fill(0);
+      this.textures(out, null, n);
+      return;
+    }
     const overrun = T.load < 0.04 && T.rpm > 2600 && !T.cut;
     const drop = Math.exp(-1 / (0.008 * sr));
     for (let i = 0; i < n; i++) {
@@ -108,7 +157,9 @@ export class EngineSynth {
         out[i] += rock * this.crank * 0.93;
       }
       front[i] = z;
+      if (this.layers) { out[i] *= 0.54; front[i] *= 0.74; }
     }
+    if (this.layers) this.textures(out, front, n);
   }
 }
 
@@ -123,7 +174,8 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
   registerProcessor('prv-v6', class extends AudioWorkletProcessor {
     constructor(options) {
       super();
-      this.voices = Array.from({ length: options.processorOptions.count }, (_, i) => new EngineSynth(sampleRate, i === 0));
+      const { count, clips } = options.processorOptions;
+      this.voices = Array.from({ length: count }, (_, i) => new EngineSynth(sampleRate, i === 0, clips));
       this.port.onmessage = ({ data }) => {
         for (let i = 0; i < data.length; i++) this.voices[i].to = data[i];
       };
@@ -132,7 +184,8 @@ if (typeof AudioWorkletProcessor !== 'undefined') {
   });
 }
 
-export async function createEngines(ctx, rivals = 0) {
+export async function createEngines(ctx, rivals = 0, samples = {}) {
+  const clips = samples.idle && ['idle', 'low', 'cruise', 'load', 'crank'].map(name => samples[name].getChannelData(0));
   const count = rivals + 1, channels = count + 1;
   const msg = Array.from({ length: count }, () => ({ rpm: 0, load: 0, on: 0, cut: 0, crank: 0 }));
   const split = ctx.createChannelSplitter(channels);
@@ -140,13 +193,13 @@ export async function createEngines(ctx, rivals = 0) {
   try {
     await ctx.audioWorklet.addModule(new URL('./prv.js', import.meta.url));
     node = new AudioWorkletNode(ctx, 'prv-v6', {
-      numberOfInputs: 0, outputChannelCount: [channels], processorOptions: { count },
+      numberOfInputs: 0, outputChannelCount: [channels], processorOptions: { count, clips },
     });
     post = () => node.port.postMessage(msg);
   } catch {
     // HTTP on the LAN: use the same DSP on the main thread.
     const voices = msg.map((state, i) => {
-      const v = new EngineSynth(ctx.sampleRate, i === 0);
+      const v = new EngineSynth(ctx.sampleRate, i === 0, clips);
       v.to = state; return v;
     });
     const data = new Array(channels);

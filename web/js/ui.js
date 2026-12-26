@@ -99,7 +99,7 @@ export function bindUI(ctx) {
       audio.stalk(); refresh();
     },
     hazard: () => { lamps.state.hazard = !lamps.state.hazard; audio.switchClick(); refresh(); },
-    handbrake: () => { sim.handbrake = sim.handbrake > 0.5 ? 0 : 1; if (!sim.handbrake) audio.click(0.3, 900, 0.05); refresh(); },
+    handbrake: () => { sim.handbrake = sim.handbrake > 0.5 ? 0 : 1; if (!sim.handbrake) audio.hit('lever', 0.28, 0.85); refresh(); },
     start: (on, eyes, quiet) => startKey(on, eyes, quiet),
     flash: () => { flashT = 0.45; audio.stalk(); },
     horn: on => { held.horn = on; controls.horn = on; },
@@ -123,7 +123,7 @@ export function bindUI(ctx) {
     flap: k => {
       const set = k === 'visor' ? ['visorL', 'visorR'] : [k], to = controls.open[set[0]] ? 0 : 1;
       for (const n of set) controls.open[n] = to;
-      audio.click(0.2, 1300, 0.03); refresh();
+      audio.hit('shut', 0.15, 1.55); refresh();
     },
     click: () => audio.switchClick(),
     lock: () => { controls.locked = !controls.locked; audio.lock(); refresh(); },
@@ -132,14 +132,14 @@ export function bindUI(ctx) {
       t[0] = Math.max(-lim, Math.min(lim, t[0] + dx * 0.0016)); t[1] = Math.max(-lim, Math.min(lim, t[1] + dy * 0.0016));
       ctx.setMirror?.(side, t[0], t[1]);
     },
-    dipMirror: () => { const t = controls.mirrorTilt.M; t[1] = Math.abs(t[1]) < 0.01 ? -0.07 : 0; ctx.setMirror?.('M', ...t); audio.click(0.2, 1500, 0.02); },
+    dipMirror: () => { const t = controls.mirrorTilt.M; t[1] = Math.abs(t[1]) < 0.01 ? -0.07 : 0; ctx.setMirror?.('M', ...t); audio.hit('lever', 0.17, 1.5); },
     radio: (k, v) => {
       const R = state.radio;
       tune(R, k, v);
       if (k === 'power' || k === 'scan') {
         if (R.on && !sim.ignition) A.ign(1, true);
-        if (R.on && !state.sound && !state.drive) A.sound();
-        audio.switchClick();
+        if (R.on && !state.sound && !audio.ctx) A.sound();
+        audio.hit('power', 0.28, R.on ? 1 : 0.88);
       } else if (k === 'tune') audio.click(0.12, 2100);
       refresh();
     },
@@ -245,6 +245,9 @@ export function bindUI(ctx) {
   // ---- keyboard
   const keys = {};
   addEventListener('keydown', e => {
+    if (state.drive && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      A.sound(); return;
+    }
     if (state.drive && e.code === 'KeyY' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       A.radio(e.shiftKey ? 'scan' : 'power'); return;
     }

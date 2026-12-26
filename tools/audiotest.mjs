@@ -45,7 +45,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 900, height: 540 } }), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
-    if (m.text().startsWith('Race sound:') || m.type() === 'error' && !m.text().includes('404')) errors.push(m.text());
+    if (/^(Race sound:|Using synthesized sounds|Station unavailable)/.test(m.text()) || m.type() === 'error' && !m.text().includes('404')) errors.push(m.text());
   });
   const url = new URL(process.env.URL || 'http://localhost:8123/web/');
   url.searchParams.set('still', '1'); url.searchParams.set('lite', '1');
@@ -64,10 +64,17 @@ try {
     return Array.from({ length: 7 }, (_, i) => result.getChannelData(i).some(x => Math.abs(x) > 0.01));
   });
   assert(fallback.every(Boolean), 'All engine channels work without AudioWorklet');
+  await page.locator('.fab #snd').click();
+  assert.equal(await page.locator('#snd').getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('y');
   const levels = await page.evaluate(async () => {
     const a = window.app, audio = a.controls.audio, A = a.ui.actions;
     await audio.ready;
+    const { CAR } = await import('./js/samples.js');
+    for (const name of Object.keys(CAR)) {
+      const clip = audio.foley.samples[name];
+      if (!clip?.getChannelData(0).some(x => Math.abs(x) > 0.02)) throw Error('Empty car sample ' + name);
+    }
     const c = audio.ctx, meter = c.createAnalyser(), values = new Float32Array(4096);
     meter.fftSize = values.length; audio.master.connect(meter);
     const measure = async (label, duration = 450) => {
@@ -82,11 +89,22 @@ try {
     };
     const levels = {};
     await measure('music');
-    if (!audio.radio.station) throw Error('No station locked');
+    const station = mhz => {
+      const radio = audio.radio;
+      if (radio.station?.mhz !== mhz || !radio.source?.loop || radio.source.buffer.duration < 15) {
+        throw Error('No broadcast at ' + mhz);
+      }
+      return radio.source.buffer;
+    };
+    const pop = station(98.5);
     A.radio('scan'); await measure('scan', 280);
-    if (!a.state.radio.scan || audio.radio.station) throw Error('No static during scan');
+    if (!a.state.radio.scan || audio.radio.source || !audio.radio.seek.level.value) throw Error('No static during scan');
     a.tick(90); await measure('tuned');
-    if (audio.radio.station.mhz !== 105.1) throw Error('Wrong station');
+    const soul = station(105.1);
+    A.radio('power'); await measure('off');
+    A.radio('power'); await measure('restarted');
+    const rock = station(88.5);
+    if (new Set([rock, pop, soul]).size !== 3) throw Error('Stations share music');
     A.radio('power'); await measure('off');
     A.start(true); await measure('starter'); a.tick(125); A.start(false); await measure('running');
     A.ign(0); a.tick(160); A.rain(1); a.tick(100); await measure('rain');
@@ -123,6 +141,11 @@ try {
     const sound = a.race.garage.sound;
     await sound.building;
     if (!sound.ready) throw Error('Race sound failed to build');
+    const { RACE } = await import('./js/samples.js');
+    for (const name of Object.keys(RACE)) {
+      const clip = sound.audio.foley.samples[name];
+      if (!clip?.getChannelData(0).some(x => Math.abs(x) > 0.02)) throw Error('Empty race sample ' + name);
+    }
     a.race.game.phase = 'race';
     a.race.game.player.reset(3765, 0, 22); a.race.cams.set('chase'); a.race.cams.cut(); a.tick(3); a.frame();
     return local;
@@ -168,6 +191,13 @@ try {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/cockpit.png' });
   console.log('Race', race);
   assert(race.worklet && race.engines === 6 && race.road > 0.003 && race.cockpit > 0.003 && race.wet > 0 && race.paused < 0.001 && race.resumed > 0.003);
+  const raceSound = page.locator('.rh-buttons [data-act="sound"]');
+  assert.equal(await raceSound.getAttribute('aria-pressed'), 'true');
+  await raceSound.click();
+  assert.equal(await page.evaluate(() => window.app.controls.audio.enabled), false);
+  await page.keyboard.press('m');
+  assert.equal(await raceSound.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('m');
   await page.evaluate(async local => {
     const a = window.app;
     await a.setDrive(false); a.tick(2);
@@ -176,5 +206,6 @@ try {
     blades.updateMatrix();
     if (blades.parent !== a.car.body || !local.every((v, i) => Math.abs(blades.matrix.elements[i] - v) < 1e-6)) throw Error('Wiper transform changed on race exit');
   }, parkedBlades);
+  assert.equal(await page.locator('#snd').getAttribute('aria-pressed'), 'false', 'Race mute survived the return to the showroom');
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

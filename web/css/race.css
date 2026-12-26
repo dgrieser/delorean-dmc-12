@@ -57,6 +57,8 @@
 
 .rh-buttons { position: absolute; right: var(--r); top: var(--t); display: flex; gap: 8px; }
 #race-ui .rh-buttons button { width: 48px; height: 48px; padding: 0; display: grid; place-items: center; pointer-events: auto; background: var(--face); border: 1px solid var(--hair); border-radius: 8px; color: var(--print); }
+#race-ui .rh-buttons [aria-pressed="true"] { color: var(--sign); }
+.rh-buttons [aria-pressed="true"] .muted, .rh-buttons [aria-pressed="false"] .waves { display: none; }
 #race-ui .rh-buttons button:active { background: var(--print); color: var(--ink); }
 #race-ui button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 

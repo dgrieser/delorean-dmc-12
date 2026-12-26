@@ -131,10 +131,11 @@ try {
   assert.deepEqual(hidden,[],'The set hides the car');
   console.log('Orbit: car in sight from every direction in all scenes.');
 
-  for(const [width,height] of [[1870,984],[1024,640],[844,390],[390,844]]) {
+  for(const [width,height] of [[1870,984],[1024,640],[844,390],[390,844],[320,568]]) {
     await desktop.setViewportSize({width,height});
-    const [help,hide]=await desktop.evaluate(()=>['#help-btn','#ui-toggle'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top};}));
+    const [brand,sound,help,hide]=await desktop.evaluate(()=>['.brand','#snd','#help-btn','#ui-toggle'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top};}));
+    assert(brand.right<=sound.left&&help.left-sound.right>=0&&help.left-sound.right<12&&sound.top===help.top,`Sound overlaps the title or is apart from Help at ${width}x${height}`);
     assert(hide.left-help.right>=0&&hide.left-help.right<12&&help.top===hide.top,`Help and Hide UI are apart at ${width}x${height}`);
   }
-  assert.deepEqual(errors,[]);console.log('Layout: Help sits beside Hide UI on every window size.');
+  assert.deepEqual(errors,[]);console.log('Layout: Sound, Help and Hide UI fit together on every window size.');
 } finally { await browser.close(); }

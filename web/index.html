@@ -78,7 +78,8 @@
 
   .tools { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: none; gap: 6px; }
   .fab { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 66px); display: flex; gap: 6px; z-index: 6; }
-  .fab button { flex: 0 0 auto; background: var(--glass); backdrop-filter: blur(10px); padding: 8px 11px; }
+  .fab button { flex: 0 0 auto; background: var(--glass); backdrop-filter: blur(10px); padding: 8px 5px; }
+  .fab button[aria-pressed="true"] { background: var(--glass-hi); color: var(--amber); border-color: var(--amber); }
   .fab button, #ui-toggle { width: 60px; height: 31px; }
   #ui-toggle { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 21;
     padding: 8px 5px; background: var(--glass); backdrop-filter: blur(10px); }
@@ -110,7 +111,7 @@
   #err { position: fixed; left: 16px; right: 16px; bottom: 90px; color: var(--red); font: 14px var(--font-ui); text-align: center; }
 
   @media (max-width: 720px) {
-    .brand h1 { font-size: 17px; }
+    .brand h1 { font-size: clamp(12px, 4vw, 17px); }
     .brand p { display: none; }
     .rack { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; height: 44vh; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
     .grip { height: 34px; }
@@ -169,10 +170,7 @@
     <div class="seg" data-group="env"><button data-env="showroom" aria-pressed="true">Showroom</button><button data-env="studio">Studio</button><button data-env="day">Day</button></div>
     <div class="seg" data-group="env"><button data-env="sunset">Sunset</button><button data-env="dusk">Dusk</button><button data-env="night">Night</button></div>
     <div class="seg" data-group="rain" aria-label="Rain"><button data-rain="0" aria-pressed="true">Dry</button><button data-rain="0.5">Rain</button><button data-rain="1">Heavy rain</button></div>
-    <div class="row">
-      <div class="seg" data-group="trim" style="flex:1 1 60%"><button data-trim="grey" aria-pressed="false">Grey hide</button><button data-trim="black" aria-pressed="true">Black hide</button></div>
-      <button id="snd" aria-pressed="false" style="flex:0 0 auto">Sound</button>
-    </div>
+    <div class="seg" data-group="trim"><button data-trim="grey" aria-pressed="false">Grey hide</button><button data-trim="black" aria-pressed="true">Black hide</button></div>
   </section>
 
   <section class="sec">
@@ -231,7 +229,10 @@
 </aside>
 
 <div id="tip" role="tooltip" hidden></div>
-<div class="fab"><button id="help-btn" aria-label="How to use the controls">Help</button></div>
+<div class="fab">
+  <button id="snd" type="button" aria-pressed="false" aria-keyshortcuts="M" title="Toggle sound (M)">Sound</button>
+  <button id="help-btn" aria-label="How to use the controls">Help</button>
+</div>
 <button id="ui-toggle" type="button" aria-expanded="true" aria-controls="hud">Hide UI</button>
 
 <div id="help" hidden>

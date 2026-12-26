@@ -1,0 +1,103 @@
+// End frames in the 32 kHz mono FLAC files. A single lossless decode per
+// scene keeps short transients and loop boundaries free of codec padding.
+export const CAR = {
+  idle: 148881,
+  low: 238161,
+  cruise: 358859,
+  load: 463355,
+  engage: 473595,
+  crank: 493556,
+  catch: 522164,
+  stop: 572852,
+  key: 583572,
+  relay: 590612,
+  switch: 597684,
+  lever: 605684,
+  stalk: 622324,
+  lock: 640564,
+  shift: 659444,
+  select: 680884,
+  ratchet: 712244,
+  latch: 721812,
+  release: 746452,
+  door: 779412,
+  hood: 804372,
+  lid: 830996,
+  shell: 844660,
+  strut: 879860,
+  window: 946476,
+  shut: 957260,
+  horn: 1019779,
+  fan: 1077761,
+  room: 1263681,
+  dial: 1271809,
+  power: 1290337,
+  staticFM: 1371331,
+  seek: 1476923,
+  rain: 1614523,
+  roof: 1780823,
+  glass: 1923223,
+  rubber: 1933879,
+  returnStroke: 1944471,
+  sweep: 1965797,
+  pump: 1981615,
+  jet: 2003215,
+  leaves: 2148815,
+  call: 2197775,
+  trill: 2274415,
+  chirp: 2334255,
+};
+
+export const RACE = {
+  asphalt: 77735,
+  gravel: 262464,
+  grass: 404864,
+  spray: 475264,
+  wind: 629916,
+  skid: 666666,
+  pads: 764202,
+  gearbox: 812946,
+  bump: 819826,
+  joint: 828338,
+  metal: 873586,
+  car: 912210,
+  stone: 944370,
+  wood: 975474,
+  earth: 1021746,
+  straw: 1056242,
+  hedge: 1102290,
+  crush: 1141010,
+  scrape: 1253862,
+  brook: 1441862,
+  bell: 1463686,
+  distant: 1507622,
+  signal: 1529422,
+};
+
+export async function decode(ctx, file) {
+  const response = await fetch(new URL('../assets/audio/' + file, import.meta.url));
+  if (!response.ok) throw Error(file + ' HTTP ' + response.status);
+  return ctx.decodeAudioData(await response.arrayBuffer());
+}
+
+export async function loadSamples(ctx, cues) {
+  try {
+    const data = await decode(ctx, cues === CAR ? 'car.flac' : 'race.flac');
+    const samples = {}, source = data.getChannelData(0);
+    // decodeAudioData resamples to the device rate. Round absolute positions
+    // so fractional frames don't accumulate as we work through the file.
+    let start = 0;
+    for (const [name, frame] of Object.entries(cues)) {
+      const end = Math.round(frame * ctx.sampleRate / 32000);
+      if (end > source.length + 1) throw Error('Truncated audio at ' + name);
+      const buffer = ctx.createBuffer(1, end - start, ctx.sampleRate);
+      buffer.copyToChannel(source.subarray(start, end), 0);
+      samples[name] = buffer;
+      start = end;
+    }
+    return samples;
+  } catch (error) {
+    console.warn('Using synthesized sounds', error);
+    return {};
+  }
+}

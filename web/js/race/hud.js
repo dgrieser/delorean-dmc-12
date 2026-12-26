@@ -69,7 +69,12 @@ export class RaceHud {
             <dl><div><dt>Lap</dt><dd data-t="lap">1/1</dd></div><div><dt>Time</dt><dd data-t="time">0:00.0</dd></div><div class="rh-best"><dt>Best</dt><dd data-t="best">–:––</dd></div><div class="rh-gap" hidden><dt data-t="gapname">Ahead</dt><dd data-t="gap"></dd></div></dl>
           </div>
           <div class="rh-map" aria-hidden="true"></div>
-          <div class="rh-buttons"><button type="button" data-act="camera" aria-label="Next camera"><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button><button type="button" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
+          <div class="rh-buttons">
+            <button type="button" data-act="sound" aria-label="Sound" aria-keyshortcuts="M" aria-pressed="false" title="Toggle sound (M)">
+              <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 9q3 3 0 6M19 6q6 6 0 12"/><path class="muted" d="m16 10 5 5m0-5-5 5"/></svg>
+            </button>
+            <button type="button" data-act="camera" aria-label="Next camera"><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button>
+            <button type="button" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
           <div class="rh-dial" aria-hidden="true">${dialFace()}<i class="rh-needle"></i><div class="rh-speed"><b data-t="speed">0</b><span>km/h</span></div><div class="rh-gear"><i>${GEARS.map(g => `<span>${g}</span>`).join('')}</i></div></div>
           <div class="rh-top">
             <div class="rh-lights" hidden role="img" aria-label="Start lights">${'<i></i>'.repeat(3)}</div>
@@ -85,7 +90,7 @@ export class RaceHud {
     document.body.append(el);
     const $ = s => el.querySelector(s);
     this.t = Object.fromEntries([...el.querySelectorAll('[data-t]')].map(e => [e.dataset.t, e]));
-    this.dom = { race: $('.rh'), map: $('.rh-map'), needle: $('.rh-needle'), gear: $('.rh-gear i'), gap: $('.rh-gap'), lights: $('.rh-lights'), lamps: [...el.querySelectorAll('.rh-lights i')],
+    this.dom = { sound: $('[data-act=sound]'), race: $('.rh'), map: $('.rh-map'), needle: $('.rh-needle'), gear: $('.rh-gear i'), gap: $('.rh-gap'), lights: $('.rh-lights'), lamps: [...el.querySelectorAll('.rh-lights i')],
       sign: $('.rh-sign'), bend: $('.rh-bend'), note: $('.rh-note'), back: $('.rh-back'), menu: $('.rm'), veil: $('.rh-veil'), dial: $('.rh-dial'), board: $('.rh-board') };
     el.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
     // a tap on a button must not leave it focused: Space would press it again instead of braking
@@ -126,11 +131,12 @@ export class RaceHud {
     const A = this.actions, g = this.game;
     if (name === 'start') {
       const go = { laps: options.laps, rivals: options.rivals, level: options.level };
-      this.fillScreen(); this.tilt(); A.sound?.(options.sound); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.start(go);
+      this.fillScreen(); this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.start(go);
     } else if (name === 'again') { this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.restart(); }
     else if (name === 'resume') { this.tilt(); A.resume(); }
     else if (name === 'reset') { if (this.open === 'pause') A.resume(); A.reset(); }
     else if (name === 'pause') { if (A.pause) A.pause(); }
+    else if (name === 'sound') A.sound?.(!this.sound);
     else if (name === 'camera') A.camera();
     else if (name === 'setup') { A.resume(); this.finished = false; this.closeMenu(); g.restart({ menu: true }); }
     else if (name === 'quit') A.quit();
@@ -340,23 +346,30 @@ export class RaceHud {
     (this.lists ||= {})[key] = list;
     return `<div class="rm-row" data-row="${key}"><span id="rm-${key}">${label}</span><div class="rm-step" role="group" aria-labelledby="rm-${key}"><button type="button" data-step="-1" tabindex="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg></button><output aria-live="polite"></output><button type="button" data-step="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button></div></div>`;
   }
+  // The showroom button, M and this menu all control the same master.
+  syncSound(on) {
+    this.sound = on;
+    this.dom.sound.setAttribute('aria-pressed', String(on));
+    if (this.open) this.syncRows();
+  }
+  choice(key) { return key === 'sound' ? this.sound : options[key]; }
   syncRows() {
     for (const r of this.dom.menu.querySelectorAll('[data-row]')) {
-      const key = r.dataset.row, v = String(options[key]);
+      const key = r.dataset.row, v = String(this.choice(key));
       for (const b of r.querySelectorAll('[data-val]')) { const on = b.dataset.val === v; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }
       const o = r.querySelector('output'); if (o) o.textContent = this.lists[key].find(([k]) => k === options[key])[1];
     }
   }
   choose(key, text) {
     const v = text === 'true' ? true : text === 'false' ? false : /^\d+$/.test(text) ? +text : text;
+    if (key === 'sound') { this.actions.sound?.(v); return; }
     setOption(key, v);
     if (key === 'view') this.actions.view?.(v);
-    if (key === 'sound') this.actions.sound?.(v);
     if (key === 'steering' && v === 'tilt') live.tilt?.ask();
   }
   shift(row, d) {
     const key = row.dataset.row, buttons = [...row.querySelectorAll('[data-val]')];
-    const all = buttons.length ? buttons.map(b => b.dataset.val) : this.lists[key].map(([k]) => String(k)), i = all.indexOf(String(options[key]));
+    const all = buttons.length ? buttons.map(b => b.dataset.val) : this.lists[key].map(([k]) => String(k)), i = all.indexOf(String(this.choice(key)));
     const to = buttons.length ? Math.max(0, Math.min(all.length - 1, i + d)) : (i + d + all.length) % all.length;
     this.choose(key, all[to]); if (buttons.length) buttons[to].focus({ preventScroll: true });
   }

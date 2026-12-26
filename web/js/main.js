@@ -429,6 +429,7 @@ async function lighten(on) {
 }
 async function toggleSound(on) {
   state.sound = on;
+  race?.hud?.syncSound(on);
   if (on) await audio.start(); else audio.stop();
 }
 
@@ -586,9 +587,10 @@ function update(dt) {
       });
     }
     for (const e of sim.events.splice(0)) {
-      if (e === 'crank') audio.hit('latch', 0.36, 0.77);
-      if (e === 'fire' || e === 'crankStop') audio.hit('lever', 0.26, 1.4);
-      if (e === 'stop' || e === 'stall') audio.hit('shell', 0.22, 0.93, 0.23);
+      if (e === 'crank') audio.hit('engage', 0.37, 0.97);
+      if (e === 'fire') audio.hit('catch', 0.42);
+      if (e === 'crankStop') audio.hit('lever', 0.21, 1.4);
+      if (e === 'stop' || e === 'stall') audio.hit('stop', 0.26, 1, 0.035);
       if (e === 'ignOn') audio.relay(true);
     }
     const panelsMoving = Object.values(car.panels).some(p => p.moving) || car.tollMoving;

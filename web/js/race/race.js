@@ -25,7 +25,7 @@ export class Race {
     LIGHT.uLive.value = live;
     this.grade = { ...this.ctx.pipeline.grade }; Object.assign(this.ctx.pipeline.grade, sky.look?.grade);
     scene.add(this.world.group, this.garage.group);
-    this.heard = this.ctx.state.sound;
+    this.hud.syncSound(this.ctx.state.sound);
     this.lens = { near: camera.near, far: camera.far, zoom: camera.zoom, fov: camera.fov };
     this.stood = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
     this.ctx.sim.external = true;
@@ -82,7 +82,6 @@ export class Race {
     if (!this.active) return;
     const { env, scene, camera, carRoot } = this.ctx;
     this.active = false; this.ctx.sim.external = false; this.pause(false); this.input.enable(false); this.hud.show(false); this.garage.leave();
-    if (this.ctx.state.sound !== this.heard) this.ctx.toggleSound?.(this.heard);
     document.body.classList.remove('racing');
     scene.remove(this.world.group, this.garage.group); env.leaveCourse();
     carRoot.position.set(0, 0, 0); carRoot.quaternion.identity();

@@ -176,7 +176,7 @@ export class Controls {
       ['bonnetRelease', car.hood, 'turn', 0.55], ['engineRelease', car.lid, 'turn', 0.60]])
       if (this.changed(part, panel.latched) && !panel.latched) this.pulse(part, key, [amount, 0.32]);
     for (const [k, angle] of [['visorL', 1.75], ['visorR', 1.75], ['glove', 0.72]]) this.set(k, 'turn', (this.open[k] || 0) * angle);
-    if (this.lighter > 0) { this.lighter -= dt; if (this.lighter <= 0) { this.lighter = 0; this.audio?.click?.(0.4, 1500, 0.02); } }
+    if (this.lighter > 0) { this.lighter -= dt; if (this.lighter <= 0) { this.lighter = 0; this.audio?.hit?.('latch', 0.3, 1.45); } }
     this.set('lighter', 'push', this.lighter > 0 ? -0.007 : 0);
     this.set('mirror', 'yaw', this.mirrorTilt.M[0]); this.set('mirror', 'pitch', this.mirrorTilt.M[1]);
   }

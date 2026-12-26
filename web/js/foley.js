@@ -83,10 +83,12 @@ const BODIES = {
 
 export class Foley {
   constructor(ctx, noise) {
-    this.ctx = ctx; this.noise = noise; this.buffers = new Map();
+    this.ctx = ctx; this.noise = noise; this.samples = {}; this.buffers = new Map();
   }
 
   sample(name) {
+    if (this.samples[name]) return this.samples[name];
+    if (!BODIES[name]) name = 'switch';
     if (this.buffers.has(name)) return this.buffers.get(name);
     const [dur, edge, ...modes] = BODIES[name], sr = this.ctx.sampleRate;
     const buffer = this.ctx.createBuffer(1, Math.ceil(dur * sr), sr), d = buffer.getChannelData(0);
@@ -117,8 +119,21 @@ export class Foley {
     s.start(t, Math.random()); s.stop(t + duration);
   }
 
+  bird(out, level, send) {
+    if (!this.samples.call) return;
+    const voice = pan(this.ctx, out, Math.random() * 1.8 - 0.9);
+    if (send) voice.connect(send);
+    const phrase = ['call', 'trill', 'chirp'][Math.floor(Math.random() * 3)];
+    this.hit(voice, phrase, level, jitter(0.13));
+  }
+
   gear(out, volume, gear) {
     const pitch = gear === 'R' ? 0.82 : gear === 'N' ? 1.22 : 1;
+    if (this.samples.shift) {
+      this.hit(out, gear === 'R' || gear === '2' || gear === '4' ? 'select' : 'shift', volume, pitch);
+      this.hit(out, 'lever', volume * 0.38, pitch * 0.74, 0.065);
+      return;
+    }
     this.burst(out, volume * 0.36, 750, 0.6, 0.14);
     this.hit(out, 'lever', volume, pitch, 0.012);
     this.hit(out, 'latch', volume * 0.38, pitch * 0.74, 0.035);

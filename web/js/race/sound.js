@@ -1,6 +1,7 @@
 // Course acoustics, moving engine sources and race signals.
 import { createEngines } from '../prv.js';
 import { gain, gate, filter, loop, pan, target, jitter } from '../foley.js';
+import { RACE, loadSamples } from '../samples.js';
 import { RoadAudio } from './road-audio.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, step01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -22,6 +23,8 @@ export class RaceSound {
 
   async build() {
     const A = this.audio, ctx = this.ctx = A.ctx;
+    const [race] = await Promise.all([loadSamples(ctx, RACE), A.ready]);
+    const samples = Object.assign(A.foley.samples, race);
     // keeps a pack of six cars, squeal and a knock from clipping
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -15; press.ratio.value = 4; press.knee.value = 12; press.attack.value = 0.004; press.release.value = 0.18;
     this.out = gate(ctx, press); press.connect(A.master);
@@ -40,7 +43,7 @@ export class RaceSound {
     }
 
     // --- engines
-    this.engines = await createEngines(ctx, RIVALS);
+    this.engines = await createEngines(ctx, RIVALS, samples);
     const { split, msg } = this.engines;
     this.exhaust = this.voice(0);
     this.intake = gain(ctx, 0, this.out); split.connect(this.intake, 1);
@@ -51,18 +54,14 @@ export class RaceSound {
     this.road = new RoadAudio(A, this.out, this.shell, this.send);
 
     // --- places
-    const brook = seconds(ctx, 5, (d, sr) => {                  // water: a soft rush and hundreds of drops that ring upwards
-      let a = 0, b = 0; for (let i = 0; i < d.length; i++) { a += ((Math.random() * 2 - 1) - a) * 0.12; b += (a - b) * 0.02; d[i] = (a - b) * 0.45; }
-      for (let k = 0; k < 900; k++) { const o = Math.floor(Math.random() * (d.length - 2600)), f = 380 + Math.random() ** 2 * 1700, l = 500 + Math.random() * 1500, g = 0.05 + Math.random() * 0.09; let p = 0; for (let i = 0; i < l; i++) { p += 6.283 * f * (1 + 0.35 * i / l) / sr; d[o + i] += g * Math.sin(p) * Math.sin(3.1416 * i / l) ** 2; } }
-    });
     this.waterPan = pan(ctx, this.shell);
-    this.water = loop(ctx, brook, this.waterPan, 1);
-    this.spray = loop(ctx, A.noise, this.waterPan, 0.89, filter(ctx, 'bandpass', 3300, 0.7));
+    this.water = loop(ctx, samples.brook || A.noise, this.waterPan, 1);
+    this.spray = loop(ctx, samples.rain || A.noise, this.waterPan, 1.22, filter(ctx, 'highpass', 2400));
     this.leaves = [-1, 1].map(side => {
       const wind = pan(ctx, this.world, side * 0.68);
       return {
-        air: loop(ctx, A.noise, wind, 0.52, filter(ctx, 'bandpass', 385, 0.63)),
-        rustle: loop(ctx, A.noise, wind, 0.78, filter(ctx, 'bandpass', 2830, 0.6)),
+        air: loop(ctx, samples.wind || A.noise, wind, 0.88 + side * 0.06),
+        rustle: loop(ctx, samples.leaves || A.noise, wind, 1 + side * 0.09),
       };
     });
     const at = ([s, right, up, reach]) => { const p = this.course.at(s, {}), x = p.x - p.tz * right, z = p.z + p.tx * right; return { x, y: p.y + up, z, reach: reach || 85 }; };
@@ -76,7 +75,7 @@ export class RaceSound {
     const level = gate(ctx, panner, wet);
     input.connect(level);
     this.engines.split.connect(input, output);
-    const tyre = output ? loop(ctx, this.audio.noise, input, 0.65, filter(ctx, 'bandpass', 780, 0.67)) : null;
+    const tyre = output ? loop(ctx, this.audio.foley.samples.asphalt || this.audio.noise, input, 0.65) : null;
     return { input, level, pan: panner, tyre };
   }
   set(param, v, t = 0.05) { target(param, v, this.ctx.currentTime, t); }
@@ -148,7 +147,7 @@ export class RaceSound {
     });
     const w = this.near(this.spots.water, cam), fountain = w === this.spots.water[1];
     const wet = w ? w.k * (0.55 + 0.45 * slow) : 0;
-    this.set(this.water.level, wet * (fountain ? 0.54 : 0.91), 0.16);
+    this.set(this.water.level, wet * (fountain ? 0.22 : 0.31), 0.16);
     this.set(this.water.rate, fountain ? 1.32 : 0.82, 0.18);
     this.set(this.spray.level, wet * (fountain ? 0.09 : 0.027), 0.13);
     if (w && this.waterPan.pan) this.set(this.waterPan.pan, w.pan, 0.1);
@@ -159,7 +158,7 @@ export class RaceSound {
     }
     if ((this.bird -= dt) < 0) {
       this.bird = (zone === FOREST ? 1.3 : 3.2) + Math.random() * 5;
-      if (zone !== VILLAGE && rain < 0.7) this.chirp(0.012 + 0.028 * slow);
+      if (zone !== VILLAGE && rain < 0.7) this.chirp(0.032 + 0.063 * slow);
     }
   }
   near(list, cam) {
@@ -181,51 +180,29 @@ export class RaceSound {
   }
   // short notes one after the other
   tone(notes, length, level, gap = 0) {
-    const ctx = this.ctx; let t = ctx.currentTime + 0.005;
+    const ctx = this.ctx, signal = this.audio.foley.samples.signal;
+    let t = ctx.currentTime + 0.005;
     for (const f of notes) {
-      const g = gain(ctx, 0, this.out), o = ctx.createOscillator(), h = ctx.createOscillator(), hg = gain(ctx, 0.12, g);
-      this.audio.foley.hit(this.out, 'switch', level * 0.42, 0.8, t - ctx.currentTime);
-      o.frequency.value = f; h.frequency.value = f * 2; h.type = 'triangle'; o.connect(g); h.connect(hg);
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level * 0.6, t + 0.006); g.gain.setValueAtTime(level * 0.52, t + length * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + length);
-      o.start(t); h.start(t); o.stop(t + length + 0.02); h.stop(t + length + 0.02); t += gap;
+      const g = gain(ctx, 0, this.out);
+      const source = signal ? ctx.createBufferSource() : ctx.createOscillator();
+      if (signal) {
+        source.buffer = signal;
+        source.loop = true;
+        source.playbackRate.value = f / 1047;
+      } else source.frequency.value = f;
+      source.connect(g);
+      const volume = level * (signal ? 1.65 : 0.54);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + 0.006);
+      g.gain.setValueAtTime(volume, t + length * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      source.start(t); source.stop(t + length + 0.02); t += gap;
     }
-  }
-  // hammered sheet-iron bell of a cow somewhere on the meadow
-  cowbell(level, side) {
-    const ctx = this.ctx, t = ctx.currentTime + 0.01, base = [410, 462, 528, 590][Math.floor(Math.random() * 4)], panner = pan(ctx, this.world); if (panner.pan) panner.pan.value = side;
-    const g = gain(ctx, 0.077 * level * (0.4 + Math.random() * 0.6), panner); g.connect(this.send);
-    for (const [r, a, d] of [[1, 1, 0.55], [1.52, 0.75, 0.42], [2.48, 0.55, 0.26], [3.61, 0.35, 0.15], [5.2, 0.2, 0.07]]) {
-      const o = ctx.createOscillator(), e = gain(ctx, 0, g); o.frequency.value = base * r * jitter(0.012); e.gain.setValueAtTime(a, t); e.gain.exponentialRampToValueAtTime(0.0002, t + d); o.connect(e); o.start(t); o.stop(t + d + 0.02);
-    }
-    this.audio.foley.burst(g, 0.75, base * 2, 1.3, 0.04);
   }
 
-  // Whistled phrases, a descending trill or short two-part calls. The pitch
-  // contours of the syllables repeat with small variations within one call.
-  chirp(level) {
-    const ctx = this.ctx, side = Math.random() * 1.8 - 0.9;
-    const voice = pan(ctx, this.world, side); voice.connect(this.send);
-    const calls = [
-      [[2090, 2640, 1780, 0.16], [1710, 2130, 2180, 0.1], [2420, 2950, 2190, 0.18]],
-      [[3900, 4640, 3120, 0.067], [3660, 3870, 3080, 0.052]],
-      [[3330, 2890, 2670, 0.14], [2340, 2610, 2130, 0.16]],
-    ];
-    const call = calls[Math.floor(Math.random() * calls.length)], pitch = jitter(0.16);
-    const o = ctx.createOscillator(), g = gain(ctx, 0, voice);
-    let t = ctx.currentTime + 0.015;
-    o.connect(g); o.start(t);
-    for (let r = 0; r < (call === calls[1] ? 4 : 2); r++) {
-      for (const [a, b, c, len] of call) {
-        const d = len * jitter(0.14), f = pitch * jitter(0.02) * (1 - 0.028 * r);
-        o.frequency.setValueAtTime(a * f, t);
-        o.frequency.exponentialRampToValueAtTime(b * f, t + d * 0.43);
-        o.frequency.exponentialRampToValueAtTime(c * f, t + d);
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level * jitter(0.23), t + d * 0.28);
-        g.gain.linearRampToValueAtTime(0, t + d);
-        t += d + 0.023 * jitter(0.53);
-      }
-      if (call !== calls[1]) t += 0.32 * jitter(0.5);
-    }
-    o.stop(t);
+  cowbell(level, side) {
+    const bell = pan(this.ctx, this.world, side);
+    bell.connect(this.send);
+    this.audio.foley.hit(bell, Math.random() < 0.6 ? 'bell' : 'distant', 0.18 * level, jitter(0.16));
   }
+
+  chirp(level) { this.audio.foley.bird(this.world, level, this.send); }
 }

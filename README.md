@@ -64,15 +64,24 @@ to any height, all the way down so only the latch shows, and tap it to fold or u
 
 ## Sound and radio
 
-Turn on sound, then try the starter from the driver's seat and again from behind the car.
-The Web Audio model in `web/js/prv.js` synthesizes the PRV's alternating 150° and 90° firing
-intervals, exhaust banks, induction, valve gear and starter. The result is an approximation.
-The demo and race use the same engine model. The listening position, doors and windows
-change the balance between the cabin and the outside world.
+Use **Sound** beside Help, the speaker button in the race, or **M**. They share one setting
+until you reload the page. Try the starter from the driver's seat and again behind the car.
+
+The stock PRV sound is an approximation. The original effects and radio music were generated
+with the Sound plugin (Audiogen). The engine layers are designed sounds, not field recordings
+of a particular car. The Web Audio model in `web/js/prv.js` blends four engine loops by RPM
+and throttle with the PRV's alternating 150° and 90° firing intervals, induction, valve gear
+and starter. The listening position, doors and windows change the balance between the cabin
+and the outside world. The showroom adds short reflections from the walls.
+
+The effects in `web/assets/audio/` are packed as mono FLAC files. The end positions in
+`web/js/samples.js` count frames at 32 kHz. Sound loads the shared car effects once.
+The race adds a separate set of road, impact, landscape and starting signal sounds.
 
 Press **Y** for radio power or **Shift+Y** to scan in either mode. Powering up again selects
-the next station. Try 88.5, 98.5 and 105.1 MHz with the tuning knob. Each plays a different
-in-browser arrangement. The display follows the scan, with noise between stations and
+the next station. Try 88.5 MHz for rock, 98.5 for synth pop and 105.1 for soul. Each station
+loops a 32-second instrumental and keeps its place while you tune away. The display
+follows the scan, with white noise and tuning sweeps between stations and
 partial reception one click away. The radio draws accessory power and cuts out while cranking.
 
 Choose rain before entering the race or use `?race&rain=0.8`. Wiper speed follows the preset
@@ -260,7 +269,7 @@ web/js/rain.js, wet.js,          rain on glass, paint and ground; wipers and was
        wipers.js, rain-audio.js
 web/js/mirrors.js                live mirrors
 web/js/race/                     the race, see above
-web/js/sim.js, audio.js,         vehicle simulation, procedural sound, cameras, panel and keys
+web/js/sim.js, audio.js,         vehicle simulation, sound, cameras, panel and keys
        cameras.js, ui.js
 ```
 

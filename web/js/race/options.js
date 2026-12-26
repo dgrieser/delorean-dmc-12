@@ -3,10 +3,10 @@
 const KEY = 'dmc12.race';
 const VALID = {
   laps: [1, 2, 3], rivals: [0, 1, 2, 3, 4, 5], level: ['easy', 'medium', 'hard'],
-  steering: ['slide', 'buttons', 'tilt'], auto: [false, true], sound: [false, true],
+  steering: ['slide', 'buttons', 'tilt'], auto: [false, true],
   view: ['chase', 'far', 'bonnet', 'bumper', 'cockpit', 'tv'],
 };
-export const options = { laps: 1, rivals: 3, level: 'easy', steering: 'slide', auto: false, sound: true, view: 'chase' };
+export const options = { laps: 1, rivals: 3, level: 'easy', steering: 'slide', auto: false, view: 'chase' };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
   for (const k in VALID) if (VALID[k].includes(saved[k])) options[k] = saved[k];
