@@ -18,11 +18,9 @@ const pass = (fragmentShader, uniforms, defines = {}) => new FullScreenQuad(new 
 const DEPTH = /* glsl */`
 uniform highp sampler2D tDepth; uniform mat4 uInvProj; uniform vec2 uNearFar;
 float viewZ( float d ) { float n = uNearFar.x, f = uNearFar.y; return n * f / ( ( f - n ) * d - f ); }
-vec3 viewPos( vec2 uv ) {
-  // Take the point where the depth was drawn. Half-size passes look between four pixels: paired with that
-  // place, the depth of any one of them bends flat walls, and they darken by an amount set by the resolution.
-  ivec2 size = textureSize( tDepth, 0 ), t = clamp( ivec2( floor( uv * vec2( size ) ) ), ivec2( 0 ), size - 1 );
-  uv = ( vec2( t ) + 0.5 ) / vec2( size );
+vec3 viewPos( ivec2 t ) {
+  // Reconstruct at the centre of the texel that supplied the depth.
+  vec2 uv = ( vec2( t ) + 0.5 ) / vec2( textureSize( tDepth, 0 ) );
   float d = texelFetch( tDepth, t, 0 ).x;
   vec4 c = uInvProj * vec4( uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0 );
   return c.xyz / c.w;
@@ -32,23 +30,28 @@ vec3 viewPos( vec2 uv ) {
 const AO_FRAG = /* glsl */`
 varying vec2 vUv;
 ${DEPTH}
-uniform vec2 uTexel; uniform float uRadius; uniform float uFrame; uniform mat4 uProj;
+uniform float uRadius; uniform float uFrame; uniform mat4 uProj;
 #define HPI 1.5707963
 // directions and distances repeat every 4 x 4 texels, which the blur below then averages out exactly
 vec2 noise4( vec2 p ) { vec2 q = mod( floor( p ), 4.0 );
   return fract( vec2( ( mod( q.x + q.y, 4.0 ) * 4.0 + q.x + 0.5 ) / 16.0, ( mod( q.y - q.x + 4.0, 4.0 ) + 0.5 ) / 4.0 ) + uFrame * vec2( 0.61803399, 0.75487767 ) ); }
 void main() {
-  vec3 P = viewPos( vUv );
+  // Work in full-resolution depth pixels. A half-size pass can land between
+  // pixels, so start both sides of each search at the same texel centre.
+  ivec2 size = textureSize( tDepth, 0 ), top = size - 1;
+  ivec2 center = ivec2( vUv * vec2( size ) );
+  vec3 P = viewPos( center );
   if ( - P.z > 60.0 ) { gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 ); return; }
-  vec3 px = viewPos( vUv + vec2( uTexel.x, 0.0 ) ), nx = viewPos( vUv - vec2( uTexel.x, 0.0 ) );
-  vec3 py = viewPos( vUv + vec2( 0.0, uTexel.y ) ), ny = viewPos( vUv - vec2( 0.0, uTexel.y ) );
+  ivec2 x = ivec2( 2, 0 ), y = ivec2( 0, 2 );
+  vec3 px = viewPos( min( center + x, top ) ), nx = viewPos( max( center - x, ivec2( 0 ) ) );
+  vec3 py = viewPos( min( center + y, top ) ), ny = viewPos( max( center - y, ivec2( 0 ) ) );
   // slope from the side that changes less; at the border of the picture there is only one
-  bvec2 lo = lessThan( vUv, uTexel ), hi = greaterThan( vUv, 1.0 - uTexel );
+  bvec2 lo = equal( center, ivec2( 0 ) ), hi = equal( center, top );
   vec3 dx = ! hi.x && ( lo.x || abs( px.z - P.z ) < abs( nx.z - P.z ) ) ? px - P : P - nx;
   vec3 dy = ! hi.y && ( lo.y || abs( py.z - P.z ) < abs( ny.z - P.z ) ) ? py - P : P - ny;
   vec3 N = normalize( cross( dx, dy ) ), V = normalize( - P );
   float radius = uRadius * clamp( - P.z * 0.35, 0.35, 1.6 );
-  float px2 = clamp( radius * uProj[ 1 ][ 1 ] * 0.5 / ( - P.z * uTexel.y ), 3.0, 72.0 );
+  float span = clamp( radius * uProj[ 1 ][ 1 ] * 0.5 * float( size.y ) / -P.z, 6.0, 144.0 );
   vec2 nz = noise4( gl_FragCoord.xy ); float n0 = nz.x, n1 = nz.y;
   float sum = 0.0;
   for ( int s = 0; s < SLICES; s ++ ) {
@@ -64,10 +67,12 @@ void main() {
       float sg = side == 0 ? -1.0 : 1.0, hc = -1.0;
       for ( int i = 0; i < STEPS; i ++ ) {
         float t = ( float( i ) + 0.3 + 0.7 * n1 ) / float( STEPS );
-        vec2 uv = vUv + sg * dir * t * t * px2 * uTexel;
-        vec3 d = viewPos( uv ) - P;
+        ivec2 pixel = center + ivec2( round( sg * dir * t * t * span ) );
+        // Reject the same depth texel before unprojection. Rounding the two
+        // positions differently can turn it into an occluder facing the eye.
+        if ( pixel == center || pixel != clamp( pixel, ivec2( 0 ), top ) ) continue;
+        vec3 d = viewPos( pixel ) - P;
         float l = length( d );
-        if ( l < 1e-4 * radius || uv != clamp( uv, 0.0, 1.0 ) ) continue;      // the point itself, or outside the picture
         float c = dot( d, V ) / max( l, 1e-5 );
         hc = max( hc, mix( -1.0, c, clamp( ( 1.0 - l / radius ) * 2.5, 0.0, 1.0 ) ) );
       }
@@ -351,7 +356,7 @@ export class Pipeline {
     this.lastView = new THREE.Matrix4(); this.lastProj = new THREE.Matrix4();
     this.before = { vp: new THREE.Matrix4(), cars: Array.from({ length: CARS }, () => new THREE.Matrix4()), n: 0, eye: new THREE.Vector3(), seat: new THREE.Vector3(), dir: new THREE.Vector3() };
     const depth = () => ({ tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uNearFar: { value: new THREE.Vector2() } });
-    this.aoPass = pass(AO_FRAG, { ...depth(), uTexel: { value: new THREE.Vector2() }, uRadius: { value: 0.2 }, uFrame: SHADE.uNoiseFrame, uProj: { value: new THREE.Matrix4() } },
+    this.aoPass = pass(AO_FRAG, { ...depth(), uRadius: { value: 0.2 }, uFrame: SHADE.uNoiseFrame, uProj: { value: new THREE.Matrix4() } },
       { SLICES: lite ? 1 : 2, STEPS: lite ? 4 : 5, PI_: 3.14159265 });
     this.blurPass = pass(AO_BLUR, { tAO: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.combine = pass(COMBINE, { ...depth(), tColor: { value: null }, tAO: { value: null }, tPrev: { value: null }, uAO: { value: 0 }, uBlend: { value: 1 }, uAOTexel: { value: new THREE.Vector2() },
@@ -505,7 +510,7 @@ export class Pipeline {
     const setDepth = u => { u.tDepth.value = this.scenePass.depthTexture; u.uInvProj.value.copy(cam.projectionMatrixInverse); u.uNearFar.value.set(near, far); };
     if (G.ao > 0) {
       const u = this.aoPass.material.uniforms, [A, B] = this.ao;
-      setDepth(u); u.uProj.value.copy(cam.projectionMatrix); u.uRadius.value = G.aoRadius; u.uTexel.value.set(1 / A.width, 1 / A.height);
+      setDepth(u); u.uProj.value.copy(cam.projectionMatrix); u.uRadius.value = G.aoRadius;
       this.draw(this.aoPass, A);
       const b = this.blurPass.material.uniforms;
       b.tAO.value = A.texture; b.uDir.value.set(1 / A.width, 0); this.draw(this.blurPass, B);

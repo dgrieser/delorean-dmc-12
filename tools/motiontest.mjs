@@ -2,8 +2,9 @@
 // governor has lowered the resolution, and also while the car drives.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+const backend = process.argv.includes('--gl') ? ['--use-angle=gl'] : ['--use-angle=vulkan', '--enable-features=Vulkan'];
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome',
-  args: ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--enable-features=Vulkan'] });
+  args: ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist', ...backend] });
 const url = new URL(process.env.URL || 'http://localhost:8123/web/'); url.searchParams.set('still', '1');
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } }), errors = [];
@@ -21,6 +22,22 @@ try {
       for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const u = q[i + (b * W + a) * 4]; if (u < lo) lo = u; if (u > hi) hi = u; }
       if (v > hi + 14 || v < lo - 14) stray++; } return { mean: +(sum / n).toFixed(2), stray: +(1e4 * stray / n).toFixed(1) }; };
     const size = q => { P.quality = q; P.setSize(innerWidth, innerHeight, devicePixelRatio); };
+    // Sample the visibility channel before lighting and temporal averaging can hide
+    // false shadows. Odd dimensions put the half-size pass off the depth grid.
+    const visibility = (x0, x1, y0, y1) => [0.895, 0.896].map(q => {  // 859 x 537 and 860 x 538
+      size(q); P.cut(); a.frame();
+      P.copy.material.uniforms.tSrc.value = P.ao[0].texture; P.draw(P.copy, null);
+      const pixels = read(); let sum = 0, n = 0;
+      for (let y = H * y0 | 0; y < H * y1; y++) for (let x = W * x0 | 0; x < W * x1; x++, n++)
+        sum += pixels[(y * W + x) * 4];
+      return +(sum / n).toFixed(1);
+    });
+    a.rig.orbit.enabled = false;
+    // Fix the field of view before comparing sizes. It eases open at startup.
+    window.view([-4.16, 3.8, -3.89], [0, 0.64, 0], 50, 'orbit');
+    P.temporal = true;
+    out.wall = visibility(0.65, 0.85, 0.88, 0.95);
+    P.temporal = false; P.tick = 0; size(1);
     const aperture = Object.getOwnPropertyDescriptor(P.lens, 'aperture');
     Object.defineProperty(P.lens, 'aperture', { get: () => 0, set() {}, configurable: true });      // the still has depth of field, motion has not
     const run = (temporal, quality, step) => {
@@ -31,7 +48,7 @@ try {
     const still = () => { P.temporal = true; size(1); P.cut(); for (let i = 0; i < 48; i++) a.frame(); return read(); };
     // a turn that always ends at the same place
     const turn = i => { const w = 0.6 + (i - 29) * 0.012; a.camera.position.set(Math.cos(w) * 6.4, 1.5, Math.sin(w) * 6.4); a.camera.lookAt(0, 0.6, 0); };
-    a.rig.orbit.enabled = false; window.view([Math.cos(0.6) * 6.4, 1.5, Math.sin(0.6) * 6.4], [0, 0.6, 0], 35, 'orbit');
+    window.view([Math.cos(0.6) * 6.4, 1.5, Math.sin(0.6) * 6.4], [0, 0.6, 0], 35, 'orbit');
     const merged = run(true, 1, turn), half = run(true, 0.67, turn), plain = run(false, 0.67, turn), calm = still();
     out.full = compare(merged, calm); out.half = compare(half, calm); out.plainHalf = compare(plain, calm);
     // Two single exposures of a stationary scene. Advancing time alone must not put
@@ -70,11 +87,17 @@ try {
     const driving = detail(read());
     P.final.material.uniforms.uShutter.value = 0; P.draw(P.final, null);
     out.road = +(driving / detail(read())).toFixed(3);
+    // The open slope above the cross, just before the left bend.
+    R.place(788, -0.8);
+    out.hill = visibility(0.46, 0.76, 0.56, 0.83);
     await a.setDrive(false);
     return out;
   });
   console.log(JSON.stringify(r));
   assert(r.black > 70, 'The still picture is dark');
+  assert(Math.min(...r.wall) > 220, 'The showroom wall casts shadows on itself');
+  assert(Math.min(...r.hill) > 205, 'Dark bands cross the hillside ahead of the car');
+  for (const [odd, even] of [r.wall, r.hill]) assert(Math.abs(odd - even) < 10, 'Shading jumps as the resolution changes');
   assert(r.noise < 0.2, 'The frozen showroom shimmers');
   assert(r.road > 0.65, 'Too much roadside detail is lost to motion blur');
   assert(r.full.mean < 4 && r.full.stray < 12, 'The moving picture differs from the still one');

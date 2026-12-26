@@ -181,7 +181,8 @@ their URLs. Set `CHROME` or `URL` to override the browser executable or page.
 pinch zoom, gesture cancellation, seat/orbit behavior and desktop camera controls. It also looks at
 the car from all sides and heights in every scene: nothing of the set may come between.
 `node tools/motiontest.mjs` compares the picture during a turn with the finished still image, at full
-and at lowered resolution, and counts stray dots along seams and edges.
+and at lowered resolution, and counts stray dots along seams and edges. It also checks for false
+shadows on the showroom wall and race hillside. Run it again with `--gl` to cover OpenGL as well as Vulkan.
 Returning from a seat to Orbit restores an exterior view centred on the car, including
 after driving away from the origin. Toll-window buttons and `[` / `]` switch ignition
 on when needed, without starting the engine. `node tools/windowtest.mjs` checks both
