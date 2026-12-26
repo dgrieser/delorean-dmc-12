@@ -171,6 +171,7 @@ export function bindUI(ctx) {
   // p: 0..1 while loading, 1 when done; or the error that ended it
   ui.raceProgress = (p, error) => {
     const box = $('#race-load');
+    audio.setLoading(!error && p < 1);
     box.hidden = !error && p >= 1; $('#race-load-close').hidden = !error;
     if (error) { $('#race-load-msg').textContent = 'The course could not be loaded. Check the connection and try again.'; $('#race-load-close').focus(); return; }
     box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = `Loading the Jochstrasse, ${Math.round(p * 100)} %`;

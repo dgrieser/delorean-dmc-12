@@ -1,6 +1,6 @@
 // The tyre contact patches drive two independent sides of the stereo image.
 // Loose material excites the wheel wells. Load, slip and speed set the energy.
-import { filter, gain, loop, pan, target } from '../foley.js';
+import { filter, gain, gate, loop, pan, target } from '../foley.js';
 
 const clamp = x => Math.max(0, Math.min(1, x));
 const rise = (x, a, b) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -45,10 +45,10 @@ export class RoadAudio {
     this.sides = [-1, 1].map(side => {
       const axle = pan(ctx, shell, side * 0.48);
       const tread = filter(ctx, 'bandpass', 470, 0.8), wind = filter(ctx, 'bandpass', 660, 0.48);
-      const sing = gain(ctx, 0, axle); sing.connect(send);
+      const sing = gate(ctx, axle, send);
       const bands = [[750, 24], [1160, 29], [1750, 25]].map(([hz, q], i) => {
         const f = filter(ctx, 'bandpass', hz, q);
-        loop(ctx, noise, sing, 0.95, f).level.value = [5.4, 3.7, 1.8][i];
+        target(loop(ctx, noise, sing, 0.95, f).level, [5.4, 3.7, 1.8][i], ctx.currentTime, 0);
         return { f, hz };
       });
       return {

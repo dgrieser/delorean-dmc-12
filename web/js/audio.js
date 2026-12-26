@@ -1,15 +1,30 @@
 // The show car and race share the powertrain, cabin equipment and master bus.
 import { RainAudio } from './rain-audio.js';
 import { createEngines } from './prv.js';
-import { Foley, filter, gain, loop, pan, target } from './foley.js';
+import { Foley, filter, gain, gate, loop, pan, target } from './foley.js';
 import { Radio } from './fm.js';
 
+const MASTER = 0.8;
+
 export class CarAudio {
-  constructor() { this.ctx = null; this.enabled = false; }
+  constructor() { this.ctx = null; this.enabled = false; this.loading = false; }
+
+  // Both scenes feed this bus. Keep the clock running through the transition so
+  // queued sounds expire, even while the renderer is busy compiling the course.
+  setLoading(loading) {
+    if (this.loading === loading) return;
+    this.loading = loading;
+    if (!this.master) return;
+    const level = this.master.gain;
+    level.cancelScheduledValues(0);
+    if (loading) level.value = 0;
+    else level.setTargetAtTime(MASTER, this.ctx.currentTime, 0.018);
+  }
 
   async start() {
     if (!this.ctx) {
-      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // Give the mixer about one frame of headroom during heavy course rendering.
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 0.02 });
       this.build();
     }
     this.enabled = true;
@@ -18,7 +33,7 @@ export class CarAudio {
 
   build() {
     const ctx = this.ctx;
-    this.master = gain(ctx, 0.8);
+    this.master = gain(ctx, this.loading ? 0 : MASTER);
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -7; limiter.ratio.value = 12; limiter.knee.value = 4;
     limiter.attack.value = 0.002; limiter.release.value = 0.16;
@@ -54,9 +69,9 @@ export class CarAudio {
   }
 
   motor(hz, out, type = 'triangle') {
-    const c = this.ctx, osc = c.createOscillator(), g = gain(c, 0, out);
+    const c = this.ctx, osc = c.createOscillator(), g = gate(c, out);
     osc.frequency.value = hz; osc.type = type; osc.connect(g); osc.start();
-    loop(c, this.noise, g, 0.73, filter(c, 'bandpass', hz * 4, 1.2)).level.value = 1.2;
+    target(loop(c, this.noise, g, 0.73, filter(c, 'bandpass', hz * 4, 1.2)).level, 1.2, c.currentTime, 0);
     return { level: g.gain, freq: osc.frequency, hz };
   }
 
@@ -71,7 +86,8 @@ export class CarAudio {
     const near = inside ? 1 : distance * (0.32 + open * 0.56);
     target(this.cabin.gain, opts.paused ? 0 : 1, t, 0.025);
     target(this.shell.frequency, 1550 + (1 - shut) * 14900, t);
-    if (this.engine) {
+    // Send the showroom engine its stop once. Race engines have their own worklet.
+    if (this.engine && (!sim.external || this.engine.msg[0].on || this.engine.msg[0].crank)) {
       const running = sim.running || (sim.engine === 'stalling' && sim.rpm > 100);
       const m = this.engine.msg[0];
       m.on = !sim.external && running ? 1 : 0;

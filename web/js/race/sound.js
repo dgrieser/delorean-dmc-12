@@ -1,6 +1,6 @@
 // Course acoustics, moving engine sources and race signals.
 import { createEngines } from '../prv.js';
-import { gain, filter, loop, pan, target, jitter } from '../foley.js';
+import { gain, gate, filter, loop, pan, target, jitter } from '../foley.js';
 import { RoadAudio } from './road-audio.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, step01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -22,10 +22,9 @@ export class RaceSound {
 
   async build() {
     const A = this.audio, ctx = this.ctx = A.ctx;
-    this.out = ctx.createGain(); this.out.gain.value = 0;
     // keeps a pack of six cars, squeal and a knock from clipping
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -15; press.ratio.value = 4; press.knee.value = 12; press.attack.value = 0.004; press.release.value = 0.18;
-    this.out.connect(press).connect(A.master);
+    this.out = gate(ctx, press); press.connect(A.master);
     this.shell = filter(ctx, 'lowpass', 17000); this.shell.connect(this.out);
     this.world = gain(ctx, 0.9, this.shell);
     this.send = gain(ctx, 1);                                   // what the surroundings throw back
@@ -37,7 +36,7 @@ export class RaceSound {
         for (let i = 0; i < d.length; i++) { const t = i / sr; lp += ((Math.random() * 2 - 1) - lp) * dark * Math.exp(-t * 0.8); d[i] = t < start ? 0 : lp * Math.exp(-t * 6.9 / len) * (zone === 'forest' ? 0.7 + 0.3 * Math.sin(t * 90) : 1); }
         for (const [t, a] of slaps) { const o = Math.floor((t + Math.random() * 0.003) * sr); for (let i = 0; i < 90; i++) d[o + i] += a * (Math.random() * 2 - 1) * Math.exp(-i / 24) * (dark + 0.3); }
       }, 2);
-      const g = gain(ctx, 0, this.shell); this.send.connect(c).connect(g); this.echo[zone] = g.gain;
+      const g = gate(ctx, this.shell); this.send.connect(c).connect(g); this.echo[zone] = g.gain;
     }
 
     // --- engines
@@ -73,13 +72,14 @@ export class RaceSound {
 
   // an engine out in the open: distance dulls it, the surroundings answer
   voice(output) {
-    const ctx = this.ctx, input = filter(ctx, 'lowpass', 16000, 0.4), level = gain(ctx, 0), panner = pan(ctx, this.world), wet = gain(ctx, 0.5, this.send);
-    input.connect(level); level.connect(panner); level.connect(wet);
+    const ctx = this.ctx, input = filter(ctx, 'lowpass', 16000, 0.4), panner = pan(ctx, this.world), wet = gain(ctx, 0.5, this.send);
+    const level = gate(ctx, panner, wet);
+    input.connect(level);
     this.engines.split.connect(input, output);
     const tyre = output ? loop(ctx, this.audio.noise, input, 0.65, filter(ctx, 'bandpass', 780, 0.67)) : null;
     return { input, level, pan: panner, tyre };
   }
-  set(param, v, t = 0.05) { param.setTargetAtTime(v, this.ctx.currentTime, t); }
+  set(param, v, t = 0.05) { target(param, v, this.ctx.currentTime, t); }
 
   // direction and distance of a point for this camera; Doppler from how fast the distance changes
   hear(r, x, y, z, cam, dt) {
@@ -91,7 +91,7 @@ export class RaceSound {
 
   leave() {
     if (!this.ready || this.muted) return;
-    this.muted = true; this.out.gain.cancelScheduledValues(0); this.out.gain.value = 0;
+    this.muted = true; this.set(this.out.gain, 0, 0);
     for (const m of this.engines.msg) m.on = 0;
     this.engines.post();
     this.road.resets = null;
@@ -121,11 +121,12 @@ export class RaceSound {
       const o = this.voices[i], car = game.cars[i + 1], w = this.engines.msg[i + 1];
       if (!car) { w.on = 0; this.rel[i + 1].was = -1; this.set(o.level.gain, 0); continue; }
       const p = car.pose, r = this.hear(this.rel[i + 1], p.x, p.y + 0.4, p.z, cam, dt), far = r.d > 260;
-      w.on = far ? 0 : 1; w.rpm = car.rpm * r.doppler * (0.989 + i * 0.005);
+      if (far) { w.on = 0; this.set(o.level.gain, 0); continue; }
+      w.on = 1; w.rpm = car.rpm * r.doppler * (0.989 + i * 0.005);
       w.load = car.throttle; w.cut = +(car.shifting || car.limiter);
       this.set(o.tyre.level, (0.18 + car.slip * 0.25 + car.offroad * 0.24) * step01(0, 35, Math.abs(car.speed)));
       this.set(o.tyre.rate, (0.45 + Math.abs(car.speed) * 0.012) * r.doppler);
-      this.set(o.level.gain, far ? 0 : 0.72 / (1 + r.d / 7) * step01(260, 160, r.d)); this.set(o.input.frequency, clamp(15000 / (1 + r.d / 45), 700, 15000)); o.pan.pan && this.set(o.pan.pan, r.pan);
+      this.set(o.level.gain, 0.72 / (1 + r.d / 7) * step01(260, 160, r.d)); this.set(o.input.frequency, clamp(15000 / (1 + r.d / 45), 700, 15000)); o.pan.pan && this.set(o.pan.pan, r.pan);
     }
     this.engines.post();
     const rain = this.state?.rain || 0;
@@ -133,7 +134,11 @@ export class RaceSound {
 
     // --- surroundings
     const zone = this.course.at(view.s, this.at).zone, E = this.echo, slow = 1 - step01(4, 34, v * near);
-    if (E.forest) this.set(E.forest, zone === FOREST ? 1.0 : 0.08, 0.5); if (E.village) this.set(E.village, zone === VILLAGE ? 1.1 : zone === VIADUCT ? 0.18 : 0, 0.4); if (E.open) this.set(E.open, zone === MOUNTAIN || zone === VIADUCT ? 0.42 : 0.07, 0.6);
+    // Crossfade between acoustic zones. Only the viaduct hears both the
+    // open valley and reflections from the buildings below it.
+    this.set(E.forest, zone === FOREST ? 1 : 0, 0.5);
+    this.set(E.village, zone === VILLAGE ? 1.1 : zone === VIADUCT ? 0.18 : 0, 0.4);
+    if (E.open) this.set(E.open, zone === MOUNTAIN || zone === VIADUCT ? 0.42 : 0, 0.6);
     const t = A.ctx.currentTime;
     this.leaves.forEach(({ air, rustle }, i) => {
       const gust = 0.76 + 0.41 * Math.sin(t * 0.7 + i) * Math.sin(t * 0.31) + 0.17 * Math.sin(t * 2.4 + i);

@@ -1,11 +1,45 @@
-// Short mechanical events use the audio clock, including secondary contacts.
-// Frequencies in Hz, decay in seconds to -60 dB. All levels are linear.
-export const target = (param, value, time, lag = 0.045) => param.setTargetAtTime(value, time, lag);
+// Continuous controls only. One-shots schedule their complete envelopes separately.
+// Each new destination replaces the old glide, including any updates from earlier
+// physics steps in the same audio block. Keep no history for the duration of a lap.
+const targets = new WeakMap();
+// A zero gain alone leaves the upstream filters and effects running. Connect
+// these layers on demand and disconnect after the fade, using the audio clock.
+export function gate(ctx, ...outputs) {
+  const node = gain(ctx, 0);
+  targets.set(node.gain, { node, outputs, value: 0, connected: false });
+  return node;
+}
+
+export function target(param, value, time, lag = 0.045) {
+  value = Math.fround(value);
+  let state = targets.get(param);
+  if (!state) { state = {}; targets.set(param, state); }
+  if (state.node) {
+    if (value && !state.connected) {
+      for (const out of state.outputs) state.node.connect(out);
+      state.connected = true;
+    } else if (!value && state.connected) {
+      if (state.value) state.until = time + 7 * lag;
+      if (!lag || time >= state.until) {
+        for (const out of state.outputs) state.node.disconnect(out);
+        state.connected = false;
+      }
+    }
+  }
+  if (lag && state.value === value) return;
+  param.cancelScheduledValues(0);
+  if (lag) param.setTargetAtTime(value, time, lag);
+  else param.value = value;
+  state.value = value;
+}
 export const jitter = amount => 1 + (Math.random() * 2 - 1) * amount;
 
 export function filter(ctx, type, hz, q = 0.7) {
   const b = ctx.createBiquadFilter();
   b.type = type; b.frequency.value = hz; b.Q.value = q;
+  // Filter controls change over tens of milliseconds. Recompute coefficients
+  // once per audio block while keeping gain envelopes sample-accurate.
+  b.frequency.automationRate = b.Q.automationRate = 'k-rate';
   return b;
 }
 
@@ -21,7 +55,7 @@ export function pan(ctx, out, side = 0) {
 }
 
 export function loop(ctx, buffer, out, rate, ...chain) {
-  const s = ctx.createBufferSource(), level = gain(ctx, 0, out);
+  const s = ctx.createBufferSource(), level = gate(ctx, out);
   s.buffer = buffer; s.loop = true; s.playbackRate.value = rate;
   chain.reduce((a, b) => a.connect(b), s).connect(level);
   s.start(0, Math.random() * buffer.duration);

@@ -4,6 +4,17 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { EngineSynth } from '../web/js/prv.js';
 import { stepDial, tune } from '../web/js/fm.js';
+import { target } from '../web/js/foley.js';
+
+// Thousands of simulation steps must leave only the current glide scheduled.
+let pending = 0, scheduled = 0;
+const param = {
+  cancelScheduledValues(time) { assert.equal(time, 0); pending = 0; },
+  setTargetAtTime() { pending++; scheduled++; },
+};
+for (let i = 0; i < 36000; i++) target(param, Math.floor(i / 60) % 2, i / 60);
+assert.equal(pending, 1);
+assert.equal(scheduled, 600, 'An unchanged control keeps rescheduling automation');
 
 const dial = { on: false, mhz: 98.5, turn: 0 };
 tune(dial, 'power');
@@ -83,6 +94,20 @@ try {
   });
   console.log('Demo RMS', levels);
   for (const [k, v] of Object.entries(levels)) assert(k === 'off' ? v < 0.001 : v > 0.0007 && v < 0.5, k);
+  // Hold the first course request while the showroom is still running in rain.
+  let loading;
+  await page.route('**/js/race/race.js', async route => {
+    try {
+      loading = await page.evaluate(async () => {
+        const a = window.app, audio = a.controls.audio, meter = audio.ctx.createAnalyser();
+        audio.master.connect(meter);
+        a.tick(3); await new Promise(resolve => setTimeout(resolve, 200));
+        const samples = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(samples); audio.master.disconnect(meter);
+        return { visible: !document.querySelector('#race-load').hidden, enabled: audio.enabled, silent: !samples.some(Boolean) };
+      });
+    } finally { await route.continue(); }
+  }, { times: 1 });
   const parkedBlades = await page.evaluate(async () => {
     const a = window.app;
     const root = a.car.root.parent, blades = a.car.wipers.group;
@@ -90,6 +115,7 @@ try {
     const local = blades.matrix.toArray();
     const alignment = root.matrixWorld.clone().invert().multiply(blades.matrixWorld);
     await a.setDrive(true);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     blades.updateMatrix();
     if (blades.parent !== root || !alignment.elements.every((v, i) => Math.abs(blades.matrix.elements[i] - v) < 1e-6)) throw Error('Wipers moved away from the glass');
     if (a.car.wipers.mode !== 'high') throw Error('Rain did not start the wipers');
@@ -101,6 +127,7 @@ try {
     a.race.game.player.reset(3765, 0, 22); a.race.cams.set('chase'); a.race.cams.cut(); a.tick(3); a.frame();
     return local;
   });
+  assert.deepEqual(loading, { visible: true, enabled: true, silent: true });
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/chase.png' });
   const selector = await page.evaluate(async () => {
     // At rest and without an engine, only moving the lever should reach
@@ -132,11 +159,15 @@ try {
     const phase = a.car.wipers.phase, flips = a.car.wipers.flips, time = a.rain.time;
     r.pause(true); a.tick(40); const paused = await read();
     if (phase !== a.car.wipers.phase || flips !== a.car.wipers.flips || time !== a.rain.time) throw Error('Rain or blades advanced on pause');
-    return { road, cockpit, wet, paused, engines: s.engines.msg.length, worklet: s.engines.node instanceof AudioWorkletNode };
+    const audio = a.controls.audio;
+    s.out.disconnect(meter); audio.master.connect(meter);
+    r.pause(false); a.tick(3); const resumed = await read();
+    audio.master.disconnect(meter);
+    return { road, cockpit, wet, paused, resumed, engines: s.engines.msg.length, worklet: s.engines.node instanceof AudioWorkletNode };
   });
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/cockpit.png' });
   console.log('Race', race);
-  assert(race.worklet && race.engines === 6 && race.road > 0.003 && race.cockpit > 0.003 && race.wet > 0 && race.paused < 0.001);
+  assert(race.worklet && race.engines === 6 && race.road > 0.003 && race.cockpit > 0.003 && race.wet > 0 && race.paused < 0.001 && race.resumed > 0.003);
   await page.evaluate(async local => {
     const a = window.app;
     await a.setDrive(false); a.tick(2);

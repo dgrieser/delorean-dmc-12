@@ -1,6 +1,6 @@
 // The three in-car compositions. Each band has its own instruments, feel and
 // arrangement. The tuner can join a broadcast in progress at any bar.
-import { filter, gain, loop, jitter, target } from './foley.js';
+import { filter, gain, gate, loop, jitter, target } from './foley.js';
 
 export const STATIONS = [
   { mhz: 88.5, bpm: 104, root: 45, chords: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], bass: [0, 0, 12, 0, 0, 12, 0, 7], lead: [12, null, 15, 19, null, 17, 15, null] },
@@ -53,7 +53,7 @@ const BANDS = [
 export class Radio {
   constructor(ctx, noise, out) {
     this.ctx = ctx; this.noise = noise; this.next = 0;
-    this.out = gain(ctx, 0, out);
+    this.out = gate(ctx, out);
     const hp = filter(ctx, 'highpass', 86), speaker = filter(ctx, 'peaking', 1350, 0.8);
     speaker.gain.value = 2.8;
     this.lp = filter(ctx, 'lowpass', 6900);
