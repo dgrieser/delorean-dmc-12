@@ -1,6 +1,9 @@
 // Image pipeline: MSAA HDR scene -> ground-truth style ambient occlusion -> (still-image refinement)
 // -> energy-conserving bloom -> photographic tone curve, grade, sharpening and film grain.
 //
+// While the camera or the scene moves, every frame samples slightly different points and is merged with
+// the reprojected frames before it (temporal anti-aliasing and upsampling). Thin bright seams and rough
+// reflections stay smooth, and the scene can be drawn at a lower resolution than the picture has.
 // While the picture stands still, successive frames are averaged with sub-pixel camera and
 // lens offsets. Edges, penumbrae and depth of field converge to a clean photograph within about
 // half a second; then rendering stops altogether, which also saves a phone's battery.
@@ -13,10 +16,14 @@ const pass = (fragmentShader, uniforms, defines = {}) => new FullScreenQuad(new 
   vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending }));
 
 const DEPTH = /* glsl */`
-uniform sampler2D tDepth; uniform mat4 uInvProj; uniform vec2 uNearFar;
+uniform highp sampler2D tDepth; uniform mat4 uInvProj; uniform vec2 uNearFar;
 float viewZ( float d ) { float n = uNearFar.x, f = uNearFar.y; return n * f / ( ( f - n ) * d - f ); }
 vec3 viewPos( vec2 uv ) {
-  float d = texture2D( tDepth, uv ).x;
+  // Take the point where the depth was drawn. Half-size passes look between four pixels: paired with that
+  // place, the depth of any one of them bends flat walls, and they darken by an amount set by the resolution.
+  ivec2 size = textureSize( tDepth, 0 ), t = clamp( ivec2( floor( uv * vec2( size ) ) ), ivec2( 0 ), size - 1 );
+  uv = ( vec2( t ) + 0.5 ) / vec2( size );
+  float d = texelFetch( tDepth, t, 0 ).x;
   vec4 c = uInvProj * vec4( uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0 );
   return c.xyz / c.w;
 }`;
@@ -35,8 +42,10 @@ void main() {
   if ( - P.z > 60.0 ) { gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 ); return; }
   vec3 px = viewPos( vUv + vec2( uTexel.x, 0.0 ) ), nx = viewPos( vUv - vec2( uTexel.x, 0.0 ) );
   vec3 py = viewPos( vUv + vec2( 0.0, uTexel.y ) ), ny = viewPos( vUv - vec2( 0.0, uTexel.y ) );
-  vec3 dx = abs( px.z - P.z ) < abs( nx.z - P.z ) ? px - P : P - nx;
-  vec3 dy = abs( py.z - P.z ) < abs( ny.z - P.z ) ? py - P : P - ny;
+  // slope from the side that changes less; at the border of the picture there is only one
+  bvec2 lo = lessThan( vUv, uTexel ), hi = greaterThan( vUv, 1.0 - uTexel );
+  vec3 dx = ! hi.x && ( lo.x || abs( px.z - P.z ) < abs( nx.z - P.z ) ) ? px - P : P - nx;
+  vec3 dy = ! hi.y && ( lo.y || abs( py.z - P.z ) < abs( ny.z - P.z ) ) ? py - P : P - ny;
   vec3 N = normalize( cross( dx, dy ) ), V = normalize( - P );
   float radius = uRadius * clamp( - P.z * 0.35, 0.35, 1.6 );
   float px2 = clamp( radius * uProj[ 1 ][ 1 ] * 0.5 / ( - P.z * uTexel.y ), 3.0, 72.0 );
@@ -58,6 +67,7 @@ void main() {
         vec2 uv = vUv + sg * dir * t * t * px2 * uTexel;
         vec3 d = viewPos( uv ) - P;
         float l = length( d );
+        if ( l < 1e-4 * radius || uv != clamp( uv, 0.0, 1.0 ) ) continue;      // the point itself, or outside the picture
         float c = dot( d, V ) / max( l, 1e-5 );
         hc = max( hc, mix( -1.0, c, clamp( ( 1.0 - l / radius ) * 2.5, 0.0, 1.0 ) ) );
       }
@@ -86,15 +96,20 @@ void main() {
   gl_FragColor = vec4( s / w, c.y, 0.0, 1.0 );
 }`;
 
-// AO goes on the resolved colour: light sources and burnt-out highlights are left alone.
+// AO goes on the resolved colour: light sources and burnt-out highlights are left alone. Then the frame
+// joins the ones before it: a plain average for a still image, reprojection while something moves.
 const COMBINE = /* glsl */`
-varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tAO; uniform sampler2D tPrev;
-uniform float uAO; uniform float uBlend;
+varying vec2 vUv; uniform highp sampler2D tColor; uniform sampler2D tAO; uniform highp sampler2D tPrev;
+uniform float uAO; uniform float uBlend; uniform float uTemporal; uniform float uTight;
+uniform vec4 uSize;                 // drawn width and height, picture width and height
+uniform vec2 uShift;                // where this frame's samples lie, relative to the picture (uv)
+uniform mat4 uToPrev; uniform mat4 uToPrevCar[ CARS ]; uniform mat4 uToCar[ CARS ]; uniform vec4 uCarAt[ CARS ], uFloor[ CARS ]; uniform int uCars;      // from this frame's clip space
+uniform highp sampler2D tFar; uniform float uFar;                         // distance of the photo backdrop, which leaves no depth
 ${DEPTH}
 uniform vec2 uAOTexel;
-float upsampled() {
-  float z = - viewZ( texture2D( tDepth, vUv ).x ) / 60.0;
-  vec2 st = vUv / uAOTexel - 0.5, f = fract( st ), b = ( floor( st ) + 0.5 ) * uAOTexel;
+float upsampled( vec2 uv ) {
+  float z = - viewZ( texture2D( tDepth, uv ).x ) / 60.0;
+  vec2 st = uv / uAOTexel - 0.5, f = fract( st ), b = ( floor( st ) + 0.5 ) * uAOTexel;
   float s = 0.0, w = 0.0;
   for ( int i = 0; i < 4; i ++ ) {
     vec2 o = vec2( i & 1, i >> 1 ), a = texture2D( tAO, b + o * uAOTexel ).xy;
@@ -103,30 +118,113 @@ float upsampled() {
   }
   return s / max( w, 1e-5 );
 }
-void main() {
-  vec3 c = max( texture2D( tColor, vUv ).rgb, vec3( 0.0 ) );
-  if ( any( isnan( c ) ) || any( isinf( c ) ) ) c = vec3( 0.0 );
-  c = min( c, vec3( 400.0 ) );
-  if ( uAO > 0.0 ) {
-    float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ), ao = upsampled();
-    // coloured multi-bounce: bright surfaces brighten their own creases
-    vec3 alb = clamp( c * 0.8, vec3( 0.0 ), vec3( 0.75 ) );
-    vec3 m = max( vec3( ao ), ( ( ao * ( 2.0404 * alb - 0.3324 ) + ( - 4.7951 * alb + 0.6417 ) ) * ao + ( 2.7552 * alb + 0.6903 ) ) * ao );
-    c *= mix( vec3( 1.0 ), m, uAO * ( 1.0 - smoothstep( 1.4, 4.0, l ) ) );
+float luma( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
+vec3 clean( vec3 c ) { c = max( c, vec3( 0.0 ) ); if ( any( isnan( c ) ) || any( isinf( c ) ) ) c = vec3( 0.0 ); return min( c, vec3( 400.0 ) ); }
+vec3 occlusion( vec3 c, vec2 uv ) {
+  if ( uAO <= 0.0 ) return vec3( 1.0 );
+  float l = luma( c ), ao = upsampled( uv );
+  // coloured multi-bounce: bright surfaces brighten their own creases
+  vec3 alb = clamp( c * 0.8, vec3( 0.0 ), vec3( 0.75 ) );
+  vec3 m = max( vec3( ao ), ( ( ao * ( 2.0404 * alb - 0.3324 ) + ( - 4.7951 * alb + 0.6417 ) ) * ao + ( 2.7552 * alb + 0.6903 ) ) * ao );
+  return mix( vec3( 1.0 ), m, uAO * ( 1.0 - smoothstep( 1.4, 4.0, l ) ) );
+}
+// Highlights are many times brighter than their surroundings. Averaged as they are, one sample of a glint
+// outweighs all others and the edge of a seam breaks up into dots; so averages are taken compressed.
+vec3 pack( vec3 c ) { return c / ( 1.0 + luma( c ) ); }
+vec3 unpack( vec3 c ) { return c / max( 1.0 - luma( c ), 2e-3 ); }
+// the picture so far, resampled with a Catmull-Rom filter so that it does not soften from frame to frame
+vec3 history( vec2 uv ) {
+  vec2 p = uv * uSize.zw, c = floor( p - 0.5 ) + 0.5, f = p - c;
+  vec2 w0 = f * ( -0.5 + f * ( 1.0 - 0.5 * f ) ), w1 = 1.0 + f * f * ( -2.5 + 1.5 * f ), w2 = f * ( 0.5 + f * ( 2.0 - 1.5 * f ) ), w3 = f * f * ( -0.5 + 0.5 * f );
+  vec2 w = w1 + w2, a = ( c - 1.0 ) / uSize.zw, b = ( c + w2 / w ) / uSize.zw, d = ( c + 2.0 ) / uSize.zw;
+  vec4 s = vec4( texture2D( tPrev, b ).rgb, 1.0 ) * w.x * w.y;
+  s += vec4( texture2D( tPrev, vec2( b.x, a.y ) ).rgb, 1.0 ) * w.x * w0.y + vec4( texture2D( tPrev, vec2( b.x, d.y ) ).rgb, 1.0 ) * w.x * w3.y;
+  s += vec4( texture2D( tPrev, vec2( a.x, b.y ) ).rgb, 1.0 ) * w0.x * w.y + vec4( texture2D( tPrev, vec2( d.x, b.y ) ).rgb, 1.0 ) * w3.x * w.y;
+  return max( s.rgb / s.a, vec3( 0.0 ) );
+}
+// last frame's clip position of what this frame shows at uv; what rides on a car moves with that car
+int onCar = 0;                          // 1 the player's (or the only) car, 2 and more the others
+vec4 riding( vec2 uv, float depth ) {
+  onCar = 0;
+  if ( depth >= 1.0 && uFar > 0.5 ) {
+    float z = texture2D( tFar, uv ).x, n = uNearFar.x, f = uNearFar.y;
+    if ( z > n ) depth = ( f - n * f / z ) / ( f - n );
   }
-  gl_FragColor = vec4( uBlend < 1.0 ? mix( texture2D( tPrev, vUv ).rgb, c, uBlend ) : c, 1.0 );
+  vec4 clip = vec4( uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0 );
+  for ( int i = 0; i < uCars; i ++ ) {
+    if ( any( lessThan( uv, uCarAt[ i ].xy ) ) || any( greaterThan( uv, uCarAt[ i ].zw ) ) ) continue;         // not in the part of the picture this car takes up
+    vec4 inCar = uToCar[ i ] * clip; vec3 local = inCar.xyz / inCar.w;
+    // its box, wide only where the mirrors are, and down to just above the road, which does not lean with the car
+    if ( abs( local.x ) < 2.2 && abs( local.z ) < ( local.y > 0.6 ? 1.1 : 0.98 ) && local.y < 2.0 && dot( uFloor[ i ], clip ) > 0.03 * inCar.w ) { onCar = i + 1; return uToPrevCar[ i ] * clip; }
+  }
+  return uToPrev * clip;
+}
+void main() {
+  if ( uTemporal < 0.5 ) {
+    vec3 c = clean( texture2D( tColor, vUv ).rgb );
+    c *= occlusion( c, vUv );
+    gl_FragColor = vec4( uBlend < 1.0 ? mix( texture2D( tPrev, vUv ).rgb, c, uBlend ) : c, 1.0 );
+    return;
+  }
+  vec2 at = vUv + uShift, q = at * uSize.xy, ratio = uSize.zw / uSize.xy;
+  ivec2 mid = ivec2( floor( q ) ), top = ivec2( uSize.xy ) - 1;
+  vec3 ao = occlusion( clean( texelFetch( tColor, clamp( mid, ivec2( 0 ), top ), 0 ).rgb ), at );
+  // how far does this pixel travel? Judged by the surface right here; good enough to choose the filter
+  float near = texelFetch( tDepth, clamp( mid, ivec2( 0 ), top ), 0 ).x; ivec2 nearest = mid;
+  vec4 c1 = riding( at, near );
+  float own = onCar > 0 ? 2.2 : uTight, fast = uBlend < 1.0 && c1.w > 0.0 ? smoothstep( 0.5, 8.0, length( ( c1.xy / c1.w * 0.5 + 0.5 - vUv ) * uSize.zw ) ) : 0.0;
+  // Drawn small, a pixel has a sample close by only now and then. Standing still that adds up to full
+  // sharpness; on the move all pixels must renew evenly, or the grid of samples shows.
+  // What the final pass blurs anyway may be softer here too: the grain of fading trees then stays out of sight.
+  float tight = mix( 2.2, mix( own, 0.8, smoothstep( 1.0, 1.5, ratio.x ) ), fast );
+  // the nine samples around this pixel: their spread, and the pixel's own value weighted by distance
+  vec3 m1 = vec3( 0.0 ), m2 = vec3( 0.0 ), sum = vec3( 0.0 ); float sw = 0.0, mw = 0.0;
+  for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+    ivec2 t = clamp( mid + ivec2( x, y ), ivec2( 0 ), top );
+    vec3 c = pack( clean( texelFetch( tColor, t, 0 ).rgb ) * ao );
+    vec2 e = vec2( mid + ivec2( x, y ) ) + 0.5 - q, d = e * ratio;
+    // the spread is weighted softly too, so that it does not change in steps from sample to sample
+    float w = exp( - tight * dot( d, d ) ), v = exp( -0.8 * dot( e, e ) ), z = texelFetch( tDepth, t, 0 ).x;
+    m1 += c * v; m2 += c * c * v; mw += v; sum += c * w; sw += w;
+    if ( z < near ) { near = z; nearest = t; }
+  }
+  // where was the nearest surface around here one frame ago?
+  vec2 here = ( vec2( nearest ) + 0.5 ) / uSize.xy;
+  vec4 was = riding( here, near );
+  vec2 move = was.xy / was.w * 0.5 + 0.5 - ( here - uShift ), from = vUv + move;
+  bool known = was.w > 0.0 && uBlend < 1.0 && all( greaterThan( from, vec2( 0.0 ) ) ) && all( lessThan( from, vec2( 1.0 ) ) );
+  float conf = clamp( sw, 0.0, 1.0 );
+  vec3 now = mix( pack( clean( texture2D( tColor, at ).rgb ) * ao ), sum / max( sw, 1e-4 ), known ? 1.0 : conf );
+  // alpha: how far the pixel moved, in pixels, for the blur in the final pass; below zero on a car. The eye
+  // follows the cars, so the player's stays sharp and the others half so
+  float speed = was.w > 0.0 && uBlend < 1.0 ? min( length( move * uSize.zw ), 900.0 ) : 0.0, tell = onCar > 1 ? - 0.5 * speed - 0.01 : onCar > 0 ? -0.01
+    : c1.w > 0.0 && uBlend < 1.0 ? min( length( ( c1.xy / c1.w * 0.5 + 0.5 - vUv ) * uSize.zw ), 900.0 ) : 0.0;      // its own way, not that of a thin thing beside it
+  if ( ! known ) { gl_FragColor = vec4( unpack( now ), tell ); return; }
+  // an old value that lies outside what is there now belongs to something that has moved away
+  vec3 mean = m1 / mw, dev = sqrt( max( m2 / mw - mean * mean, vec3( 0.0 ) ) );
+  dev *= mix( 1.9, 1.15, clamp( speed * 0.25, 0.0, 1.0 ) );
+  vec3 old = pack( history( from ) ), off = old - mean, over = abs( off ) / max( dev, vec3( 1e-4 ) );
+  float far = max( 1.0, max( over.x, max( over.y, over.z ) ) );
+  old = mean + off / far;
+  gl_FragColor = vec4( unpack( mix( old, now, max( uBlend, fast * ( 0.2 + 0.3 * ( 1.0 - 1.0 / far ) ) ) * mix( conf, 1.0, fast ) ) ), tell );
 }`;
+// how far away the backdrop is, drawn from its own geometry in its own order
+const distance = () => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
+  vertexShader: 'varying float vZ; void main() { vec4 p = modelViewMatrix * vec4( position, 1.0 ); vZ = - p.z; gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying float vZ; void main() { gl_FragColor = vec4( vZ, 0.0, 0.0, 1.0 ); }' });
+const COPY = 'varying vec2 vUv; uniform sampler2D tSrc; void main() { gl_FragColor = texture2D( tSrc, vUv ); }';
 
 const DOWN = /* glsl */`
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uFirst;
-vec3 s( float x, float y ) { return texture2D( tSrc, vUv + vec2( x, y ) * uTexel ).rgb; }
+float fast = 0.0;                     // alpha: the fastest movement around here (see COMBINE)
+vec3 s( float x, float y ) { vec4 c = texture2D( tSrc, vUv + vec2( x, y ) * uTexel ); fast = max( fast, c.a ); return c.rgb; }
 float k( vec3 c ) { return uFirst > 0.5 ? 1.0 / ( 1.0 + dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) : 1.0; }
 void main() {
   vec3 a = s( -2., 2. ), b = s( 0., 2. ), c = s( 2., 2. ), d = s( -2., 0. ), e = s( 0., 0. ), f = s( 2., 0. );
   vec3 g = s( -2., -2. ), h = s( 0., -2. ), i = s( 2., -2. ), j = s( -1., 1. ), l = s( 1., 1. ), m = s( -1., -1. ), n = s( 1., -1. );
   vec3 g0 = ( j + l + m + n ) * 0.25, g1 = ( a + b + d + e ) * 0.25, g2 = ( b + c + e + f ) * 0.25, g3 = ( d + e + g + h ) * 0.25, g4 = ( e + f + h + i ) * 0.25;
   float w0 = 0.5 * k( g0 ), w1 = 0.125 * k( g1 ), w2 = 0.125 * k( g2 ), w3 = 0.125 * k( g3 ), w4 = 0.125 * k( g4 );
-  gl_FragColor = vec4( ( g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4 ) / ( w0 + w1 + w2 + w3 + w4 ), 1.0 );
+  gl_FragColor = vec4( ( g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4 ) / ( w0 + w1 + w2 + w3 + w4 ), fast );
 }`;
 const UP = /* glsl */`
 varying vec2 vUv; uniform sampler2D tSrc; uniform sampler2D tBase; uniform vec2 uTexel; uniform float uMix;
@@ -141,6 +239,7 @@ const FINAL = /* glsl */`
 varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tBloom;
 uniform vec2 uTexel; uniform float uExposure; uniform float uBloom; uniform float uSharp; uniform float uGrain; uniform float uVignette;
 uniform vec3 uTint; uniform float uSat; uniform float uContrast; uniform float uAspect; uniform float uTime; uniform float uToe;
+uniform highp sampler2D tDepth; uniform sampler2D tFast; uniform vec2 uNearFar; uniform mat4 uToPrev; uniform float uShutter; uniform float uSmear;
 float luma( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
 vec3 img( vec2 uv ) { return texture2D( tColor, uv ).rgb; }
 // AgX (Troy Sobotka; polynomial fit by Benjamin Wrensch): highlights roll off to white like film
@@ -169,6 +268,32 @@ void main() {
     float t = clamp( mm + amt * ( mm - 0.25 * ( q.x + q.y + q.z + q.w ) ), lo * 0.9, min( hi * 1.1, 0.995 ) );
     c *= clamp( ( t / ( 1.0 - t ) ) / max( m, 1e-4 ), 0.6, 1.6 );
   }
+  // What passes close by while the shutter is open leaves streaks: the road at the camera's feet, verges, posts.
+  // Further ahead the same speed moves nothing by more than a pixel, and the road stays sharp.
+  if ( uShutter > 0.0 ) {
+    float self = texture2D( tColor, vUv ).a, car = self < 0.0 ? 1.0 : 0.0, own = min( abs( self ) * uShutter, uSmear );
+    float reach = car > 0.0 ? own : max( own, min( texture2D( tFast, vUv ).a * uShutter, uSmear ) );
+    if ( reach > 0.8 ) {
+      // Something faster beside this pixel is closer to the eye, and its streak lies over it: then the
+      // direction is that of a thing at eight metres.
+      float d = texture2D( tDepth, vUv ).x, near = ( uNearFar.y - uNearFar.x * uNearFar.y / 8.0 ) / ( uNearFar.y - uNearFar.x );
+      vec4 was = uToPrev * vec4( vUv * 2.0 - 1.0, ( own < reach * 0.5 && car < 0.5 ? min( d, near ) : d ) * 2.0 - 1.0, 1.0 );
+      vec2 way = ( was.xy / was.w * 0.5 + 0.5 - vUv ) / uTexel;
+      way /= max( length( way ), 1e-3 );
+      float at = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) + uTime * 37.0 );
+      vec4 sum = vec4( 0.0 );
+      for ( int i = 0; i < TAPS; i ++ ) {
+        float o = ( ( float( i ) + at ) / float( TAPS ) - 0.5 ) * reach;
+        vec4 t = texture2D( tColor, vUv + way * o * uTexel );
+        // does the streak of what is seen there come as far as this pixel? No car smears over the road, nor the road over a car.
+        float w = ( t.a < 0.0 ) == ( car > 0.5 ) ? clamp( min( abs( t.a ) * uShutter, uSmear ) * 0.5 - abs( o ) + 1.0, 0.0, 1.0 ) : 0.0;
+        sum += vec4( t.rgb, 1.0 ) * w;
+      }
+      // the share of the time in which nothing passed belongs to the pixel itself
+      sum += vec4( c, 1.0 ) * ( ( float( TAPS ) - sum.a ) * ( 1.0 - smoothstep( 0.3, 0.9, own / reach ) ) + 0.05 );
+      c = mix( c, sum.rgb / sum.a, smoothstep( 0.8, 2.0, reach ) );
+    }
+  }
   c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
   vec2 v = ( vUv - 0.5 ) * vec2( uAspect, 1.0 ) / max( uAspect, 1.0 );
   float r2 = dot( v, v );
@@ -180,17 +305,26 @@ void main() {
   gl_FragColor = vec4( c, 1.0 );
 }`;
 
+const CARS = 6;                                       // cars whose movement is known, at most
+const _eye = new THREE.Vector3(), _at = new THREE.Vector3(), _dir = new THREE.Vector3(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _id = new THREE.Matrix4();
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
 export class Pipeline {
   constructor(renderer, scene, camera, { lite = false, still = false } = {}) {
-    Object.assign(this, { renderer, scene, camera, lite });
+    Object.assign(this, { renderer, scene, camera, lite, temporal: !still });
     renderer.toneMapping = THREE.NoToneMapping;       // the tone curve lives in the final pass
     this.grade = { exposure: 1.45, bloom: 0.045, sharp: 0.35, grain: 0.012, vignette: 0.30, tint: [1, 1, 1], sat: 1.25, contrast: 1.38, toe: 0, ao: 0.85, aoRadius: 0.22 };
     this.bloom = { strength: 1, threshold: 0 };       // strength scales grade.bloom (kept for the test tools)
     this.overlay = null;                              // (pipeline, camera) => texture: water drawn over the resolved scene (rain.js)
     this.lens = { aperture: 0, focus: 6 };            // aperture radius in metres; only used on still images
     this.maxFrames = still ? 1 : 48;
+    this.backdrop = null;                             // the photo round the scene, a mesh that writes no depth
+    this.far = { scene: new THREE.Scene(), mesh: null, target: null };
+    this.rider = null;                                // the car: what is on it moves with it when it drives
+    this.riders = [];                                 // in the race: { matrix, floor (plane of the road under it) } of all cars, the player's first (effects.js)
+    this.motion = 0;                                  // seconds the shutter is open; 0 = no motion blur
+    this.fresh = 0.10;                                // share of the newest frame while moving; more when parts or rain move
+    this.past = false;                                // is there a picture to build on?
     this.count = 0;                                   // frames averaged so far
     this.tick = 0;
     this.time = 0;
@@ -198,45 +332,88 @@ export class Pipeline {
     this.adapt = 1;                                   // exposure adaptation (cabin / outside)
     this.quality = 1;                                 // resolution scale, set by the governor in main.js
     this.lastView = new THREE.Matrix4(); this.lastProj = new THREE.Matrix4();
+    this.before = { vp: new THREE.Matrix4(), cars: Array.from({ length: CARS }, () => new THREE.Matrix4()), n: 0, eye: new THREE.Vector3(), seat: new THREE.Vector3(), dir: new THREE.Vector3() };
     const depth = () => ({ tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uNearFar: { value: new THREE.Vector2() } });
     this.aoPass = pass(AO_FRAG, { ...depth(), uTexel: { value: new THREE.Vector2() }, uRadius: { value: 0.2 }, uFrame: SHADE.uNoiseFrame, uProj: { value: new THREE.Matrix4() } },
       { SLICES: lite ? 1 : 2, STEPS: lite ? 4 : 5, PI_: 3.14159265 });
     this.blurPass = pass(AO_BLUR, { tAO: { value: null }, uDir: { value: new THREE.Vector2() } });
-    this.combine = pass(COMBINE, { ...depth(), tColor: { value: null }, tAO: { value: null }, tPrev: { value: null }, uAO: { value: 0 }, uBlend: { value: 1 }, uAOTexel: { value: new THREE.Vector2() } });
+    this.combine = pass(COMBINE, { ...depth(), tColor: { value: null }, tAO: { value: null }, tPrev: { value: null }, uAO: { value: 0 }, uBlend: { value: 1 }, uAOTexel: { value: new THREE.Vector2() },
+      uTemporal: { value: 0 }, uTight: { value: 2.2 }, uSize: { value: new THREE.Vector4() }, uShift: { value: new THREE.Vector2() }, uToPrev: { value: new THREE.Matrix4() }, uToPrevCar: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) }, uToCar: { value: Array.from({ length: CARS }, () => new THREE.Matrix4()) }, uCarAt: { value: Array.from({ length: CARS }, () => new THREE.Vector4(0, 0, 1, 1)) }, uFloor: { value: Array.from({ length: CARS }, () => new THREE.Vector4()) }, uCars: { value: 0 }, tFar: { value: null }, uFar: { value: 0 } }, { CARS });
+    this.copy = pass(COPY, { tSrc: { value: null } });
     this.down = pass(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = pass(UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uMix: { value: 0.6 } });
     this.final = pass(FINAL, { tColor: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uBloom: { value: 0 },
       uSharp: { value: 0 }, uGrain: { value: 0 }, uVignette: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1 }, uContrast: { value: 1 },
-      uAspect: { value: 1 }, uTime: { value: 0 }, uToe: { value: 0 } });
+      uAspect: { value: 1 }, uTime: { value: 0 }, uToe: { value: 0 }, tDepth: { value: null }, tFast: { value: null }, uNearFar: { value: new THREE.Vector2() }, uToPrev: { value: new THREE.Matrix4() }, uShutter: { value: 0 }, uSmear: { value: 0 } }, { TAPS: lite ? 16 : 32 });
   }
 
+  // Where is car i now? In the race the cars are instances and say so themselves; no matrix stands for the rider.
+  carMatrix(i) { if (this.riders[i]?.matrix) return this.riders[i].matrix; this.rider?.updateWorldMatrix(true, false); return this.rider?.matrixWorld || _id; }
+
+  // The scene is drawn at W x H = quality x window. The picture is put together at OW x OH: the full window,
+  // or on phones the same size as the scene.
   setSize(w, h, dpr) {
-    const W = Math.max(2, Math.round(w * dpr * this.quality)), H = Math.max(2, Math.round(h * dpr * this.quality));
-    if (W === this.W && H === this.H) return;
-    this.W = W; this.H = H;
-    this.dispose();
+    const at = k => [Math.max(2, Math.round(w * dpr * k)), Math.max(2, Math.round(h * dpr * k))];
+    const [W, H] = at(this.quality), [OW, OH] = at(this.lite || !this.temporal ? this.quality : 1);
     const hdr = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
-    const depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
-    this.scenePass = new THREE.WebGLRenderTarget(W, H, { ...hdr, depthBuffer: true, samples: 4, depthTexture });
-    this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(W, H, hdr));
-    const aw = Math.ceil(W / 2), ah = Math.ceil(H / 2);
-    const aoOpt = { ...hdr, type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-    this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(aw, ah, aoOpt));
-    this.mips = [];
-    for (let i = 0, mw = W >> 1, mh = H >> 1; i < (this.lite ? 5 : 6) && mw > 8 && mh > 8; i++, mw >>= 1, mh >>= 1)
-      this.mips.push([new THREE.WebGLRenderTarget(mw, mh, hdr), new THREE.WebGLRenderTarget(mw, mh, hdr)]);
-    this.invalidate();
-  }
-
-  dispose() {
-    this.scenePass?.depthTexture?.dispose(); this.scenePass?.dispose();
-    for (const t of [...(this.accum || []), ...(this.ao || []), ...(this.mips || []).flat()]) t.dispose();
+    if (W !== this.W || H !== this.H) {
+      this.W = W; this.H = H;
+      this.scenePass?.depthTexture?.dispose(); this.scenePass?.dispose(); this.ao?.forEach(t => t.dispose());
+      const depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
+      this.scenePass = new THREE.WebGLRenderTarget(W, H, { ...hdr, depthBuffer: true, samples: 4, depthTexture });
+      const aoOpt = { ...hdr, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+      this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(Math.ceil(W / 2), Math.ceil(H / 2), aoOpt));
+      this.invalidate();
+    }
+    if (OW !== this.OW || OH !== this.OH) {
+      const old = this.accum, same = old && Math.abs(OW / OH - this.OW / this.OH) < 0.01;
+      this.OW = OW; this.OH = OH;
+      this.mips?.flat().forEach(t => t.dispose());
+      this.accum = [0, 1].map(() => new THREE.WebGLRenderTarget(OW, OH, hdr));
+      this.mips = [];
+      for (let i = 0, mw = OW >> 1, mh = OH >> 1; i < (this.lite ? 5 : 6) && mw > 8 && mh > 8; i++, mw >>= 1, mh >>= 1)
+        this.mips.push([new THREE.WebGLRenderTarget(mw, mh, hdr), new THREE.WebGLRenderTarget(mw, mh, hdr)]);
+      // carry the picture over, so a change of resolution does not show as a jump
+      if (same && this.past) { this.copy.material.uniforms.tSrc.value = old[0].texture; this.draw(this.copy, this.accum[0]); } else this.past = false;
+      old?.forEach(t => t.dispose());
+      this.invalidate();
+    }
   }
 
   // something visible changed: start over / blend the change in over a few frames
   invalidate() { this.count = 0; }
   nudge() { this.count = Math.min(this.count, 5); }
+  // a different scene: nothing of the old picture may show through
+  cut() { this.count = 0; this.past = false; }
   get settled() { return this.count >= this.maxFrames; }
+
+  // While the camera moves, the picture of the ground and the houses in the photo moves with their distance.
+  measureBackdrop(cam) {
+    const F = this.far, B = this.backdrop, on = !!B?.visible && !!B.parent;
+    this.combine.material.uniforms.uFar.value = on ? 1 : 0;
+    if (!on) return;
+    if (!F.mesh) { F.mesh = new THREE.Mesh(B.geometry, distance()); F.mesh.frustumCulled = false; F.mesh.matrixAutoUpdate = false; F.scene.add(F.mesh); }
+    const { width, height } = this.ao[0];
+    F.target ||= new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    F.target.setSize(width, height);
+    B.updateWorldMatrix(true, false);
+    F.mesh.geometry = B.geometry; F.mesh.matrix.copy(B.matrixWorld); F.mesh.material.side = B.material.side;
+    this.renderer.setRenderTarget(F.target); this.renderer.clear(); this.renderer.render(F.scene, cam);
+    this.combine.material.uniforms.tFar.value = F.target.texture;
+  }
+
+  // the rectangle of the picture (uv) in which a car can be seen
+  frameCar(car, out) {
+    const m = _n.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(car).elements;
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+    for (let k = 0; k < 8; k++) {
+      const x = k & 1 ? 2.25 : -2.25, y = k & 2 ? 2.05 : 0, z = k & 4 ? 1.15 : -1.15, w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (w < 0.05) return out.set(0, 0, 1, 1);            // reaches behind the lens
+      const u = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5, v = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5 + 0.5;
+      x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+    }
+    return out.set(x0 - 0.004, y0 - 0.004, x1 + 0.004, y1 + 0.004);
+  }
 
   draw(quad, target) { this.renderer.setRenderTarget(target); quad.render(this.renderer); }
 
@@ -246,7 +423,7 @@ export class Pipeline {
     const cam = this.camera;
     cam.updateMatrixWorld();
     // damped controls never quite stop: ignore movements far below a pixel
-    const same = (a, b) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1.5e-5);
+    const same = (a, b) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 4e-5);
     if (moving || !same(this.lastView, cam.matrixWorld) || !same(this.lastProj, cam.projectionMatrix)) {
       this.count = 0;
       this.lastView.copy(cam.matrixWorld); this.lastProj.copy(cam.projectionMatrix);
@@ -258,15 +435,21 @@ export class Pipeline {
     const { renderer: r, camera: cam, grade: G } = this;
     if (this.maxFrames === 1) this.count = 0;
     this.time += dt;
-    const n = this.count, refine = n > 0;
-    SHADE.uNoiseFrame.value = refine ? this.tick++ % 64 : 0;
-    SHADE.uJitter.value = refine ? 1 : 0;               // a moving picture shows fixed noise as a weave
+    const n = this.count, full = this.W === this.OW, refine = n > 0 && full, merge = this.temporal && !refine;
+    const vary = refine || merge;                       // noise needs several frames to average out
+    // The step from one pattern to the next must change too: with a constant one the pattern keeps up with things
+    // that move at the right speed, and shows on them as a grid of dots instead of averaging out.
+    const t = this.tick % 128; if (vary) this.tick++;
+    SHADE.uNoiseFrame.value = vary ? t * (t + 1) / 2 % 64 : 0;
+    SHADE.uJitter.value = refine ? Math.min(1, 0.25 + n / 40) : merge ? 0.25 : 0;            // on steel strong noise needs many frames, or it shows as a weave
     // sub-pixel + lens offsets
     const saved = { p: cam.position.clone(), proj: cam.projectionMatrix.clone(), inv: cam.projectionMatrixInverse.clone() };
-    if (refine) {
-      const E = cam.projectionMatrix.elements;
-      E[8] += (halton(n, 2) - 0.5) * 2 / this.W; E[9] += (halton(n, 3) - 0.5) * 2 / this.H;
-      if (this.lens.aperture > 0) {
+    const c = this.combine.material.uniforms, B4 = this.before;
+    if (vary) {
+      const E = cam.projectionMatrix.elements, i = merge ? this.tick % 32 + 1 : n, x = halton(i, 2) - 0.5, y = halton(i, 3) - 0.5;
+      E[8] += x * 2 / this.W; E[9] += y * 2 / this.H;
+      c.uShift.value.set(-x / this.W, -y / this.H);
+      if (refine && this.lens.aperture > 0) {
         const a = halton(n, 5) * Math.PI * 2, q = Math.sqrt(halton(n, 7)) * this.lens.aperture;
         const x = Math.cos(a) * q, y = Math.sin(a) * q;
         cam.translateX(x); cam.translateY(y);
@@ -275,6 +458,26 @@ export class Pipeline {
       }
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     }
+    if (merge) {
+      // a cut to another viewpoint has nothing in common with the last picture
+      const e = cam.matrixWorld.elements, eye = _eye.set(e[12], e[13], e[14]), dir = _dir.set(-e[8], -e[9], -e[10]);
+      const car = this.carMatrix(0);
+      // at speed a camera that follows the car covers metres per frame: the way seen from the car counts then
+      const way = Math.min(eye.distanceTo(B4.eye), _at.copy(eye).applyMatrix4(_m.copy(car).invert()).distanceTo(B4.seat));
+      if (way > 1.2 || dir.dot(B4.dir) < 0.9) this.past = false;
+      _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert();            // clip space to world
+      c.uToPrev.value.multiplyMatrices(B4.vp, _m);
+      const cars = c.uCars.value = Math.min(CARS, this.riders.length || 1);
+      for (let i = 0; i < cars; i++) {
+        const now = this.carMatrix(i), to = c.uToCar.value[i].copy(now).invert().multiply(_m);
+        c.uToPrevCar.value[i].multiplyMatrices(B4.vp, i < B4.n ? B4.cars[i] : now).multiply(to);
+        this.frameCar(now, c.uCarAt.value[i]);
+        // the plane taken from the world to clip space; without a road, the car's own floor
+        const F = this.riders[i]?.floor, E = to.elements, f = c.uFloor.value[i];
+        if (F) f.copy(F).applyMatrix4(_n.copy(_m).transpose()); else f.set(E[1], E[5], E[9], E[13]);
+      }
+    }
+    if (merge && this.past) { const again = r.shadowMap.needsUpdate; r.shadowMap.needsUpdate = false; this.measureBackdrop(cam); r.shadowMap.needsUpdate = again; }
     r.setRenderTarget(this.scenePass);
     r.clear();
     r.render(this.scene, cam);
@@ -290,18 +493,23 @@ export class Pipeline {
       b.tAO.value = A.texture; b.uDir.value.set(1 / A.width, 0); this.draw(this.blurPass, B);
       b.tAO.value = B.texture; b.uDir.value.set(0, 1 / A.height); this.draw(this.blurPass, A);
     }
-    const c = this.combine.material.uniforms;
     setDepth(c);
     c.tColor.value = lit; c.tAO.value = this.ao[0].texture; c.uAO.value = G.ao; c.uAOTexel.value.set(1 / this.ao[0].width, 1 / this.ao[0].height);
-    c.tPrev.value = this.accum[0].texture; c.uBlend.value = refine ? 1 / (n + 1) : 1;
+    c.tPrev.value = this.accum[0].texture; c.uTemporal.value = merge ? 1 : 0; c.uTight.value = this.motion > 0 ? 1.1 : 2.2; c.uSize.value.set(this.W, this.H, this.OW, this.OH);
+    // the merged picture is a good start for the still image and counts as three frames
+    c.uBlend.value = refine ? 1 / ((this.temporal ? Math.max(n, 3) : n) + 1) : merge && this.past ? this.fresh : 1;
     this.draw(this.combine, this.accum[1]);
     this.accum.reverse();
     const image = this.accum[0].texture;
     cam.position.copy(saved.p); cam.projectionMatrix.copy(saved.proj); cam.projectionMatrixInverse.copy(saved.inv); cam.updateMatrixWorld();
+    { const e = cam.matrixWorld.elements; B4.eye.set(e[12], e[13], e[14]); B4.dir.set(-e[8], -e[9], -e[10]); B4.n = Math.min(CARS, this.riders.length || 1);
+      for (let i = 0; i < B4.n; i++) B4.cars[i].copy(this.carMatrix(i));
+      B4.seat.copy(B4.eye).applyMatrix4(_m.copy(B4.cars[0]).invert()); B4.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); }
+    this.past = true;
 
     const strength = G.bloom * this.bloom.strength;
     if (strength > 0) {
-      let src = image, sw = this.W, sh = this.H;
+      let src = image, sw = this.OW, sh = this.OH;
       const d = this.down.material.uniforms;
       this.mips.forEach(([m], i) => { d.tSrc.value = src; d.uTexel.value.set(1 / sw, 1 / sh); d.uFirst.value = i === 0 ? 1 : 0; this.draw(this.down, m); src = m.texture; sw = m.width; sh = m.height; });
       const u = this.up.material.uniforms;
@@ -313,9 +521,13 @@ export class Pipeline {
       this.final.material.uniforms.tBloom.value = src;
     }
     const f = this.final.material.uniforms;
-    f.tColor.value = image; f.uTexel.value.set(1 / this.W, 1 / this.H); f.uExposure.value = r.toneMappingExposure * G.exposure * this.adapt; f.uBloom.value = strength;
-    f.uSharp.value = G.sharp; f.uGrain.value = G.grain; f.uVignette.value = G.vignette; f.uTint.value.fromArray(G.tint); f.uSat.value = G.sat; f.uContrast.value = G.contrast * (1 - 0.17 * this.shadowLift);
-    f.uAspect.value = this.W / this.H; f.uTime.value = this.time; f.uToe.value = G.toe;
+    f.tColor.value = image; f.uTexel.value.set(1 / this.OW, 1 / this.OH); f.uExposure.value = r.toneMappingExposure * G.exposure * this.adapt; f.uBloom.value = strength;
+    f.uSharp.value = G.sharp * (merge ? 1.4 : 1); f.uGrain.value = G.grain; f.uVignette.value = G.vignette; f.uTint.value.fromArray(G.tint); f.uSat.value = G.sat; f.uContrast.value = G.contrast * (1 - 0.17 * this.shadowLift);
+    // the shutter is open for a part of the frame, however long that is
+    f.uShutter.value = merge && strength > 0 && dt > 0 && this.motion > 0 ? Math.min(1.2, this.motion / dt) : 0; f.uSmear.value = this.OH * (this.lite ? 0.03 : 0.04);
+    f.tFast.value = this.mips[Math.min(3, this.mips.length - 1)]?.[0].texture; f.uNearFar.value.set(near, far);
+    f.tDepth.value = this.scenePass.depthTexture; f.uToPrev.value.copy(c.uToPrev.value);
+    f.uAspect.value = this.OW / this.OH; f.uTime.value = this.time; f.uToe.value = G.toe;
     this.draw(this.final, null);
     this.count = n + 1;
   }

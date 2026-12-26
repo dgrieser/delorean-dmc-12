@@ -895,9 +895,9 @@ export class Rain {
 
   // The wet floor reaches to where the photographed ground ends (walls, kerbs), or 60 m on an open one.
   shapeGround() {
-    const { env } = this, key = env.current + env.driving; if (key === this.groundKey) return;
+    const { env } = this, key = env.current + !!env.onCourse; if (key === this.groundKey) return;
     this.groundKey = key;
-    const M = !env.driving && env.preset.backdrop ? env.metaCache?.[env.current] || {} : {}, [ox, oz] = M.offset || [0, 0], N = 120, rings = [0, 0.3, 0.7, 0.96, 1], pos = [], rim = [], idx = [];
+    const M = !env.onCourse && env.preset.backdrop ? env.metaCache?.[env.current] || {} : {}, [ox, oz] = M.offset || [0, 0], N = 120, rings = [0, 0.3, 0.7, 0.96, 1], pos = [], rim = [], idx = [];
     for (let c = 0; c <= N; c++) {
       const az = c / N * 360 - 180, a = az * Math.PI / 180, end = M.ground?.length ? Math.min(groundEnd(M.ground, az), 60) : 60;
       for (const f of rings) { pos.push(ox + end * f * Math.cos(a), 0, oz + end * f * Math.sin(a)); rim.push(f); }
@@ -1019,7 +1019,7 @@ export class Rain {
     u.tScene.value = src.texture; u.tDepth.value = src.depthTexture; u.uNearFar.value.set(camera.near, camera.far); u.uTime.value = this.time;
     u.uWeather.value.set(look.grey * k, look.dim < 0.9 ? 1 - (1 - look.dim) * k : 1, look.haze * L, 0); u.uHaze.value.fromArray(look.fog);
     u.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    u.uUnproject.value.copy(u.uVP.value).invert(); { const e = camera.matrixWorld.elements; u.uEye.value.set(e[12], e[13], e[14], this.env.driving ? 170 : 45); }
+    u.uUnproject.value.copy(u.uVP.value).invert(); { const e = camera.matrixWorld.elements; u.uEye.value.set(e[12], e[13], e[14], this.env.onCourse ? 170 : 45); }
     const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, this.rig?.inside ? 1 : 0); this.shapeGround(); this.groundMesh.position.set(this.groundMoves ? c.x : 0, 0.0032, this.groundMoves ? c.z : 0); this.groundMesh.updateMatrixWorld();
     u.uGround.value.set(this.ground, look.ground[0] * smooth(0, 0.7, this.ground), look.ground[1], look.ground[2]); u.uFalling.value = L;
     u.tState.value = this.glass.state[0].texture;

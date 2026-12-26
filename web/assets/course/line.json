@@ -1,0 +1,24 @@
+{
+ "length": 6767,
+ "fields": [
+  "x",
+  "y",
+  "z",
+  "kappa",
+  "bank",
+  "half",
+  "zone"
+ ],
+ "origin": [
+  1500,
+  1500,
+  820
+ ],
+ "zones": [
+  "mountain",
+  "viaduct",
+  "forest",
+  "village"
+ ],
+ "credit": "Terrain, aerial photos and buildings: Bayerische Vermessungsverwaltung, www.geodaten.bayern.de, CC BY 4.0 (edited)"
+}

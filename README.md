@@ -19,7 +19,8 @@ python3 -m http.server 8000
 
 three.js 0.170 loads from jsDelivr, so the page needs internet access. Add `?env=` with
 `showroom` (default), `studio`, `day`, `sunset`, `dusk` or `night` to start in a scene,
-`?rain=0.5` to start in the rain (0 to 1), or `?lite` to force the lighter mode used on phones.
+`?rain=0.5` to start in the rain (0 to 1), `?race` to start with the race,
+or `?lite` to force the lighter mode used on phones.
 
 ## What you can do
 
@@ -33,7 +34,7 @@ three.js 0.170 loads from jsDelivr, so the page needs internet access. Add `?env
 | **Lights** | Park, low and high beam whose sealed-beam pattern falls on road, walls and rain; on main beam all four lamps burn on their high coils and the low coils go out. Flash-to-pass, indicators and hazards at 85 flashes/min with relay clicks, brake and reverse lamps, side markers, door-edge lamps, and a dome lamp that stays on for ten seconds after the doors close. The bulbs have warm-up and cool-down time. |
 | **Rain and wipers** | Dry, rain or heavy rain: drops land on the glass, merge and run, the ground gets wet and mirrors the car. Interval, low (45/min) and high (60/min) wipes clear what the blades pass over; the washer sprays from the arms and is followed by three strokes. The motor needs the ignition; without it the blades stop where they are. |
 | **Mirrors** | Both door mirrors and the interior mirror show the real scene from the viewer's eye position. The interior mirror tilts to its night position; the door mirrors turn with the joystick in the driver's door. |
-| **Driving** | Drive mode moves the car under its own power. The torque curve, 5-speed gear ratios, final drive, drag, rolling resistance, traction limit, Ackermann steering and body pitch/roll come from published DMC-12 figures. Lane markings pass under the car and the wheels blur with speed. |
+| **Race** | The yellow Race button or `G`: laps against up to five other DeLoreans on a mountain road in the Allgäu, with touch, gamepad or keyboard. See [The race](#the-race). |
 | **Scenes** | Showroom: a dark hall with a softbox ceiling, light strips and a worn concrete floor that reflects the car. Studio: a white cyclorama under a car-photography light set that turns with the camera like the photographer's. Day, sunset, dusk and night are photographic HDRIs projected onto the ground, with a shadow-casting key light measured from the photo. |
 | **Trim** | Grey or black hide interior. |
 
@@ -60,6 +61,56 @@ holds the mapping.
 
 Press `?` in the app for the full keyboard map. The control panel has a latch on top: drag it
 to any height, all the way down so only the latch shows, and tap it to fold or unfold.
+
+## The race
+
+One closed lap of 6.8 km at Bad Hindelang with 221 m of climb: up the hairpins of the real Jochstrasse,
+over a viaduct across the gorge, down a fast forest road and through the village of Bad Oberdorf. Terrain,
+hairpins, village streets and houses follow the official survey of Bavaria; the viaduct and the forest
+road are made up to close the loop. Choose one to three laps, none to five opponents and one of three
+levels; the opponents adapt to the player's pace, so the field stays together. The gearbox is automatic;
+traction control, ABS, gentle stability help and a light pull along the road are always on. A warning sign
+announces each sharp bend with a speed for it; the plate turns red when it is time to brake.
+
+| | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Steer | ← → or A D | left stick, d-pad | left thumb: slide pad, arrow buttons or tilting the phone |
+| Accelerate, brake | ↑ ↓ or W S, Space brakes | RT or A, LT or B or X | pedals under the right thumb, automatic acceleration on request |
+| Camera, look back | C, B | Y, LB | camera button |
+| Back to the road, horn | R, H | View, RB | button when stuck |
+| Pause and settings | P, Esc | Menu | pause button |
+
+Braking at a standstill engages reverse. Views: chase, far, bonnet, bumper, cockpit and trackside television.
+The car runs in race trim after the twin-turbo prototype that Legend Industries built for DMC
+(about 200 hp, 0-60 mph in 6 s); its number is 81.
+
+How the course is made (`tools/course/`, from open geodata):
+
+```
+fetch.py, fetch_far.py           downloads: 1 m terrain, surface model, aerial photos, 3D buildings
+layout.py                        traces the real road, searches the made-up road under a gradient limit,
+                                 solves the height profile; writes web/assets/course/line.*
+terrain.py, mountains.py         ground carved for the road, ground maps; mountains out to 32 km
+forest.py                        finds the real trees in the surface model, tree and plant pictures
+village.py, village_*.py         houses from the 3D building model, viaduct, retaining walls
+roadside.py, roadside_tex.py     rails, posts, signs, straw bales, start gantry
+sky.py, light.py, probes.mjs     sky, baked sun and shade, reflections along the lap
+trackside.py, trunks.py          television cameras; tree trunks a car can hit
+```
+
+After moving walls, run `village.py ... plan`, `terrain.py ... walls` and `village.py ... mesh` first. After moving
+trees, houses or walls, run in this order: `forest.py`, then `trunks.py`, `roadside.py`, `trackside.py` and
+`terrain.py ... maps`, then `light.py`, last `probes.mjs`. The arguments are at the top of each script.
+Pictures of surfaces and plants are separate downloads, listed in `web/assets/course/*/README.md`.
+
+`web/js/race/race.js` ties the parts together: `course.js` (the road as data), `world.js` and its parts
+`terrain.js`, `road.js`, `forest*.js`, `village.js`, `roadside.js`, `sky.js`; `physics.js`, `rivals.js` and
+`game.js` (driving, opponents, rules; no rendering, so they run in Node); `input.js`, `touch.js`, `hud.js`,
+`cams.js`; `garage.js`, `car-looks.js`, `reflections.js`, `effects.js`, `sound.js`. Nothing of it is downloaded
+before a race starts.
+
+`node tools/racetest.mjs` tests driving, opponents and rules without a browser. `node tools/raceuitest.mjs`
+plays the race in the browser with keys, touch and a simulated gamepad.
 
 ## Imported model
 
@@ -102,7 +153,10 @@ Source and texture notes are in `web/assets/donor/README.md`.
 With the repo served on port 8123, `node tools/modeltest.mjs` tests both models' controls via
 their URLs. Set `CHROME` or `URL` to override the browser executable or page.
 `node tools/cameratest.mjs` sends real browser touch gestures to check free movement,
-pinch zoom, gesture cancellation, seat/orbit behavior and desktop camera controls.
+pinch zoom, gesture cancellation, seat/orbit behavior and desktop camera controls. It also looks at
+the car from all sides and heights in every scene: nothing of the set may come between.
+`node tools/motiontest.mjs` compares the picture during a turn with the finished still image, at full
+and at lowered resolution, and counts stray dots along seams and edges.
 Returning from a seat to Orbit restores an exterior view centred on the car, including
 after driving away from the origin. Toll-window buttons and `[` / `]` switch ignition
 on when needed, without starting the engine. `node tools/windowtest.mjs` checks both
@@ -165,8 +219,9 @@ web/js/                          viewer, see below
 
 ```
 web/js/main.js                   start-up, frame loop, resolution governor
-web/js/post.js                   HDR pipeline: ambient occlusion, bloom, tone curve, grading, and the
-                                 resting image, which keeps refining (anti-aliasing, depth of field)
+web/js/post.js                   HDR pipeline: ambient occlusion, bloom, tone curve, grading, merging of
+                                 moving frames, and the resting image, which keeps refining
+                                 (anti-aliasing, depth of field)
 web/js/shading.js, materials.js  brushed steel, box-projected reflections, cabin light, surfaces
 web/js/env.js, stage.js,         scenes; showroom and floor reflection; photo backdrops on the ground
        groundproj.js
@@ -178,13 +233,20 @@ web/js/lamps.js, lamp-optics.js  bulbs and switches; lens optics, beam pattern, 
 web/js/rain.js, wet.js,          rain on glass, paint and ground; wipers and washer; rain sound
        wipers.js, rain-audio.js
 web/js/mirrors.js                live mirrors
+web/js/race/                     the race, see above
 web/js/sim.js, audio.js,         vehicle simulation, procedural sound, cameras, panel and keys
        cameras.js, ui.js
 ```
 
 The picture is redrawn only while something moves. At rest it accumulates up to 48 slightly
-shifted frames and then stops, which also keeps a phone cool. While things move, the resolution
-follows the frame time.
+shifted frames and then stops, which also keeps a phone cool. While things move, each frame is merged
+with the ones before it, moved to where their surfaces are now (temporal anti-aliasing and upsampling).
+In the race every car is followed by its own movement, and what passes close by is blurred by its speed;
+the player's car and the road ahead stay sharp.
+The resolution follows the frame time; on a desktop it does not fall below two thirds.
+
+The showroom's walls and ceiling can only be seen from inside. From above or outside, the camera looks
+straight through them at the car.
 
 To rebuild the assets (needs Blender 4 or 5, Python with numpy/scipy/scikit-image/trimesh/Pillow, and
 `npm install` in `tools/`):
@@ -291,6 +353,15 @@ between blades show the rear window and engine bay rather than an opaque backing
 radiator and retaining rails; its transparent proxy is excluded from the solid AO bake.
 
 ## Credits
+
+- Race course: terrain, aerial photos and buildings by the
+  [Bayerische Vermessungsverwaltung](https://www.geodaten.bayern.de), licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de), edited; aerial photos south of the border by
+  [basemap.at](https://basemap.at), CC BY 4.0. Distant mountains outside Bavaria: Copernicus DEM, produced using
+  Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under
+  COPERNICUS by the European Union and ESA; all rights reserved. Ground, plants, building materials and sky: CC0 from
+  [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com); lists in
+  `web/assets/course/*/README.md`.
 
 - Wheels and tyres: ["DeLorean wheels"](https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42)
   by [Peter_D](https://sketchfab.com/better_peter), licensed

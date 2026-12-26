@@ -21,23 +21,23 @@ export const PRESETS = {
               metaOverride: { keyDir: [0.05, 1, 0.10], keyIrradiance: [1.7, 1.64, 1.55] },
               ground: { kind: 'polished', color: [0.034, 0.034, 0.035], rough: 0.6, refl: 2.4, blur: 0.045, env: 0.55, mottle: 0.7, pool: [2.0, 0.6, 3.4, 1] },
               bg: { color: [0.01, 0.01, 0.012] }, grade: { bloom: 0.05 } },
-  studio: { hdr: 'studio.hdr', exposure: 0.62, envIntensity: 1.25, keyScale: 1.0, keySpec: 0, shadowRadius: 90, cyc: true, followCamera: true,
+  studio: { hdr: 'studio.hdr', maxDistance: 14, exposure: 0.62, envIntensity: 1.25, keyScale: 1.0, keySpec: 0, shadowRadius: 90, cyc: true, followCamera: true,
             ground: { kind: 'studio', color: [0.78, 0.78, 0.78], rough: 0.55, refl: 0.8, blur: 0.12, env: 1.0 }, bg: { color: [0.45, 0.45, 0.46] }, cabinExposure: 1.5,
             grade: { exposure: 2.15, contrast: 1.72, bloom: 0.035 } },
-  day: { hdr: 'day.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, shadowRadius: 26,
+  day: { hdr: 'day.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, shadowRadius: 26,
          backdrop: { jpg: 'day_bg', radius: 60 }, cabinGain: 1.5,
          ground: { kind: 'asphalt', color: [0.62, 0.60, 0.58], rough: 0.92, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.6,
          grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.035 } },
-  sunset: { hdr: 'sunset.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 0.95, keySpec: 0.8, shadowRadius: 30,
+  sunset: { hdr: 'sunset.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 0.95, keySpec: 0.8, shadowRadius: 30,
          metaOverride: { keyIrradiance: [11.7, 8.2, 4.3] },     // the camera's white balance takes some of the orange out
          backdrop: { jpg: 'sunset_bg', radius: 60 }, cabinGain: 1.5,
          ground: { kind: 'asphalt', color: [0.52, 0.50, 0.48], rough: 0.9, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.7,
          grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.06 } },
-  dusk: { night: true, hdr: 'dusk.hdr', exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 40,
+  dusk: { night: true, hdr: 'dusk.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 40,
            backdrop: { jpg: 'dusk_bg', radius: 60 }, cabinGain: 1.6,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.0, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
-  night: { night: true, hdr: 'night.hdr', exposure: 1.0, envIntensity: 0.72, keyScale: 2.2, shadowRadius: 40,
+  night: { night: true, hdr: 'night.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 0.72, keyScale: 2.2, shadowRadius: 40,
            backdrop: { jpg: 'night_bg', radius: 60, lampTop: -0.2 }, cabinGain: 3.2,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.3, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
@@ -105,7 +105,7 @@ export class Environment {
     this.sun.target = this.sunTarget;
     scene.add(this.sun, this.sunTarget);
 
-    // studio floor / drive-mode asphalt: lit ground with optional planar reflection
+    // studio floor: lit ground with optional planar reflection
     this.asphalt = asphaltTextures();
     this.floor = makeFloor(renderer, { lite: opts.lite });
     this.group.add(this.floor.mesh);
@@ -138,7 +138,7 @@ export class Environment {
     this.group.add(this.contact.mesh);
     this.skybox = null;
     this.current = null;
-    this.driving = false;
+    this.onCourse = null;
   }
 
   async loadHDR(file) {
@@ -248,13 +248,46 @@ export class Environment {
     return P;
   }
 
-  setDriving(on) { this.driving = on; if (this.preset) this.applyGround(); }
+  // The race course brings its own ground, sky and light (js/race): put the photo studio away meanwhile.
+  // live: half the width of the ground, in metres, on which the sun casts live shadows.
+  enterCourse({ environment, background, sun, dir, live }) {
+    const S = this.scene, L = this.sun, C = L.shadow.camera;
+    this.onCourse = { live, dir: dir.clone().normalize(), box: [C.left, C.right, C.top, C.bottom, C.far], radius: L.shadow.radius, bias: L.shadow.normalBias };
+    this.group.visible = false;
+    S.environment = environment; S.environmentIntensity = 1; S.environmentRotation.set(0, 0, 0); S.backgroundRotation.set(0, 0, 0);
+    S.background = background; S.backgroundBlurriness = 0; S.backgroundIntensity = 1; S.fog = NO_FOG;
+    SHADE.uBoxMin.value.w = 0; SHADE.uCabinGain.value = 1.5;
+    this.renderer.toneMappingExposure = 1;
+    L.color.setRGB(...sun.color, THREE.LinearSRGBColorSpace); L.intensity = sun.intensity;
+    C.left = C.bottom = -live; C.right = C.top = live; C.far = 400; C.updateProjectionMatrix();
+    L.shadow.radius = 26 * 3.6 / live; L.shadow.normalBias = 0.03;
+  }
+
+  leaveCourse() {
+    const o = this.onCourse, L = this.sun, C = L.shadow.camera;
+    this.onCourse = null; this.group.visible = true;
+    [C.left, C.right, C.top, C.bottom, C.far] = o.box; C.updateProjectionMatrix();
+    L.shadow.radius = o.radius; L.shadow.normalBias = o.bias;
+    this.sunTarget.position.set(0, 0, 0);
+  }
+
+  // Keep the shadowed ground ahead of the camera, moved in whole shadow texels so that edges do not crawl.
+  focusSun(at, camera) {
+    const { live, dir } = this.onCourse, L = this.sun, texel = 2 * live / L.shadow.mapSize.x;
+    const f = this._f ||= new THREE.Vector3(), M = this._m ||= new THREE.Matrix4(), O = this._o ||= new THREE.Vector3();
+    camera.getWorldDirection(f).setY(0).normalize().multiplyScalar(live * 0.62).add(at);
+    M.lookAt(dir, O.set(0, 0, 0), THREE.Object3D.DEFAULT_UP);
+    const inv = (this._i ||= new THREE.Matrix4()).copy(M).invert();
+    f.applyMatrix4(inv); f.x = Math.round(f.x / texel) * texel; f.y = Math.round(f.y / texel) * texel; f.applyMatrix4(M);
+    this.sunTarget.position.copy(f); L.position.copy(f).addScaledVector(dir, 200);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
 
   // The studio rig is authored relative to the camera (+X of the map = towards the camera), as
   // on a turntable shoot: turn the reflections with the camera's azimuth round the car. Like the
   // photographer's, the light set also changes with the angle the car is seen from (blendRigs).
   follow(camera, car) {
-    if (!this.preset?.followCamera || this.driving) return;
+    if (!this.preset?.followCamera || this.onCourse) return;
     const dx = camera.position.x - car.position.x, dz = camera.position.z - car.position.z;
     if (dx * dx + dz * dz < 1e-6) return;
     const a = Math.atan2(-dz, dx);
@@ -267,7 +300,7 @@ export class Environment {
 
   applyGround() {
     const P = this.preset, scene = this.scene;
-    const projected = !!(P.backdrop && this.bgTex && !this.driving);
+    const projected = !!(P.backdrop && this.bgTex);
     if (this.skybox) { this.group.remove(this.skybox); this.skybox.geometry.dispose(); this.skybox.material.dispose(); this.skybox = null; }
     if (projected) {
       const B = P.backdrop, M = this.metaCache?.[this.current] || {};
@@ -280,19 +313,11 @@ export class Environment {
       this.group.add(this.skybox);
       scene.background = null;
       scene.fog = NO_FOG;
-    } else if ((P.cyc || P.room) && !this.driving) {
+    } else {
       scene.background = new THREE.Color().setRGB(...P.bg.color, THREE.LinearSRGBColorSpace);
       scene.fog = NO_FOG;
-    } else {
-      scene.background = this.hdrTex;
-      scene.backgroundBlurriness = P.bg.blur ?? 0;
-      scene.backgroundIntensity = P.bg.intensity ?? 1;
-      if (P.fog && this.driving) {
-        const hc = horizonColor(this.hdrTex);
-        scene.fog = new THREE.Fog(new THREE.Color().setRGB(hc[0], hc[1], hc[2], THREE.LinearSRGBColorSpace), P.fog[0], P.fog[1]);
-      } else scene.fog = NO_FOG;
     }
-    // floor: studio gloss always; asphalt only while driving through a projected scene
+    // floor: studio and showroom only; the photographed places bring their own ground
     const G = P.ground, fm = this.floor.mesh.material;
     const showFloor = G.kind !== 'asphalt' || !projected;
     this.floor.mesh.visible = showFloor;
@@ -310,31 +335,15 @@ export class Environment {
     U.uMottle.value = G.mottle ?? 0;
     U.uEnvSpec.value = G.refl > 0 ? 0 : 1;           // the planar reflection replaces the generic one
     U.uPool.value.fromArray(G.pool || [0, 0, 1, 0]);
-    this.showroom.group.visible = !!P.room && !this.driving;
+    this.showroom.group.visible = !!P.room;
     SHADE.uBoxMin.value.set(-ROOM.x, 0, -ROOM.z, this.showroom.group.visible ? 1 : 0);
     SHADE.uBoxMax.value.set(ROOM.x, ROOM.h, ROOM.z);
     this.floor.uniforms.uWorldUV.value = asph ? 1 / ASPH_TILE : 0;
-    this.cyc.visible = !!P.cyc && !this.driving;
+    this.cyc.visible = !!P.cyc;
     this.catcher.visible = projected;
     this.catcher.material.opacity = P.night ? 0.45 : 0.62;
     this.bay.visible = false;
   }
-}
-
-// average radiance in a thin band just below the horizon of an equirect HDR texture
-function horizonColor(hdr) {
-  const { data, width, height } = hdr.image;
-  const half = hdr.type === THREE.HalfFloatType;
-  const get = i => half ? THREE.DataUtils.fromHalfFloat(data[i]) : data[i];
-  const acc = [0, 0, 0];
-  let n = 0;
-  for (let y = Math.floor(height * 0.505); y < Math.floor(height * 0.53); y++) {
-    for (let x = 0; x < width; x += 4) {
-      const i = (y * width + x) * 4;
-      acc[0] += get(i); acc[1] += get(i + 1); acc[2] += get(i + 2); n++;
-    }
-  }
-  return acc.map(v => v / n);
 }
 
 // ----------------------------------------------------------------------------------------------

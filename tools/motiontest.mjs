@@ -1,0 +1,62 @@
+// The picture while the camera moves must look like the finished still from the same place, also when the
+// governor has lowered the resolution, and also while the car drives.
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+  args: ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=vulkan', '--enable-features=Vulkan'] });
+const url = new URL(process.env.URL || 'http://localhost:8123/web/'); url.searchParams.set('still', '1');
+try {
+  const page = await browser.newPage({ viewport: { width: 960, height: 600 } }), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && /shader|webgl|program/i.test(m.text())) errors.push(m.text()); });
+  await page.goto(url.href);
+  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  const r = await page.evaluate(async () => {
+    const a = window.app, P = a.pipeline, gl = a.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, out = {};
+    P.grade.grain = 0;
+    const read = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
+    // mean difference in the middle of the picture, and stray dots per 10,000 pixels: those much brighter or
+    // darker than anything next to them in the still picture (broken seams, crawling edges)
+    const compare = (p, q, from = 0.25, to = 0.75) => { let sum = 0, stray = 0, n = 0; for (let y = H * from | 0; y < H * to; y++) for (let x = W * 0.15 | 0; x < W * 0.85; x++, n++) {
+      const i = (y * W + x) * 4 + 1, v = p[i]; let lo = 255, hi = 0; sum += Math.abs(v - q[i]);
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const u = q[i + (b * W + a) * 4]; if (u < lo) lo = u; if (u > hi) hi = u; }
+      if (v > hi + 14 || v < lo - 14) stray++; } return { mean: +(sum / n).toFixed(2), stray: +(1e4 * stray / n).toFixed(1) }; };
+    const size = q => { P.quality = q; P.setSize(innerWidth, innerHeight, devicePixelRatio); };
+    const aperture = Object.getOwnPropertyDescriptor(P.lens, 'aperture');
+    Object.defineProperty(P.lens, 'aperture', { get: () => 0, set() {}, configurable: true });      // the still has depth of field, motion has not
+    const run = (temporal, quality, step) => {
+      P.temporal = temporal; P.maxFrames = 48; size(quality); P.cut();
+      for (let i = 0; i < 30; i++) { step(i); a.frame(); }
+      return read();
+    };
+    const still = () => { P.temporal = true; size(1); P.cut(); for (let i = 0; i < 48; i++) a.frame(); return read(); };
+    // a turn that always ends at the same place
+    const turn = i => { const w = 0.6 + (i - 29) * 0.012; a.camera.position.set(Math.cos(w) * 6.4, 1.5, Math.sin(w) * 6.4); a.camera.lookAt(0, 0.6, 0); };
+    a.rig.orbit.enabled = false; window.view([Math.cos(0.6) * 6.4, 1.5, Math.sin(0.6) * 6.4], [0, 0.6, 0], 35, 'orbit');
+    const merged = run(true, 1, turn), half = run(true, 0.67, turn), plain = run(false, 0.67, turn), calm = still();
+    out.full = compare(merged, calm); out.half = compare(half, calm); out.plainHalf = compare(plain, calm);
+    // the houses and trees of a photo scene write no depth, yet have to stay sharp while the camera moves
+    await a.setEnv('day'); a.tick(4);
+    const photo = run(true, 1, turn), photoStill = still();
+    out.photo = compare(photo, photoStill, 0.7, 0.96); P.measureBackdrop = () => { P.combine.material.uniforms.uFar.value = 0; };
+    out.photoBlind = compare(run(true, 1, turn), photoStill, 0.7, 0.96); delete P.measureBackdrop;
+    out.black = calm.reduce((s, v) => s + v, 0) / calm.length;
+    Object.defineProperty(P.lens, 'aperture', aperture);
+    // the race at 90 mph and about 25 frames a second: the camera follows, so the frames before still count
+    a.rig.orbit.enabled = true; await a.setDrive(true);
+    const R = a.race, car = R.game.player, s0 = 3700; R.game.options.rivals = 0; R.game.restart(); R.game.phase = 'race'; R.cams.set('chase');
+    P.temporal = true; P.maxFrames = 48; size(1); car.reset(s0, 0, 40); R.cams.cut(); a.tick(2); a.frame();
+    out.kept = 0; for (let i = 0; i < 8; i++) { a.tick(2); a.frame(); if (P.combine.material.uniforms.uBlend.value < 1) out.kept++; }
+    out.driven = +(car.s - s0).toFixed(1); await a.setDrive(false);
+    return out;
+  });
+  console.log(JSON.stringify(r));
+  assert(r.black > 70, 'The still picture is dark');
+  assert(r.full.mean < 4 && r.full.stray < 12, 'The moving picture differs from the still one');
+  assert(r.half.mean < 6 && r.half.stray < 12, 'The moving picture falls apart at low resolution');
+  assert(r.half.stray < r.plainHalf.stray * 0.4, 'Merging frames brings nothing');
+  assert(r.photo.mean < r.photoBlind.mean * 0.7, 'The photographed surroundings smear while the camera moves');
+  assert(r.driven > 8, 'The car does not drive'); assert(r.kept >= 7, 'Driving fast throws the earlier frames away');
+  assert.deepEqual(errors, []);
+  console.log('Motion: turning looks like standing still, at full and at lowered resolution.');
+} finally { await browser.close(); }

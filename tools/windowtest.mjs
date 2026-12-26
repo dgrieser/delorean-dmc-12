@@ -35,7 +35,7 @@ try {
       const rt=new T.WebGLRenderTarget(128,128),pixels=new Uint8Array(128*128*4);
       const oldTarget=a.renderer.getRenderTarget();
       for(const open of [false,true])for(const side of ['L','R']){
-        a.sim.x=12;a.sim.z=-7;a.sim.yaw=.6;a.tick(1);
+        a.car.root.parent.position.set(12,0,-7);a.car.root.parent.rotation.y=.6;a.tick(1);
         const door=a.car['door'+side];door.theta=open?1.1:0;door.apply();
         const t=a.car.toll[side],m=t.mesh,counts=[];
         for(const pos of [0,.5,1,0]){

@@ -36,7 +36,6 @@ export function bindUI(ctx) {
     press('[data-toll="L"]', car.toll.L?.target > 0.5);
     press('[data-toll="R"]', car.toll.R?.target > 0.5);
     press('#hbrake', sim.handbrake > 0.5);
-    press('#drive', state.drive);
     press('#snd', state.sound);
     press('#hazard', lamps.state.hazard);
     press('#turnL', lamps.state.turn < 0);
@@ -87,10 +86,7 @@ export function bindUI(ctx) {
     cabin: v => { lamps.state.interior = v; audio.switchClick(); refresh(); },
     wipe: v => { if (v === car.wipers.mode) return; if (v !== 'off') wiperPower(); car.wipers.setMode(v); audio.stalk(); refresh(); },
     wash: on => { if (held.wash === on) return; held.wash = on; if (on) wiperPower(); car.wipers.wash(on); },
-    env: async v => {
-      if (state.drive && (env.presets[v].room || env.presets[v].cyc)) ctx.setDrive(false);       // no road indoors
-      await ctx.setEnv(v); refresh();
-    },
+    env: async v => { await ctx.setEnv(v); refresh(); },
     rain: v => { state.rain = +v; refresh(); },
     trim: v => { ctx.setTrimColor(v); refresh(); },
     turn: d => {
@@ -146,7 +142,7 @@ export function bindUI(ctx) {
       R.turn += k === 'tune' ? v * 0.3 : k === 'scan' ? 0.9 : 0;
       refresh();
     },
-    drive: () => { ctx.setDrive(!state.drive); refresh(); },
+    race: () => startRace(),
     sound: async () => { await ctx.toggleSound(!state.sound); refresh(); },
     shot: s => {
       const V = (x, y, z) => ({ x, y, z });
@@ -161,6 +157,22 @@ export function bindUI(ctx) {
       fn?.();
       import('three').then(T => { rig.goto(new T.Vector3(...p), new T.Vector3(...t), f); refresh(); });
     },
+  };
+
+  // ---- the race: its parts are fetched when it is first entered
+  const release = () => { for (const k in keys) keys[k] = false; kDown = false; for (const k in held) held[k] = false; controls.horn = false; car.wipers.wash(false); };
+  async function startRace() {
+    if (state.drive) return;
+    release(); $('#help').hidden = true;
+    $('#race').disabled = true;
+    try { await ctx.setDrive(true); } catch (e) { console.warn('race:', e); } finally { $('#race').disabled = false; refresh(); }
+  }
+  // p: 0..1 while loading, 1 when done; or the error that ended it
+  ui.raceProgress = (p, error) => {
+    const box = $('#race-load');
+    box.hidden = !error && p >= 1; $('#race-load-close').hidden = !error;
+    if (error) { $('#race-load-msg').textContent = 'The course could not be loaded. Check the connection and try again.'; $('#race-load-close').focus(); return; }
+    box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = `Loading the Jochstrasse, ${Math.round(p * 100)} %`;
   };
 
   // ---- buttons
@@ -189,7 +201,8 @@ export function bindUI(ctx) {
     else if (b.id === 'turnR') A.turn(1);
     else if (b.id === 'hazard') A.hazard();
     else if (b.id === 'hbrake') A.handbrake();
-    else if (b.id === 'drive') A.drive();
+    else if (b.id === 'race') A.race();
+    else if (b.id === 'race-load-close') $('#race-load').hidden = true;
     else if (b.id === 'snd') A.sound();
     else if (b.id === 'help-btn') $('#help').hidden = false;
     else if (b.id === 'help-close') $('#help').hidden = true;
@@ -230,7 +243,7 @@ export function bindUI(ctx) {
   // ---- keyboard
   const keys = {};
   addEventListener('keydown', e => {
-    if (e.target.closest?.('input,select,textarea')) return;
+    if (state.drive || e.target.closest?.('input,select,textarea')) return;      // the race has its own keys
     if (e.repeat && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { keys[e.code] = true; return; }
     keys[e.code] = true;
     const free = rig.mode === 'free';
@@ -256,7 +269,7 @@ export function bindUI(ctx) {
       case 'KeyN': A.gear('N'); break;
       case 'KeyR': A.gear('R'); break;
       case 'KeyV': A.handbrake(); break;
-      case 'KeyG': A.drive(); break;
+      case 'KeyG': A.race(); break;
       case 'KeyL': A.lights((lamps.state.headlights + 1) % 4); break;
       case 'KeyJ': held.flash = true; audio.stalk(); break;
       case 'KeyF': A.horn(true); break;
@@ -298,9 +311,7 @@ export function bindUI(ctx) {
     const thr = held.throttle || keys.ArrowUp;
     const brk = held.brake || keys.ArrowDown || (keys.Space && rig.mode !== 'free');
     if (thr && !thrWas) {
-      if (state.drive && !sim.running) flashNote('Start the engine first');
-      else if (sim.running && sim.gear !== 'N' && sim.handbrake > 0.5) flashNote('Handbrake is on');
-      else if (state.drive && sim.gear === 'N') flashNote('Select a gear to drive off');
+      if (sim.running && sim.gear !== 'N' && sim.handbrake > 0.5) flashNote('Handbrake is on');
     }
     thrWas = thr;
     sim.throttle += ((thr ? 1 : 0) - sim.throttle) * Math.min(1, dt * (thr ? 5 : 9));
@@ -321,17 +332,10 @@ export function bindUI(ctx) {
       turned = Math.max(turned, -T * ui.steer);
       if (turned > 1.6 && -T * ui.steer < turned - 1.3) A.turnTo(0);
     } else turned = 0;
-    // auto clutch: shift dip, then launch slip control
+    // auto clutch: dips for the shift
     if (shiftT > 0) { shiftT -= dt; sim.clutch = 1; }
     else if (held.clutch) sim.clutch += (1 - sim.clutch) * Math.min(1, dt * 14);
-    else if (state.drive && sim.gear !== 'N' && sim.running) {
-      // a driver's left foot: slip the clutch to launch, disengage before the engine would stall
-      const idle = sim.idleTarget();
-      let want = 0;
-      if (sim.lockedRpm < idle * 1.05) want = sim.throttle > 0.05 ? Math.max(0, Math.min(1, 1 - (sim.rpm - 1100) / 900)) : 1;
-      if (sim.brake > 0.5 && sim.lockedRpm < idle * 1.3) want = 1;
-      sim.clutch += (want - sim.clutch) * Math.min(1, dt * (want > sim.clutch ? 14 : 6));
-    } else sim.clutch += (0 - sim.clutch) * Math.min(1, dt * 6);
+    else sim.clutch += (0 - sim.clutch) * Math.min(1, dt * 6);
   };
   ui.steer = 0;
 

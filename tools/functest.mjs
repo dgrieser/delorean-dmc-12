@@ -14,7 +14,7 @@ const snap = async (label) => {
     return { doorL: +(c.doorL.theta * 57.3).toFixed(0), hood: +(c.hood.theta * 57.3).toFixed(0), lid: +(c.lid.theta * 57.3).toFixed(0),
       ign: s.ignition, eng: s.engine, rpm: Math.round(s.rpm), mph: +s.speedMph.toFixed(1), gear: s.gear, lights: L.state.headlights,
       hazard: L.state.hazard, flash: L.flasher.on, wiper: c.wipers.mode, wphase: +c.wipers.phase.toFixed(2), cam: a.rig.mode, env: a.state.env,
-      toll: +(c.toll.L?.pos ?? -1).toFixed(2), x: +s.x.toFixed(2), coolF: Math.round(s.coolantF), volts: +s.volts.toFixed(1) };
+      toll: +(c.toll.L?.pos ?? -1).toFixed(2), coolF: Math.round(s.coolantF), volts: +s.volts.toFixed(1) };
   });
   console.log(label.padEnd(16), JSON.stringify(s));
 };
@@ -40,10 +40,9 @@ await tick(1.3); await snap('lights/wipers');
 await tick(1.6); await snap('  +1.6 s');
 await click('[data-panel="doorL"]'); await click('[data-panel="hood"]'); await click('[data-panel="lid"]');
 await tick(3); await snap('panels closed');
-await click('#hbrake'); await click('#drive'); await tick(1); await click('[data-gear="1"]');
-await hold('#throttle', 4); await snap('accelerating');
-await click('[data-gear="2"]'); await hold('#throttle', 3); await snap('2nd gear');
-await hold('#brake', 4); await snap('braked');
+await hold('#throttle', 1.5); await snap('revved');
+await click('#hbrake'); await click('[data-gear="1"]'); await tick(1); await snap('1st gear');
+await click('[data-gear="N"]'); await hold('#brake', 1); await snap('braked');
 await key('ArrowLeft', 0.5); await snap('steered');
 await click('[data-cam="driver"]'); await tick(1.2); await snap('driver cam');
 await click('[data-cam="passenger"]'); await tick(1.2); await snap('passenger cam');

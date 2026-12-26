@@ -79,7 +79,7 @@ try {
   let orbit=await exterior();
   assert(!orbit.inside&&orbit.distance>4&&orbit.target<1e-5,'Seat-to-orbit transition stayed inside');
   // Seat and exterior views must remain relative to the car away from world origin.
-  await page.evaluate(()=>{window.app.sim.x=30;window.app.sim.z=-20;window.app.sim.yaw=.4;});await tick();
+  await page.evaluate(()=>{const r=window.app.car.root;r.position.set(30,0,-20);r.rotation.y=.4;});await tick();
   for(const seat of ['driver','passenger']){
     await mode(seat);await mode('orbit');orbit=await exterior();
     assert(!orbit.inside&&orbit.distance>4&&orbit.target<1e-5,`${seat}-to-orbit missed relocated car`);
@@ -90,17 +90,7 @@ try {
     a.rig.goto(p,t,40);a.tick(120);return a.camera.position.distanceTo(a.car.root.localToWorld(p));
   });
   assert(presetError<.01,'Orbit preset drifted toward its starting position');
-  const movingError=await page.evaluate(()=>{
-    const a=window.app,T=window.THREE;
-    a.rig.setMode('driver',true);a.tick(1);a.rig.setMode('orbit');
-    a.state.drive=true;
-    const destination=a.rig.tween.to.p.clone();
-    for(let i=0;i<90;i++){a.sim.x+=.02;a.tick(1);}
-    a.state.drive=false;
-    return a.camera.position.distanceTo(destination.add(new T.Vector3(1.8,0,0)));
-  });
-  assert(movingError<.01,'Orbit transition failed to follow moving car');
-  await page.evaluate(()=>{window.app.sim.x=0;window.app.sim.z=0;window.app.sim.yaw=0;});
+  await page.evaluate(()=>{const r=window.app.car.root;r.position.set(0,0,0);r.rotation.y=0;});
   await mode('driver');await mode('orbit');
   before=await state();await gesture([[110,180],[270,180]],[[140,180],[240,180]]);after=await state();
   assert(distance(before.p,after.p)>.1,'Orbit pinch regressed');
@@ -117,4 +107,34 @@ try {
   await desktop.mouse.wheel(0,-200);await desktop.keyboard.down('w');await desktop.evaluate(()=>window.app.tick(60));await desktop.keyboard.up('w');
   after=await desktopState();assert(after.yaw<before.yaw);assert(after.fov<before.fov);assert(distance(before.p,after.p)>.5);
   assert.deepEqual(errors,[]);console.log('Desktop: mouse look, wheel zoom and keyboard movement passed.');
+
+  // Whatever way the car is turned, at the largest distance too, nothing of the set may come between.
+  const hidden=await desktop.evaluate(async()=>{
+    const a=window.app,T=window.THREE,ray=new T.Raycaster(),bad=[];
+    a.rig.setMode('orbit',true);a.tick(1);
+    const target=a.rig.orbit.target.clone(),rad=T.MathUtils.degToRad;
+    for(const scene of ['showroom','studio','day','sunset','dusk','night']) {
+      await a.setEnv(scene);
+      for(const far of [.55,1]) for(const polar of [0,20,40,60,75,89]) for(let azimuth=0;azimuth<360;azimuth+=45) {
+        const r=a.rig.orbit.maxDistance*far;
+        a.camera.position.setFromSphericalCoords(r,rad(polar),rad(azimuth)).add(target);
+        a.tick(2);a.scene.updateMatrixWorld(true);
+        const eye=a.camera.getWorldPosition(new T.Vector3());
+        ray.set(eye,target.clone().sub(eye).normalize());ray.camera=a.camera;
+        const hit=ray.intersectObjects(a.scene.children,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});
+        let o=hit?.object;while(o&&o!==a.car.body)o=o.parent;
+        if(!o||eye.y<=0)bad.push(`${scene} ${polar} deg ${azimuth} deg ${r.toFixed(1)} m: ${hit?.object.name||hit?.object.type||'nothing'}`);
+      }
+    }
+    await a.setEnv('showroom');return bad;
+  });
+  assert.deepEqual(hidden,[],'The set hides the car');
+  console.log('Orbit: car in sight from every direction in all scenes.');
+
+  for(const [width,height] of [[1870,984],[1024,640],[844,390],[390,844]]) {
+    await desktop.setViewportSize({width,height});
+    const [help,hide]=await desktop.evaluate(()=>['#help-btn','#ui-toggle'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top};}));
+    assert(hide.left-help.right>=0&&hide.left-help.right<12&&help.top===hide.top,`Help and Hide UI are apart at ${width}x${height}`);
+  }
+  assert.deepEqual(errors,[]);console.log('Layout: Help sits beside Hide UI on every window size.');
 } finally { await browser.close(); }

@@ -57,10 +57,12 @@ try {
     for (const name of ['doorL', 'doorR', 'hood', 'lid']) await click(`[data-panel="${name}"]`);
     await tick(3);
     assert(await page.evaluate(() => ['doorL','doorR','hood','lid'].every(k => window.app.car[k].latched)), 'Panels did not latch');
-    await click('#hbrake'); await click('#drive'); await click('[data-gear="1"]'); await hold('#throttle', 4);
-    assert(await page.evaluate(() => window.app.sim.speedMph > 5 && Object.values(window.app.car.wheels).every(w => Math.abs(w.angle) > .5)), 'Driving/wheel spin failed');
-    await click('[data-gear="2"]'); await hold('#throttle', 2); await hold('#brake', 5);
-    assert(await page.evaluate(() => Math.abs(window.app.sim.speedMph) < 1), 'Brakes failed');
+    // driving itself is the race's: tools/racetest.mjs, tools/raceuitest.mjs
+    await page.evaluate(() => document.querySelector('#throttle').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await tick(1.5);
+    assert(await page.evaluate(() => window.app.sim.rpm > 2500 && window.app.car.pedal.gas > .9), 'The engine does not rev');
+    await page.evaluate(() => document.querySelector('#throttle').dispatchEvent(new PointerEvent('pointerup', { bubbles: true })));
+    await click('#hbrake'); await click('[data-gear="1"]'); await tick(1); assert(await page.evaluate(() => window.app.sim.gear === '1' && window.app.car.gear === '1'), 'Gear lever did not move');
+    await click('[data-gear="N"]');
     await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', {code:'ArrowLeft'}))); await tick(.5);
     assert(await page.evaluate(() => Math.abs(window.app.car.steerWheelAngle) > .1), 'Steering failed');
     await page.evaluate(() => dispatchEvent(new KeyboardEvent('keyup', {code:'ArrowLeft'})));

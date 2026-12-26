@@ -20,6 +20,7 @@ export class CameraRig {
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.07;
     this.orbit.maxPolarAngle = Math.PI * 0.497;
+    this.orbit.minPolarAngle = 0.12;                                 // straight down, 'up' would have no direction
     this.orbit.minDistance = 0.6;
     this.orbit.maxDistance = 18;
     this.orbit.zoomSpeed = 0.8;
@@ -178,6 +179,7 @@ export class CameraRig {
         cam.quaternion.copy(this.tween.to.q);
         cam.fov = this.tween.to.fov;
       }
+      this.orbit.dampingFactor = 1 - Math.pow(0.9, dt * 60);              // the same glide at any frame rate
       this.orbit.minDistance = this.shellDistance();
       this.orbit.update();
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 6);

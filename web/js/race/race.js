@@ -1,0 +1,124 @@
+// The race: puts the car on the course, runs the game, and takes over camera, light and input meanwhile.
+// Parts: world (scenery), game (rules, physics, rivals), input, cams, hud, garage (looks of the cars).
+import * as THREE from 'three';
+import { World } from './world.js';
+import { SUN, LIGHT } from './light.js';
+import { RaceGame } from './game.js';
+import { RaceInput } from './input.js';
+import { RaceCams } from './cams.js';
+import { RaceHud } from './hud.js';
+import { Garage } from './garage.js';
+import { traffic } from '../fetchbin.js';
+
+const PATIENCE = 60000, SILENT = new Error('The connection went silent'), wait = ms => new Promise(r => setTimeout(r, ms));      // without a sign of life, loading has failed
+
+export class Race {
+  // ctx: { renderer, scene, camera, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite, canvas, leave }
+  constructor(ctx) { this.ctx = ctx; this.active = false; this.world = null; this.paused = false; this.free = false; }
+
+  async enter(onProgress = () => {}) {
+    if (this.active) return;
+    const { env, scene, renderer, lite, camera } = this.ctx;
+    if (!this.world) await this.load(onProgress);
+    const sky = this.world.parts.sky, live = lite ? 34 : 60;
+    env.enterCourse({ environment: sky.environment, background: sky.background, sun: sky.sun, dir: SUN, live });
+    LIGHT.uLive.value = live;
+    this.grade = { ...this.ctx.pipeline.grade }; Object.assign(this.ctx.pipeline.grade, sky.look?.grade);
+    scene.add(this.world.group, this.garage.group);
+    this.heard = this.ctx.state.sound;
+    this.lens = { near: camera.near, far: camera.far, zoom: camera.zoom, fov: camera.fov };
+    this.stood = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
+    this.ctx.sim.external = true;
+    this.active = this.preparing = true; this.game.restart({ menu: true }); this.cams.cut(); this.input.enable(true); this.hud.show(true);
+    document.body.classList.add('racing');
+  }
+
+  // Course and cars at the same time. Ends in an error, never in a display that stands still; what has
+  // arrived by then is kept for the next try.
+  async load(onProgress) {
+    const { renderer, env, lite } = this.ctx, world = this.draft ||= new World({ renderer, env, lite });
+    let seen = performance.now(), failed = false, timer;
+    const cars = world.once('cars', async () => { const g = new Garage({ ...this.ctx, course: await world.road() }); await g.load(); return g; }, g => g.reflections.texture?.dispose());
+    const all = Promise.all([cars, world.load(p => { seen = performance.now(); if (!failed) onProgress(p * 0.9); })]);
+    const silence = new Promise((_, no) => { timer = setInterval(() => { if (performance.now() - Math.max(seen, traffic.at) > PATIENCE) no(SILENT); }, 2000); });
+    try { [this.garage] = await Promise.race([all, silence]); } catch (e) {
+      failed = true; all.catch(() => {}); if (e === SILENT) world.abandon();
+      throw e;
+    } finally { clearInterval(timer); }
+    this.course = world.course;
+    this.game = new RaceGame(this.course, { rivals: lite ? 3 : 5 });
+    this.input = new RaceInput(this.ctx); this.cams = new RaceCams({ ...this.ctx, course: this.course });
+    this.hud = new RaceHud({ start: o => { this.pause(false); this.game.restart(o); this.cams.cut(); }, restart: () => { this.pause(false); this.game.restart(); this.cams.cut(); },
+      resume: () => this.pause(false), pause: () => this.pause(true), quit: () => this.ctx.leave(), reset: () => this.reset(), sound: this.ctx.toggleSound,
+      camera: () => { this.cams.next(); this.ctx.pipeline.cut(); }, view: v => { this.cams.set(v); this.ctx.pipeline.cut(); } });
+    this.world = world; this.draft = null;
+  }
+
+  // Behind the loading display: compile every shader (side by side, where the browser can), then draw one
+  // picture from the driver's seat and one from outside, so that neither the start nor the first change of
+  // view stands still. From enter() until then `preparing` keeps the page from drawing. draw(inside) is the page's own.
+  async warm(draw) {
+    const { renderer, scene, camera, carRoot, env } = this.ctx, { cams, game } = this, rt = renderer.getRenderTarget(), view = cams.view;
+    this.preparing = true;
+    try {
+      if (!this.active) return;                                      // left again in the meantime
+      this.garage.enter();
+      renderer.setRenderTarget(this.garage.buffer);                  // shaders differ for a picture in a buffer and for the screen
+      const ready = renderer.extensions.has('KHR_parallel_shader_compile') ? renderer.compileAsync(scene, camera) : renderer.compile(scene, camera); renderer.setRenderTarget(rt);
+      await Promise.race([ready, wait(15000)]);
+      for (const inside of [true, false]) {
+        if (!this.active) return;
+        this.pose(); camera.far = 16000;
+        cams.view = inside ? 'cockpit' : 'chase'; cams.cut(); cams.update(1 / 60, { car: game.player, root: carRoot, input: this.input.state, game: { phase: 'race', cars: game.cars, player: game.player } });
+        env.focusSun(carRoot.position, camera); camera.updateMatrixWorld();
+        const look = { camera, s: game.player.s, speed: 0, inside, view: cams.view, paused: true };
+        this.world.update(look, 0); this.garage.update(game, look, 0);
+        draw(inside); await wait(0);
+      }
+    } finally { renderer.setRenderTarget(rt); cams.view = view; cams.cut(); this.preparing = false; }
+  }
+
+  leave() {
+    if (!this.active) return;
+    const { env, scene, camera, carRoot } = this.ctx;
+    this.active = false; this.ctx.sim.external = false; this.pause(false); this.input.enable(false); this.hud.show(false); this.garage.leave();
+    if (this.ctx.state.sound !== this.heard) this.ctx.toggleSound?.(this.heard);
+    document.body.classList.remove('racing');
+    scene.remove(this.world.group, this.garage.group); env.leaveCourse();
+    carRoot.position.set(0, 0, 0); carRoot.quaternion.identity();
+    Object.assign(this.ctx.pipeline.grade, this.grade);
+    Object.assign(camera, this.lens); camera.position.copy(this.stood.position); camera.quaternion.copy(this.stood.quaternion); camera.updateProjectionMatrix();
+  }
+
+  pause(on) { this.paused = on; this.hud?.pause(on); }
+  reset() { this.game.resetPlayer(); this.cams.cut(); this.ctx.pipeline.cut(); }
+
+  // jump to a place on the lap (development and tests)
+  place(s, lateral = 0) { if (this.game.phase === 'grid') this.game.phase = 'race'; this.game.player.reset(s, lateral); this.cams.cut(); this.step(1 / 60); this.ctx.pipeline.cut(); }
+
+  pose() {
+    const q = this.game.player.pose, root = this.ctx.carRoot;
+    root.position.set(q.x, q.y, q.z); root.rotation.set(q.roll, q.yaw, q.pitch, 'YZX');
+  }
+
+  // seen: this step will be drawn. A slow device takes several steps a picture; the scenery needs only the last.
+  step(dt, seen = true) {
+    const { sim, carRoot, camera, env } = this.ctx, input = this.input.read(dt), game = this.game, car = game.player;
+    if (!this.active) return;                                          // a gamepad's button in the menu has ended the race
+    if (input.pause) this.pause(!this.paused);
+    if (input.camera) { this.cams.next(); this.ctx.pipeline.cut(); }
+    if (input.reset) this.reset();
+    if (this.paused) game.events.length = 0; else game.step(dt, input);
+    this.pose();
+    // the cabin, gauges and sound follow the game
+    sim.speed = car.speed; sim.rpm = car.rpm; sim.gear = car.gear; sim.steer = -car.steer; sim.limiterCut = car.limiter; sim.throttle = car.throttle ?? input.throttle; sim.brake = car.brake ?? input.brake;
+    if (!this.free) this.cams.update(dt, { car, root: carRoot, input, game });
+    camera.far = 16000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    const away = this.free ? null : this.cams.focus;                 // the menu's flight is far from the car
+    env.focusSun(this.free || this.cams.view === 'tv' ? camera.position : away ? away.position : carRoot.position, camera);
+    const view = { camera, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused };
+    this.due = (this.due || 0) + dt;
+    if (seen) { this.world.update(view, this.due); this.due = 0; }
+    this.garage.update(game, view, dt); this.hud.update(game, view, dt);
+  }
+}

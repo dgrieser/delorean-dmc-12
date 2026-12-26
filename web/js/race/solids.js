@@ -1,0 +1,70 @@
+// Things a car can hit. Every solid is a post or a wall: a line on the ground with a radius.
+// Written by the scenery tools (tools/course: village, roadside, trunks), metres, world x and z. Either one
+// list, or an object with lists of any names; an entry is
+//   [x, z, radius]                        a post, a trunk
+//   [x0, z0, x1, z1, half thickness]      a wall, a guard rail
+//   [[x, z], [x, z], ...]                 the closed outline of a house
+//   or an object with the same: { x, z, r }, { x0, z0, x1, z1, r }, { a, b, r }, { points, r, open },
+//   or a wall along the road: { s0, s1, side -1 | 1, lateral  metres from the centre line to its face, height }
+
+const CELL = 16, key = (i, j) => (i + 2048) * 4096 + j + 2048;
+export const SOLID_FILES = ['village/solids.json', 'roadside/solids.json', 'trunks.json'];
+
+export class Solids {
+  constructor(course = null) { this.course = course; this.list = []; this.cells = new Map(); }
+
+  add(ax, az, bx, bz, r = 0.1) {
+    if (![ax, az, bx, bz, r].every(Number.isFinite)) return;
+    const id = this.list.length / 5, pad = r + 2.6;           // a car's middle comes this close at most
+    this.list.push(ax, az, bx, bz, r);
+    const i0 = Math.floor((Math.min(ax, bx) - pad) / CELL), i1 = Math.floor((Math.max(ax, bx) + pad) / CELL);
+    const j0 = Math.floor((Math.min(az, bz) - pad) / CELL), j1 = Math.floor((Math.max(az, bz) + pad) / CELL);
+    const len = Math.hypot(bx - ax, bz - az), reach = pad + CELL * 0.71;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      if (len > CELL) {                                        // long walls only fill the cells they pass
+        const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / len ** 2));
+        if (Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z) > reach) continue;
+      }
+      const k = key(i, j); let c = this.cells.get(k);
+      if (!c) this.cells.set(k, c = []);
+      c.push(id);
+    }
+  }
+
+  addJson(json) {
+    // `items` describes the same things along the road once more, where there are lists in world metres
+    const lists = Array.isArray(json) ? [json] : Object.entries(json).filter(([k]) => k !== 'items' || !(json.segments || json.circles)).map(e => e[1]);
+    for (const list of lists) if (Array.isArray(list)) for (const e of list) this.addEntry(e);
+    return this;
+  }
+
+  addEntry(e) {
+    if (e.s0 !== undefined) return this.addAlong(e);
+    const xz = p => Array.isArray(p) ? p : [p.x, p.z];
+    if (Array.isArray(e) && typeof e[0] === 'number') { if (e.length < 4) this.add(e[0], e[1], e[0], e[1], e[2]); else this.add(e[0], e[1], e[2], e[3], e[4]); return; }
+    const p = Array.isArray(e) ? e : e.points || (e.a && e.b ? [e.a, e.b] : e.x0 !== undefined ? [[e.x0, e.z0], [e.x1, e.z1]] : [[e.x, e.z]]), q = p.map(xz), r = e.r ?? e.radius;
+    if (q.length < 3) { this.add(...q[0], ...q.at(-1), r); return; }
+    for (let i = e.open ? 1 : 0; i < q.length; i++) this.add(...q.at(i - 1), ...q[i], r);
+  }
+
+  addAlong({ s0, s1, side = 1, lateral, height = 1 }) {
+    if (!this.course || height < 0.25) return;                 // a kerb is no obstacle
+    const n = Math.max(1, Math.round((s1 - s0) / 3)), p = {}; let x = 0, z = 0;
+    for (let i = 0; i <= n; i++) {
+      this.course.at(s0 + (s1 - s0) * i / n, p); const l = side * (Math.abs(lateral) + 0.1), x1 = p.x - p.tz * l, z1 = p.z + p.tx * l;
+      if (i) this.add(x, z, x1, z1, 0.1);
+      x = x1; z = z1;
+    }
+  }
+
+  // The indices (into `list`, times 5) of what may touch a car at (x, z), or undefined.
+  near(x, z) { return this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); }
+}
+
+// Missing files are fine: the course is then only bounded by its own limits.
+export async function loadSolids(course, base = 'assets/course/', files = SOLID_FILES) {
+  const solids = new Solids(course);
+  for (const json of await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null))))
+    if (json) solids.addJson(json);
+  return solids;
+}

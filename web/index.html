@@ -5,6 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="css/race.css">
 <style>
   /* Layout: full-bleed 3D stage; brand top-left, live readout bottom-left, control rack on the right
      (bottom sheet on phones). Single deliberate dark look: graphite glass over the scene. */
@@ -76,7 +77,7 @@
   .hud .warn { color: var(--red); }
 
   .tools { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: none; gap: 6px; }
-  .fab { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(324px, calc(env(safe-area-inset-right, 0px) + 324px)); display: flex; gap: 6px; z-index: 6; }
+  .fab { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 66px); display: flex; gap: 6px; z-index: 6; }
   .fab button { flex: 0 0 auto; background: var(--glass); backdrop-filter: blur(10px); padding: 8px 11px; }
   .fab button, #ui-toggle { width: 60px; height: 31px; }
   #ui-toggle { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 21;
@@ -95,6 +96,7 @@
   #help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
   #help dt { font-family: var(--font-data); color: var(--amber); font-size: 13px; }
   #help dd { margin: 0; color: var(--fg); }
+  #help dl + h3 { margin-top: 22px; }
 
   #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--stage); z-index: 30; transition: opacity .6s; }
   #loader.done { opacity: 0; pointer-events: none; }
@@ -114,13 +116,12 @@
     .grip { height: 34px; }
     .hud { bottom: auto; top: calc(48px + env(safe-area-inset-top, 0px)); grid-template-columns: repeat(4, auto); padding: 6px 10px; gap: 2px 10px; }
     .hud b { font-size: 14px; } .hud b.big { font-size: 18px; }
-    .fab { right: calc(82px + env(safe-area-inset-right, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); }
+    .fab { right: calc(max(8px, env(safe-area-inset-right, 0px)) + 66px); top: calc(10px + env(safe-area-inset-top, 0px)); }
     #ui-toggle { top: calc(10px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
   }
   /* a phone on its side: panel on the right, the readout keeps speed, engine speed and gear */
   @media (max-height: 480px) and (min-width: 721px) {
     .rack { width: 280px; }
-    .fab { right: max(300px, calc(env(safe-area-inset-right, 0px) + 300px)); }
     .hud div:nth-child(n+4) { display: none; }
     .hud { grid-template-columns: repeat(3, auto); padding: 6px 10px; }
     .brand p { display: none; }
@@ -150,6 +151,8 @@
   <div class="grip" id="grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="rack-body" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"
        aria-label="Control panel height: drag to resize, tap or Enter to fold or unfold, arrow keys to adjust"><i></i><span>Controls</span><i></i></div>
   <div class="rack-body" id="rack-body">
+  <section class="sec race"><button id="race" type="button">Race <small>Jochstrasse, 6.8 km<br>keyboard, gamepad or touch</small></button></section>
+
   <section class="sec">
     <h2>View <small id="cam-name">Orbit</small></h2>
     <div class="seg" data-group="cam">
@@ -194,7 +197,6 @@
     <div class="row">
       <div class="seg" data-group="gear"><button data-gear="R">R</button><button data-gear="N" aria-pressed="true">N</button><button data-gear="1">1</button><button data-gear="2">2</button><button data-gear="3">3</button><button data-gear="4">4</button><button data-gear="5">5</button></div>
     </div>
-    <div class="row"><button id="drive" aria-pressed="false">Drive mode</button></div>
   </section>
 
   <section class="sec">
@@ -243,6 +245,7 @@
       <dt>Drag</dt><dd>Gear lever, knobs, stalks, steering wheel, mirrors</dd>
       <dt>Hold</dt><dd>Key at On to start, pedals, horn, washer</dd>
       <dt>Controls</dt><dd>Drag the bar of the panel up or down, tap it to fold</dd>
+      <dt>Race</dt><dd>Left thumb steers, right thumb accelerates and brakes. Tilt steering, arrow buttons and automatic acceleration are in the start and pause menus</dd>
     </dl>
     <dl class="keys">
       <dt>Drag · scroll</dt><dd>Look around · zoom</dd>
@@ -256,7 +259,7 @@
       <dt>← →</dt><dd>Steer</dd>
       <dt>X · Z · N · R</dt><dd>Gear up · down · neutral · reverse</dd>
       <dt>V</dt><dd>Handbrake</dd>
-      <dt>G</dt><dd>Drive mode (car moves under its own power)</dd>
+      <dt>G</dt><dd>Race on the Jochstrasse</dd>
       <dt>L · J (hold)</dt><dd>Lights Off/Park/Low/High · flash high beams</dd>
       <dt>, · . · /</dt><dd>Left / right indicator · hazards</dd>
       <dt>I · U (hold)</dt><dd>Wiper speed · washer</dd>
@@ -265,12 +268,25 @@
       <dt>B · Shift+B · M</dt><dd>Next scene · rain · sound</dd>
       <dt>Tab</dt><dd>Fold / unfold the control panel (or drag its latch)</dd>
     </dl>
-    <p class="credits">Wheels &amp; tyres: <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a> by Peter_D, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (decimated, fitted). Environments, leather, carpet, asphalt and concrete: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> and <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a>, CC0.</p>
+    <h3>In the race</h3>
+    <p>The car changes gear by itself. The last device you touched is the one that drives.</p>
+    <dl class="race-keys">
+      <dt>↑ ↓ ← → · W A S D</dt><dd>Accelerate, brake, steer</dd>
+      <dt>Space</dt><dd>Brake</dd>
+      <dt>C · B (hold)</dt><dd>Next camera · look back</dd>
+      <dt>R · H</dt><dd>Back to the road · horn</dd>
+      <dt>P or Esc</dt><dd>Pause: settings, restart, back to the car</dd>
+      <dt>Gamepad</dt><dd>Left stick or d-pad steers, RT or A accelerates, LT, B or X brakes, Y camera, LB look back, RB horn, View back to the road, Menu pause</dd>
+    </dl>
+    <p class="credits">Wheels &amp; tyres: <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a> by Peter_D, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (decimated, fitted). Environments, leather, carpet, asphalt and concrete: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> and <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a>, CC0. Race course: terrain, aerial photos and buildings by <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">Bayerische Vermessungsverwaltung – www.geodaten.bayern.de</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a> (edited), and <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>, CC BY 4.0. Distant mountains: Copernicus DEM, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
     <div class="row" style="margin-top:16px"><button id="help-close">Close</button></div>
   </div>
 </div>
 
 <div id="loader"><div class="w"><h1>DMC-12</h1><div class="bar"><i id="progress"></i></div><p id="load-msg">Loading body shell…</p></div></div>
+<div id="race-load" hidden role="status" aria-label="Loading the race"><div>
+  <svg viewBox="-12 -12 720 973" aria-hidden="true"><path d="M81 487L98 491L116 494L134 496L150 503L167 509L185 514L202 518L220 520L238 520L251 531L254 549L268 557L286 556L304 554L322 551L339 544L352 533L366 521L381 512L398 507L416 508L434 509L451 503L466 493L478 479L473 464L457 466L449 481L437 494L420 491L403 486L385 487L368 483L351 488L336 499L321 508L305 500L303 483L307 465L323 457L340 452L351 438L352 421L344 405L329 395L313 387L297 379L283 367L274 352L259 343L241 344L225 338L219 321L219 303L209 288L194 279L177 273L161 265L148 253L136 240L122 228L110 215L93 210L76 216L59 214L45 202L40 185L45 169L60 160L77 165L89 178L106 182L123 189L139 195L157 199L174 205L190 214L206 222L223 226L240 221L255 210L269 199L287 199L301 208L310 224L324 235L341 233L348 217L337 204L321 196L309 182L296 170L279 165L261 163L243 161L228 151L214 140L198 132L188 117L183 100L177 83L165 70L148 66L130 63L115 53L103 40L87 32L78 17L86 2L103 0L114 13L122 29L136 39L154 43L172 43L190 46L202 58L210 74L224 85L241 90L259 89L275 96L291 105L307 100L312 84L300 71L282 69L264 68L247 63L234 50L223 36L223 19L238 11L252 20L262 35L276 45L294 47L312 45L330 44L348 47L365 53L381 61L395 72L408 85L417 100L423 117L426 135L432 152L444 165L457 177L470 189L486 198L504 200L522 201L540 201L558 201L576 201L594 201L612 202L630 206L647 211L662 220L675 233L685 248L692 264L696 282L695 300L689 316L679 331L669 346L661 363L655 380L651 397L648 415L647 433L646 451L646 469L645 487L644 505L642 523L639 540L637 558L636 576L635 594L635 612L636 630L637 648L640 666L642 684L646 701L650 719L654 736L659 754L663 771L666 789L668 807L668 825L667 843L667 861L670 879L676 896L684 912L691 928L693 946L678 949L673 932L665 916L650 906L635 896L622 884L617 867L617 849L616 831L612 813L605 796L596 781L585 767L572 754L558 743L544 731L532 718L521 704L511 689L500 675L485 666L467 664L449 667L431 668L425 654L430 637L421 624L403 625L389 615L372 610L357 616L350 633L343 649L334 664L329 682L323 699L313 713L299 725L284 735L271 747L262 762L250 776L233 777L215 775L198 776L194 759L183 747L165 743L148 739L142 723L143 705L144 687L142 669L138 652L130 636L119 621L108 607L97 594L81 584L65 576L50 567L35 557L22 545L12 530L4 514L0 496L0 478L1 460L3 442L5 424L12 408L29 410L39 424L36 442L38 460L48 474L64 482Z"/><path pathLength="1" d="M81 487L98 491L116 494L134 496L150 503L167 509L185 514L202 518L220 520L238 520L251 531L254 549L268 557L286 556L304 554L322 551L339 544L352 533L366 521L381 512L398 507L416 508L434 509L451 503L466 493L478 479L473 464L457 466L449 481L437 494L420 491L403 486L385 487L368 483L351 488L336 499L321 508L305 500L303 483L307 465L323 457L340 452L351 438L352 421L344 405L329 395L313 387L297 379L283 367L274 352L259 343L241 344L225 338L219 321L219 303L209 288L194 279L177 273L161 265L148 253L136 240L122 228L110 215L93 210L76 216L59 214L45 202L40 185L45 169L60 160L77 165L89 178L106 182L123 189L139 195L157 199L174 205L190 214L206 222L223 226L240 221L255 210L269 199L287 199L301 208L310 224L324 235L341 233L348 217L337 204L321 196L309 182L296 170L279 165L261 163L243 161L228 151L214 140L198 132L188 117L183 100L177 83L165 70L148 66L130 63L115 53L103 40L87 32L78 17L86 2L103 0L114 13L122 29L136 39L154 43L172 43L190 46L202 58L210 74L224 85L241 90L259 89L275 96L291 105L307 100L312 84L300 71L282 69L264 68L247 63L234 50L223 36L223 19L238 11L252 20L262 35L276 45L294 47L312 45L330 44L348 47L365 53L381 61L395 72L408 85L417 100L423 117L426 135L432 152L444 165L457 177L470 189L486 198L504 200L522 201L540 201L558 201L576 201L594 201L612 202L630 206L647 211L662 220L675 233L685 248L692 264L696 282L695 300L689 316L679 331L669 346L661 363L655 380L651 397L648 415L647 433L646 451L646 469L645 487L644 505L642 523L639 540L637 558L636 576L635 594L635 612L636 630L637 648L640 666L642 684L646 701L650 719L654 736L659 754L663 771L666 789L668 807L668 825L667 843L667 861L670 879L676 896L684 912L691 928L693 946L678 949L673 932L665 916L650 906L635 896L622 884L617 867L617 849L616 831L612 813L605 796L596 781L585 767L572 754L558 743L544 731L532 718L521 704L511 689L500 675L485 666L467 664L449 667L431 668L425 654L430 637L421 624L403 625L389 615L372 610L357 616L350 633L343 649L334 664L329 682L323 699L313 713L299 725L284 735L271 747L262 762L250 776L233 777L215 775L198 776L194 759L183 747L165 743L148 739L142 723L143 705L144 687L142 669L138 652L130 636L119 621L108 607L97 594L81 584L65 576L50 567L35 557L22 545L12 530L4 514L0 496L0 478L1 460L3 442L5 424L12 408L29 410L39 424L36 442L38 460L48 474L64 482Z"/></svg>
+  <p id="race-load-msg">Loading the Jochstrasse</p><button type="button" id="race-load-close" hidden>Back to the car</button></div></div>
 <div id="err" role="alert"></div>
 <div id="note" role="status" hidden></div>
 

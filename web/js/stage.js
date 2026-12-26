@@ -38,7 +38,9 @@ vec3 wall( vec3 p, float s ) {
 
 const VERT = 'varying vec3 vP; varying float vS; attribute float run; void main() { vS = run; vP = ( modelMatrix * vec4( position, 1.0 ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( vP, 1.0 ); }';
 
-// walls with rounded corners plus floor and ceiling lids; `run` counts metres round the perimeter
+// walls with rounded corners plus floor and ceiling lids; `run` counts metres round the perimeter.
+// Every face looks into the room: a camera that has risen above the ceiling or backed through a wall
+// sees past them, as into a set with that side taken off.
 function hall({ x, z, h, r }) {
   const ring = [], N = 14;
   for (const [cx, cz, a0] of [[x - r, z - r, 0], [r - x, z - r, 1], [r - x, r - z, 2], [x - r, r - z, 3]])
@@ -56,7 +58,7 @@ function hall({ x, z, h, r }) {
   for (const y of [-h / 2, h / 2]) {
     const o = P.length / 3; P.push(0, y, 0); S.push(0);
     for (const [px, pz] of ring) { P.push(px, y, pz); S.push(0); }
-    for (let i = 1; i < ring.length; i++) I.push(o, o + i, o + i + 1);
+    for (let i = 1; i < ring.length; i++) I.push(o, y < 0 ? o + i + 1 : o + i, y < 0 ? o + i : o + i + 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -69,7 +71,7 @@ export class Showroom {
   constructor() {
     const R = ROOM;
     this.group = new THREE.Group();
-    const mat = body => new THREE.ShaderMaterial({ vertexShader: VERT, side: THREE.DoubleSide, toneMapped: false,
+    const mat = body => new THREE.ShaderMaterial({ vertexShader: VERT, side: THREE.FrontSide, toneMapped: false,
       fragmentShader: 'varying vec3 vP; varying float vS; uniform vec3 uOff;' + CEILING + body, uniforms: { uOff: { value: new THREE.Vector3() } } });
     const shell = new THREE.Mesh(hall(R), mat(`void main() {
       vec3 p = vP + uOff;
@@ -154,6 +156,8 @@ export function makeFloor(renderer, { lite = false } = {}) {
       uniform float uReflStrength; uniform float uReflRough; uniform float uMottle; uniform vec4 uPool; uniform float uEnvSpec;
       vec4 gMottle; float gJoint = 0.0;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        // indoors the floor ends at the walls (uPool belongs to the showroom)
+        if ( uPool.w > 0.0 && length( max( abs( vFloorP.xz ) - vec2( ${(ROOM.x - ROOM.r).toFixed(1)}, ${(ROOM.z - ROOM.r).toFixed(1)} ), 0.0 ) ) > ${ROOM.r.toFixed(1)} ) discard;
         gMottle = 0.55 * texture2D( tFloor, vFloorP.xz * 0.13 ) + 0.45 * texture2D( tFloor, vFloorP.zx * 0.57 + 0.3 ) - 0.5;
         diffuseColor.rgb *= 1.0 + uMottle * gMottle.r;
         if ( uMottle > 0.0 ) {

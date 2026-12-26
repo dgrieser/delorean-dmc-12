@@ -209,6 +209,7 @@ export class Mirrors {
     this.quiet = moving || pipe.count === 0 ? 0 : this.quiet + 1;
     const refining = this.quiet > 2 || this.still;
     cam.updateMatrixWorld();
+    this.far = Math.max(500, cam.far);              // on the course the mirrors show the mountains too
     _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     if (this.place !== this.scene.environment || this.sky !== this.scene.background) {
       this.place = this.scene.environment; this.sky = this.scene.background;                // another scene was chosen
@@ -308,7 +309,7 @@ export class Mirrors {
     }
     const mx = (rr - l) * 0.012, my = (t - b) * 0.012, near = Math.max(h * k, 0.004);
     l -= mx; rr += mx; b -= my; t += my;
-    c.projectionMatrix.makePerspective(l * near, rr * near, t * near, b * near, near, 500);
+    c.projectionMatrix.makePerspective(l * near, rr * near, t * near, b * near, near, this.far);
     c.matrix.makeBasis(x, y, _d.copy(n).negate()).setPosition(I).premultiply(m.holder.matrixWorld);
     c.updateMatrixWorld(true);
     // near plane = the opening of the housing: whichever way the glass is tilted, its own rim stays out

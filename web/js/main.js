@@ -25,7 +25,27 @@ const MODEL = q.get('model') === 'original' ? 'original' : 'donor';
 // phones / small GPUs: lower resolution, no planar reflection, smaller shadow maps
 const LITE = q.has('lite') || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: STILL });
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: STILL }); }
+catch (e) { document.getElementById('load-msg').textContent = 'This page needs WebGL 2. Turn on hardware acceleration or try another browser.'; throw e; }
+function loadAgain(racing) {
+  const u = new URL(location.href); if (racing) u.searchParams.set('race', '1'); else u.searchParams.delete('race');
+  if (u.href === location.href) location.reload(); else location.href = u.href;
+}
+// Phones take the graphics memory away from pages in the background, and everything drawn so far is lost with
+// it. Say so instead of showing a black page; loading again is the only way back.
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); renderer.setAnimationLoop(null);
+  if (document.getElementById('lost')) return;
+  const box = document.createElement('div'), text = document.createElement('p'), again = document.createElement('button'), racing = race?.active;
+  box.id = 'lost'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-labelledby', 'lost-text');
+  box.style.cssText = 'position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px;text-align:center;background:#0b0d0ef2;color:#eceee8;font:500 18px/1.45 var(--font-data, sans-serif)';
+  text.id = 'lost-text'; text.style.cssText = 'margin:0;max-width:26em'; text.textContent = 'The device has freed the graphics memory of this page. Load it again to go on.';
+  again.type = 'button'; again.textContent = racing ? 'Load the race again' : 'Load again';
+  again.style.cssText = 'padding:14px 24px;border:0;border-radius:6px;background:#f2c200;color:#111;font:600 17px/1 var(--font-data, sans-serif);cursor:pointer';
+  again.onclick = () => loadAgain(racing);
+  box.append(text, again); document.body.append(box); again.focus();
+});
 const DPR = Math.min(devicePixelRatio || 1, 2);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
@@ -56,15 +76,12 @@ scene.add(world);
 const carRoot = new THREE.Group();
 carRoot.name = 'CarRoot';
 world.add(carRoot);
-const ROAD = 24;                                   // metres per repeat of the lane markings
-const road = makeRoad();
-road.visible = false;
-scene.add(road);
 
 // black hide, as on the reference car (ref/studio)
 const state = { model: MODEL, env: 'showroom', trim: 'black', drive: false, sound: false, cameraMode: 'orbit', rain: 0,
   radio: { on: false, volume: 0.6, mhz: 98.5, turn: 0 } };
 let controls, mirrors, car, rain, lamps, cluster, displays, rig, ui, donor, wheelBlur, doorSteel = [];
+let race = { active: false };                      // stands in until the race is first entered (js/race/race.js)
 const sim = new VehicleSim();
 const audio = new CarAudio();
 
@@ -137,8 +154,6 @@ async function init() {
   const wheels = await loadPacked(MODEL === 'donor' ? 'assets/donor/wheels' : 'assets/wheels', make, p => setLoad(0.82 + p * 0.1));
   carRoot.add(body);
   const manifest = donor?.config || { windshield: { bx: 0.700, bz: 0.858, nx: 0.35754824, nz: 0.93389467, wrap: 0.15 } };  // tools/model/body.py WS_*
-  sim.tyreRadius = manifest.tyreRadius?.R ?? .299;
-  sim.wheelbase = manifest.wheelbase ?? 2.413;
   car = new Car(body, wheels, manifest, lib);
   wheelBlur = new WheelBlur(car);
   car.wipers = new Wipers(car.body, manifest.windshield, lib);
@@ -263,6 +278,7 @@ async function init() {
   renderer.compile(scene, camera);
   setLoad(1, 'Ready');
   document.getElementById('loader').classList.add('done');
+  if (q.has('race')) await setDrive(true).catch(e => console.error(e));          // the car can still be looked at, and the page says what is wrong
   setTimeout(() => { document.title = 'READY'; }, 200);
 }
 
@@ -304,23 +320,108 @@ function applyEnvPreset() {
   const P = env.preset;
   Object.assign(pipeline.grade, GRADE, P.grade);
   bloom.strength = 1;
-  if (rig) rig.orbit.maxDistance = P.maxDistance ?? 18;
-  pipeline.invalidate();
+  if (rig) rig.orbit.maxDistance = P.maxDistance;     // further out, the room ends or the photographed ground smears
+  pipeline.cut();
   KEY.spec.value = P.keySpec ?? 1;
 }
 function setTrimColor(name) { state.trim = name; setTrim(lib, name); donor?.setTrim(name); mirrors?.invalidate(); pipeline.invalidate(); }
-function setDrive(on) {
+// The code of the race comes with its first start. Chrome never asks again for a module that once failed to
+// load; when the server answers again, only a new page helps, which then goes straight into the race.
+async function raceCode() {
+  try { return (await import('./race/race.js')).Race; } catch (e) {
+    const back = raceCode.failed && await fetch(new URL('./race/race.js', import.meta.url), { cache: 'no-store' }).then(r => r.ok, () => false);
+    raceCode.failed = true; if (!back) throw e;
+    loadAgain(true); return new Promise(() => {});
+  }
+}
+// The race and back. The car is made ready to drive; afterwards it is parked again, shut and dry-wiped, seen as before.
+let parked = null, seen = null;
+function readyCar(on) {
+  if (on) {
+    parked = { ignition: Math.min(2, sim.ignition), running: sim.running, handbrake: sim.handbrake, rain: state.rain, headlights: lamps.state.headlights };
+    for (const p of Object.values(car.panels)) { p.theta = p.omega = 0; p.latched = true; p.intent = p.handTime = 0; p.moving = false; p.apply(); }
+    for (const k in car.toll) car.setToll(k, false);
+    state.rain = 0; rain.dry(); car.wipers.setMode('off');
+    Object.assign(lamps.state, { turn: 0, hazard: false, reverse: false, headlights: 2 });
+    sim.setIgnition(2); sim.engine = 'running'; sim.rpm = Math.max(sim.rpm, 900); sim.handbrake = 0; sim.clutch = 0;
+  } else if (parked) {
+    sim.speed = sim.steer = sim.throttle = sim.brake = 0; sim.gear = 'N'; sim.handbrake = parked.handbrake;
+    if (!parked.running) { sim.engine = 'off'; sim.rpm = 0; }
+    sim.setIgnition(parked.ignition); state.rain = parked.rain;
+    Object.assign(lamps.state, { headlights: parked.headlights, reverse: false, brake: false });
+    parked = null;
+  }
+}
+async function setDrive(on) {
+  if (on === state.drive) return;
   state.drive = on;
-  sim.drive = on;
-  env.setDriving(on);
-  if (on && (env.preset.room || env.preset.cyc)) { setEnv('day').then(() => ui?.refresh()); }
+  if (on) {
+    seen = { mode: rig.mode, target: rig.orbit.target.clone(), yaw: rig.yaw, pitch: rig.pitch, fov: rig.fov };
+    if (camera.view) { camera.clearViewOffset(); free.x = free.y = 0; camera.zoom = 1; }
+    try {
+      ui?.raceProgress(0);
+      if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
+      await race.enter(p => ui?.raceProgress(p * 0.98));
+    } catch (e) { state.drive = false; ui?.raceProgress(0, e); ui?.refresh(); throw e; }
+    readyCar(true); KEY.spec.value = 1;                         // the course's reflections hold no sun, so the highlights come from its light
+    if (LITE) await lighten(true).catch(e => console.warn('Pictures stay large:', e.message));
+    await race.warm(rehearse).catch(e => console.warn('Not everything is ready:', e.message));
+  } else {
+    race.leave?.(); readyCar(false); rest(false);
+    await setEnv(state.env);
+    rig.setMode(seen.mode, true);
+    Object.assign(rig, { yaw: seen.yaw, pitch: seen.pitch, fov: seen.fov }); rig.orbit.target.copy(seen.target); camera.fov = seen.fov; camera.updateProjectionMatrix();
+  }
+  mirrors.enabled = true;
+  watched.n = -1; pipeline.cut();
+  ui?.refresh();
+  if (!on && LITE) lighten(false);
+  // the first frame compiles the shaders of the course: keep the loading display up until it is there
+  if (on) requestAnimationFrame(() => requestAnimationFrame(() => ui?.raceProgress(1)));
+}
+// one picture that nobody sees, for race.warm()
+function rehearse(inside) {
+  rest(!inside); carRoot.updateMatrixWorld(true);
+  if (inside) camera.layers.enable(FINE); else camera.layers.disable(FINE);
+  pipeline.rider = car.body; pipeline.backdrop = null; pipeline.cut(); mirrors.enabled = inside;
+  for (let i = 0; i < (inside ? 3 : 1); i++) mirrors.update(camera, true, 2, 1);
+  pipeline.render(1 / 60);
+}
+// Outside the cockpit the race shows a simpler car. The show car then stands by: its 700 parts need no places
+// and its gear lever no leather folds, which is a fifth of a phone's work per frame.
+let resting = false; const still = () => {};
+function rest(on) {
+  if (on === resting) return;
+  resting = on;
+  const parts = [...car.root.children.filter(o => o !== car.body), ...car.body.children];
+  for (const o of parts) if (on) o.updateMatrixWorld = still; else delete o.updateMatrixWorld;
+  if (on) { rest.boot = car.updateGearBoot; car.updateGearBoot = null; } else { car.updateGearBoot = rest.boot; carRoot.updateMatrixWorld(true); }
+}
+// The show car's pictures alone fill 300 MB of a phone's graphics memory, and with the course on top the
+// browser may throw the page out. During the race small copies stand in: half the size for the largest in
+// the cabin, a quarter for what the race never shows. Afterwards the originals come back one by one.
+const lightened = new Map();                      // texture -> its own picture
+async function lighten(on) {
+  const swap = (t, source) => { t.dispose(); t.source = source; t.needsUpdate = true; }, breathe = () => new Promise(r => setTimeout(r, on ? 0 : 60));
   if (!on) {
-    // the car goes back to its place: take the camera along, or it is left kilometres down the road
-    const back = carRoot.matrixWorld.clone().invert();
-    camera.position.applyMatrix4(back); rig.orbit.target.applyMatrix4(back); rig.tween = null;
-    sim.x = sim.z = sim.yaw = 0; sim.speed = 0; followed.set(0, 0, 0);
-    camera.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(back));
-    if (rig.mode === 'free') { const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); rig.yaw = e.y; rig.pitch = e.x; }
+    for (const [t, source] of lightened) {
+      await source.data.decode?.().catch(() => {});             // unpacked beside the page's own work
+      if (state.drive) return;                                  // the next race has begun: leave the rest small
+      swap(t, source); lightened.delete(t); renderer.initTexture(t); mirrors.invalidate(); pipeline.invalidate(); await breathe();
+    }
+    return;
+  }
+  const seen = new Set(), unseen = new Set(), live = new Set([displays?.clock?.t, displays?.radio?.t, cluster?.glowTex]);      // still being drawn
+  const collect = (m, into) => { for (const v of [...Object.values(m), ...Object.values(m.uniforms || {}).map(u => u.value), ...Object.values(m.userData.tri || {})]) if (v?.isTexture) into.add(v); };
+  for (const { o, hide } of race.garage.seat) for (const m of [].concat(o.material)) collect(m, hide ? unseen : seen);
+  race.garage.group.traverse(o => { if (o.isMesh) collect(o.material, seen); });
+  env.group.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) collect(m, unseen); });
+  for (const t of new Set([...seen, ...unseen])) {
+    const d = t.source.data, k = seen.has(t) ? 2 : 4;
+    if (!(d instanceof HTMLImageElement || d instanceof HTMLCanvasElement) || live.has(t) || lightened.has(t) || Math.max(d.width, d.height) < (k === 2 ? 1500 : 500)) continue;
+    await d.decode?.().catch(() => {});
+    const c = document.createElement('canvas'); c.width = Math.max(1, d.width / k | 0); c.height = Math.max(1, d.height / k | 0); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height);
+    lightened.set(t, t.source); swap(t, new THREE.Source(c)); await breathe();
   }
 }
 async function toggleSound(on) {
@@ -328,37 +429,11 @@ async function toggleSound(on) {
   if (on) await audio.start(); else audio.stop();
 }
 
-// --- lane markings for drive mode: worn paint on the asphalt, the car keeps to the right of them -------
-function makeRoad() {
-  const c = document.createElement('canvas');
-  c.width = 2048; c.height = 512;                 // 24 m along, 6 m across
-  const g = c.getContext('2d'), M = 2048 / ROAD, H = 512 / 6;
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  g.fillStyle = 'rgba(226, 222, 210, 0.80)';
-  for (let x = 0; x < 24; x += 8) g.fillRect(x * M, 0.9 * H, 3.2 * M, 0.12 * H);        // broken centre line
-  g.fillRect(0, 4.75 * H, c.width, 0.12 * H);                                              // edge line
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 26000; i++) {
-    g.fillStyle = `rgba(0,0,0,${0.25 + 0.6 * rnd()})`;
-    g.fillRect(rnd() * 2048, rnd() * 512, 1 + rnd() * 3, 1 + rnd() * 2);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.set(10, 1); t.anisotropy = 16;
-  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  m.onBeforeCompile = bindShade;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(ROAD * 10, 6), m);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(0, 0.002, 0.75);              // centre line 1.3 m left of the car, edge 2.55 m right
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 // --- loop -------------------------------------------------------------------------------------
-let contactDirty = true, lastContact = 0, shadowFrames = 8, sceneMoving = true;
+let mirrorTick = 0, contactDirty = true, lastContact = 0, shadowFrames = 8, sceneMoving = true;
 const clock = new THREE.Clock();
-const sunDir = new THREE.Vector3(), followed = new THREE.Vector3();
 function frame() {
+  if (race?.preparing) { clock.getDelta(); return; }
   // keep real time on slow GPUs: sub-step long frames (up to 0.25 s per rendered frame)
   const total = Math.min(Math.max(clock.getDelta(), 1 / 240), 0.25);
   const n = Math.ceil(total / 0.034);
@@ -368,21 +443,29 @@ function frame() {
   update(total / n);
   if (!car || !ui) return;
   env.follow(camera, carRoot);
-  const act = activity();
+  // the car has moved since the last picture: mirrors and motion filter need its place now, not a frame late
+  if (race.active) { rest(!race.cams.inside); if (resting) car.body.updateWorldMatrix(true, false); else carRoot.updateMatrixWorld(); }
+  const act = race.active ? 2 : activity();
   if (act === 1) pipeline.nudge();
   // the eye (or the camera) opens up inside the darker cabin
-  const fine = rig.inside || camera.position.distanceTo(carRoot.position) < FINE_RANGE;
+  const inside = race.active ? race.cams.inside : rig.inside;
+  const fine = inside || camera.position.distanceTo(carRoot.position) < FINE_RANGE;
   if (fine !== camera.layers.isEnabled(FINE)) { camera.layers.toggle(FINE); shadowFrames = Math.max(shadowFrames, 2); }   // small parts cast shadows too
-  frameView(total);
-  focusLens();
+  if (race.active) pipeline.lens.aperture = 0; else { frameView(total); focusLens(); }
   // the eye opens up inside the car, and sees into the shadows better than a camera set for outside
-  const want = rig.inside ? env.preset.cabinExposure ?? 1.8 : 1, d = want - pipeline.adapt;
-  pipeline.shadowLift += ((rig.inside ? 1 : 0) - pipeline.shadowLift) * (STILL ? 1 : Math.min(1, total * 2.5));
-  if (Math.abs(d) > 0.002) { pipeline.adapt += STILL ? d : d * Math.min(1, total * 2.5); pipeline.nudge(); }
+  const want = inside ? (race.active ? 1.35 : env.preset.cabinExposure ?? 1.8) : 1, d = want - pipeline.adapt;
+  const ease = STILL ? 1 : Math.min(1, total * (race.active ? 8 : 2.5));                    // a cut between cameras is quicker than getting in
+  pipeline.shadowLift += ((inside ? 1 : 0) - pipeline.shadowLift) * ease;
+  if (Math.abs(d) > 0.002) { pipeline.adapt += d * ease; pipeline.nudge(); }
   if (!pipeline.wake(sceneMoving || act === 2)) return;            // the finished still image stays on screen
   if (!STILL) govern(total);
-  mirrors.update(camera, sceneMoving, act, total);
-  if (pipeline.count < 6) env.floor.update(scene, camera, rig.inside ? carRoot : null);
+  // moving parts and falling water are where the picture of a moment ago is wrong: trust it less
+  pipeline.fresh = Math.max(0.10, (sceneMoving || act === 2) && !race.active ? 0.2 : 0, rain.level > 0.01 ? 0.45 : 0);
+  pipeline.rider = car.body; pipeline.backdrop = race.active ? null : env.skybox;
+  mirrors.enabled = !race.active || race.cams.inside;
+  // on a phone the mirrors get every fourth frame of the race
+  if (!(race.active && LITE && ++mirrorTick & 3)) mirrors.update(camera, sceneMoving, act, race.active && LITE ? total * 4 : total);
+  if (pipeline.count < 6 && !race.active) env.floor.update(scene, camera, rig.inside ? carRoot : null);
   pipeline.render(total);
 }
 
@@ -421,48 +504,48 @@ function activity() {
 }
 
 // Resolution governor: hold the display's frame rate while things move; stills refine at full size.
-const pace = { t: 0, n: 0, quality: 1, hold: 0 };
+// It must not seesaw: a finer picture that turned out too slow is tried again only after a wait that grows.
+const pace = { ms: new Float32Array(40), n: 0, quality: 1, hold: 0, wait: 12, raised: 99, from: 1, rest: 0, idle: 20, was: null, odd: 0 };
 function govern(dt) {
-  const resize = q => { pipeline.quality = q; pipeline.setSize(innerWidth, innerHeight, DPR); };
-  if (pipeline.count === 12 && pipeline.quality < 1) { resize(1); return; }
-  if (pipeline.count > 0) { pace.t = pace.n = 0; return; }
+  const resize = q => { pipeline.quality = q; pipeline.setSize(innerWidth, innerHeight, DPR); }, set = q => { pace.quality = q; pace.hold = pace.wait; resize(q); };
+  if (pipeline.count >= 4 && pipeline.quality < 1) { resize(1); pipeline.count = 1; return; }     // at rest: every pixel
+  if (pipeline.count > 0) { pace.n = 0; return; }
   if (pipeline.quality !== pace.quality) { resize(pace.quality); return; }
-  pace.t += dt; pace.n++; pace.hold -= dt;
-  if (pace.n < 45) return;
-  const ms = pace.t / pace.n * 1000;
-  pace.t = pace.n = 0;
-  if (ms > 20.5 && pace.quality > 0.55) { pace.quality = Math.max(0.55, pace.quality * (ms > 30 ? 0.75 : 0.87)); pace.hold = 12; resize(pace.quality); }
-  else if (ms < 17.4 && pace.quality < 1 && pace.hold < 0) { pace.quality = Math.min(1, pace.quality * 1.12); pace.hold = 12; resize(pace.quality); }
+  // a page that comes back from the background, or a moment of loading, says nothing about the resolution
+  if (dt > 0.12 && ++pace.odd < 5) return;
+  if (dt <= 0.12) pace.odd = 0;
+  pace.ms[pace.n++] = dt * 1000; pace.hold -= dt; pace.rest -= dt; pace.raised += dt;
+  if (pace.n < pace.ms.length) return;
+  // the mean without the slowest tenth: single hitches do not come from the number of pixels
+  pace.ms.sort(); let ms = 0; const n = pace.n * 0.9; for (let i = 0; i < n; i++) ms += pace.ms[i] / n;
+  pace.n = 0;
+  const least = race?.active && ms > 30 ? (LITE ? 0.45 : 0.5) : LITE ? 0.55 : 0.67;       // rather a softer picture than under 30 a second
+  if (ms <= 20.5) pace.was = null;
+  if (ms > 20.5 && pace.quality > least) {
+    if (pace.rest > 0) return;
+    if (pace.raised < 10) { pace.raised = 99; pace.wait = Math.min(180, pace.wait * 2.5); set(pace.from); return; }      // the last step up was one too many
+    pace.was ||= { ms, quality: pace.quality };
+    set(Math.max(least, pace.quality * Math.min(0.9, Math.max(0.65, Math.sqrt(17 / ms)))));
+  } else if (pace.was && ms > pace.was.ms * 0.93) {
+    // Even the fewest pixels brought no speed, so something else is the brake (a phone that saves its battery
+    // shows 30 a second, whatever it draws): take the sharpness back, and do not ask again soon.
+    // Judged only at the end, since a display shows whole steps of 16.7 ms and hides a gain in between.
+    const q = pace.was.quality; pace.was = null; pace.rest = pace.idle; pace.idle = Math.min(600, pace.idle * 3); set(q);
+  } else if (ms < 17.4 && pace.quality < 1 && pace.hold < 0) { pace.from = pace.quality; pace.raised = 0; set(Math.min(1, pace.quality * 1.12)); }
 }
 
 function update(dt) {
   if (car && ui) {
-    ui.input(dt);
+    if (race.active) race.step(dt, !update.skipRender); else ui.input(dt);
     sim.loadAmps = lamps.load() + controls.load();
-    sim.step(dt);
-    car.steerWheelAngle = ui.steer;
-    sim.steer = car.steerWheelAngle / car.steerRatio;
+    if (!(race.active && race.paused)) sim.step(dt);                                 // a pause burns no fuel
+    if (race.active) car.steerWheelAngle = sim.steer * car.steerRatio;               // the race turns the wheel
+    else { car.steerWheelAngle = ui.steer; sim.steer = car.steerWheelAngle / car.steerRatio; }
     car.gear = sim.gear; car.handbrake = sim.handbrake;
     car.pedal.gas = sim.throttle; car.pedal.brake = sim.brake; car.pedal.clutch = sim.clutch;
     car.update(dt, sim);
     AO.open.value = Math.max(car.doorL.amount, car.doorR.amount);
-    // drive mode: move the car; keep backdrop helpers centred on it
-    carRoot.position.set(sim.x, 0, sim.z);
-    carRoot.rotation.y = sim.yaw;
-    env.floor.mesh.position.set(sim.x, 0, sim.z);
-    env.catcher.position.set(sim.x, 0.001, sim.z);
-    env.sunTarget.position.set(sim.x, 0, sim.z);
-    sunDir.set(...env.preset.sun.dir).normalize();
-    env.sun.position.copy(env.sunTarget.position).addScaledVector(sunDir, 15);
-    road.visible = state.drive && !env.preset.room && !env.preset.cyc;
-    if (road.visible) road.position.x = Math.round(sim.x / ROAD) * ROAD;
     wheelBlur.update(sim.speed);
-    if (state.drive) {
-      const d = carRoot.position.clone().sub(followed);              // ride along; keep what is being looked at
-      if (rig.mode === 'orbit' || rig.mode === 'free') { rig.orbit.target.add(d); camera.position.add(d); }
-      if (rig.tween) { rig.tween.from.p.add(d); rig.tween.to?.p.add(d); }
-    }
-    followed.copy(carRoot.position);
     const live = state.radio.on && sim.accessory;
     controls.set('volume', 'turn', -(live ? 0.6 + state.radio.volume * 4 : 0));
     controls.set('tune', 'turn', -state.radio.turn);
@@ -480,19 +563,20 @@ function update(dt) {
     cluster.update(dt, sim, lst);
     displays.update(sim, state.radio.on, state.radio.mhz);
     displays.controls?.update(sim, lst, controls);
-    rig.update(dt);
+    if (!race.active) rig.update(dt);
     rain.update(dt);
     const strut = Object.values(car.panels).reduce((a, p) => a + (p.moving ? Math.min(1, Math.abs(p.omega)) : 0), 0);
     const doorOpen = Math.max(car.doorL.amount, car.doorR.amount);
-    audio.update(sim, { inside: rig.inside, doorOpen, wiper: car.wipers.motorLoad, rain: rain.levels, strut, engineDistance: 1,
-      horn: controls.horn, blower: controls.blower, radio: { ...state.radio, on: live } });
+    audio.update(sim, { inside: race.active ? race.cams.inside : rig.inside, doorOpen, wiper: car.wipers.motorLoad, rain: rain.levels, strut, engineDistance: 1,
+      horn: race.active ? race.input.state.horn : controls.horn, blower: controls.blower, radio: { ...state.radio, on: live } });
     for (const e of sim.events.splice(0)) { if (e === 'crank') audio.key(); if (e === 'ignOn') audio.switchClick(); }
     const panelsMoving = Object.values(car.panels).some(p => p.moving) || car.tollMoving;
     const moving = panelsMoving || Math.abs(sim.speed) > 0.01;
     // shadows only re-render when something moves (or a few frames after)
     if (moving || shadowFrames > 0 || car.wipers.moving || controls.moving) renderer.shadowMap.needsUpdate = true;
-    sceneMoving = moving || shadowFrames > 0 || car.wipers.moving;
+    sceneMoving = moving || shadowFrames > 0 || car.wipers.moving || race.active;
     shadowFrames = moving ? 4 : Math.max(0, shadowFrames - 1);
+    if (race.active) car.body.updateWorldMatrix(true, false);
     SHADE.uCarInv.value.copy(car.body.matrixWorld).invert();
     SHADE.uDoors.value.set(car.doorL.amount, car.doorR.amount);
     // a shut door's inner steel lies in a sealed gap: no sky reaches it
@@ -501,7 +585,7 @@ function update(dt) {
       for (const { m, color } of list) { m.color.copy(color).multiplyScalar(k); m.envMapIntensity = k; }
     }
     const now = performance.now();
-    if ((panelsMoving || contactDirty) && now - lastContact > 120 && !update.skipRender) { env.contact.update(scene, carRoot); lastContact = now; contactDirty = panelsMoving; }
+    if (!race.active && (panelsMoving || contactDirty) && now - lastContact > 120 && !update.skipRender) { env.contact.update(scene, carRoot); lastContact = now; contactDirty = panelsMoving; }
     ui.hud();
   }
 }
@@ -515,7 +599,7 @@ window.view = (c, t, f, mode) => {
   frame();
 };
 window.THREE = THREE;
-window.app = { tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, state, setTrimColor, setDrive, env, scene, camera, renderer };
+window.app = { tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get race() { return race; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, pace, state, setTrimColor, setDrive, env, scene, camera, renderer };
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
