@@ -101,6 +101,7 @@ export class Course {
   // What a wheel stands on at (x, z): { y, kind: 'road' | 'verge' | 'ground', s, lateral }.
   surface(x, z, hint, out = {}) {
     const q = this.locate(x, z, hint, out), p = this.at(q.s, this._s || (this._s = {})), off = Math.abs(q.lateral) - p.half;
+    out.paved = off <= VERGE && (p.zone === 1 || p.zone === 3);
     if (off < VERGE + 2.5) {
       const road = p.y - p.bank * q.lateral;
       if (off <= 0 || p.zone === 1) { out.y = road; out.kind = off <= 0 ? 'road' : 'verge'; return out; }

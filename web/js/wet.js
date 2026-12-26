@@ -51,8 +51,17 @@ const BODY = /* glsl */`
 #ifndef CABIN
 if ( uWet.x > 0.002 ) {
   float px = sqrt( length( dFdx( vWetP ) ) * length( dFdy( vWetP ) ) ) + 1e-6;          // metres per pixel
-  vec3 wetW = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz + cameraPosition;
-  vec3 wetC = ( uWetInv * vec4( wetW, 1.0 ) ).xyz, wetN = mat3( uWetInv ) * inverseTransformDirection( normal, viewMatrix );
+  #ifdef WET_CAR_FRAME
+    // The race meshes are already in body coordinates. Each instance has
+    // its own rigid rotation, including the pitch and roll of the road.
+    vec3 wetC = vWetP;
+    mat3 wetInv = transpose( WET_CAR_FRAME );
+  #else
+    vec3 wetW = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz + cameraPosition;
+    vec3 wetC = ( uWetInv * vec4( wetW, 1.0 ) ).xyz;
+    mat3 wetInv = mat3( uWetInv );
+  #endif
+  vec3 wetN = wetInv * inverseTransformDirection( normal, viewMatrix );
   // sheltered: under the sills, inside the passenger cell and behind the louvres
   float wetOpen = smoothstep( -0.35, 0.05, wetN.y ) * smoothstep( 0.10, 0.30, wetC.y );
   float wetSide = mix( 0.735, 0.55, smoothstep( 0.78, 1.10, wetC.y ) );
@@ -74,7 +83,7 @@ if ( uWet.x > 0.002 ) {
       if ( flat_ < 1.0 ) { vec3 run = wetRun( q, uWet.y, wetA * uWet.z * ( 1.0 - flat_ ), px ); if ( run.z > bead.z ) bead = run; }
     }
     float cover = bead.z * near;
-    vec3 tilt = mat3( viewMatrix ) * ( transpose( mat3( uWetInv ) ) * ( A * bead.x + B * bead.y ) );
+    vec3 tilt = mat3( viewMatrix ) * ( transpose( wetInv ) * ( A * bead.x + B * bead.y ) );
     tilt -= normal * dot( tilt, normal );
     vec3 wetTop = normalize( normal + tilt * 0.95 );
     float rim = length( bead.xy );

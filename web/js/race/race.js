@@ -111,7 +111,7 @@ export class Race {
     if (this.paused) game.events.length = 0; else game.step(dt, input);
     this.pose();
     // the cabin, gauges and sound follow the game
-    sim.speed = car.speed; sim.rpm = car.rpm; sim.gear = car.gear; sim.steer = -car.steer; sim.limiterCut = car.limiter; sim.throttle = car.throttle ?? input.throttle; sim.brake = car.brake ?? input.brake;
+    sim.speed = car.speed; sim.rpm = car.rpm; sim.gear = car.gear; sim.clutch = +car.shifting; sim.steer = -car.steer; sim.limiterCut = car.limiter; sim.throttle = car.throttle ?? input.throttle; sim.brake = car.brake ?? input.brake;
     if (!this.free) this.cams.update(dt, { car, root: carRoot, input, game });
     camera.far = 16000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const away = this.free ? null : this.cams.focus;                 // the menu's flight is far from the car

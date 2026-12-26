@@ -185,7 +185,7 @@ TRIM = {'leather': (.015, .015, .0155), 'carpet': (.52, .53, .56), 'piping': (.0
 LENS = {'tl_tail': 0, 'tl_turn': 1, 'tl_rev': 2, 'turn_front': 3, 'marker_front': 4, 'marker_rear': 5, 'plate_lenses': 6}
 BEAM = {'hl_bulb_Lo': 0, 'hl_bulb_Hi': 1}
 OUTSIDE = ('donor_M_', 'aerial_', 'seal_', 'louvre_', 'rear_backing', 'rear_plate', 'chassis_', 'exhaust', 'drivetrain', 'zinc', 'heater_', 'marker_', 'tl_', 'hl_', 'turn_')
-PLAIN, ACCENT, CABIN, PLATE = 0, 1, 2, 3
+PLAIN, CABIN, PLATE = 0, 2, 3
 SKIP = ('gauge_legend', 'cabin_lens', 'courtesy', 'turn_front_bulb')
 _pic = {}
 
@@ -597,10 +597,6 @@ def main():
         if not outside:
             kind[:] = CABIN
             ao = daylight(m['p'], m['n'], rays)
-        # the door mirrors' shells carry the car's cup colour
-        shell = (np.abs(m['p'][:, 2]) > .795) & (m['p'][:, 1] > .76) & (m['p'][:, 1] < .95) & (m['p'][:, 0] > .30) & (m['p'][:, 0] < .62)
-        if outside and spec(m).get('kind') != 'mirror':
-            kind[shell] = ACCENT
         g = dull({'p': m['p'], 'n': m['n'], 'c': c, 'r': r, 'k': k, 'ao': ao, 'tri': m['tri']})
         g['kind'] = kind
         if m['name'] == 'rear_plate_plate':

@@ -2,7 +2,7 @@
 import { initPanel } from './panel.js';
 import { Car } from './car.js';
 import { bindControls3D, makeTip } from './controls.js';
-import { STATIONS } from './audio.js';
+import { stepDial, tune } from './fm.js';
 
 export function bindUI(ctx) {
   const { car, sim, lamps, audio, rig, env, state, controls } = ctx;
@@ -126,7 +126,7 @@ export function bindUI(ctx) {
       audio.click(0.2, 1300, 0.03); refresh();
     },
     click: () => audio.switchClick(),
-    lock: () => { controls.locked = !controls.locked; audio.thunk(0.45, 150, 0.08); setTimeout(() => audio.thunk(0.35, 135, 0.08), 55); refresh(); },
+    lock: () => { controls.locked = !controls.locked; audio.lock(); refresh(); },
     tiltMirror: (side, dx, dy) => {
       const t = controls.mirrorTilt[side], lim = side === 'M' ? 0.3 : 0.16;
       t[0] = Math.max(-lim, Math.min(lim, t[0] + dx * 0.0016)); t[1] = Math.max(-lim, Math.min(lim, t[1] + dy * 0.0016));
@@ -135,11 +135,12 @@ export function bindUI(ctx) {
     dipMirror: () => { const t = controls.mirrorTilt.M; t[1] = Math.abs(t[1]) < 0.01 ? -0.07 : 0; ctx.setMirror?.('M', ...t); audio.click(0.2, 1500, 0.02); },
     radio: (k, v) => {
       const R = state.radio;
-      if (k === 'power') { R.on = !R.on; audio.switchClick(); if (R.on && sim.ignition < 1) flashNote('The radio needs ignition Acc or On'); else if (R.on && !state.sound) A.sound(); }
-      if (k === 'volume') R.volume = Math.max(0, Math.min(1, R.volume + v));
-      if (k === 'tune') R.mhz = +Math.max(87.9, Math.min(107.9, R.mhz + v * 0.2)).toFixed(1);
-      if (k === 'scan') { R.mhz = (STATIONS.find(x => x.mhz > R.mhz + 0.05) || STATIONS[0]).mhz; audio.switchClick(); }
-      R.turn += k === 'tune' ? v * 0.3 : k === 'scan' ? 0.9 : 0;
+      tune(R, k, v);
+      if (k === 'power' || k === 'scan') {
+        if (R.on && !sim.ignition) A.ign(1, true);
+        if (R.on && !state.sound && !state.drive) A.sound();
+        audio.switchClick();
+      } else if (k === 'tune') audio.click(0.12, 2100);
       refresh();
     },
     race: () => startRace(),
@@ -243,6 +244,9 @@ export function bindUI(ctx) {
   // ---- keyboard
   const keys = {};
   addEventListener('keydown', e => {
+    if (state.drive && e.code === 'KeyY' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      A.radio(e.shiftKey ? 'scan' : 'power'); return;
+    }
     if (state.drive || e.target.closest?.('input,select,textarea')) return;      // the race has its own keys
     if (e.repeat && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { keys[e.code] = true; return; }
     keys[e.code] = true;
@@ -274,7 +278,7 @@ export function bindUI(ctx) {
       case 'KeyJ': held.flash = true; audio.stalk(); break;
       case 'KeyF': A.horn(true); break;
       case 'KeyC': if (!free) A.fan((controls.hvac.fan + 1) % 5); break;
-      case 'KeyY': A.radio('power'); break;
+      case 'KeyY': A.radio(e.shiftKey ? 'scan' : 'power'); break;
       case 'Minus': A.dimmer(lamps.state.dimmer - 0.1); break;
       case 'Equal': A.dimmer(lamps.state.dimmer + 0.1); break;
       case 'Comma': A.turn(-1); break;
@@ -306,6 +310,9 @@ export function bindUI(ctx) {
   function stepGear(d) { const i = ORDER.indexOf(String(sim.gear)); A.gear(ORDER[Math.max(0, Math.min(ORDER.length - 1, i + d))]); }
 
   // ---- per-frame input integration
+  ui.dial = dt => {
+    if (sim.accessory && stepDial(state.radio, dt)) $('#mhz').textContent = state.radio.mhz.toFixed(1);
+  };
   ui.input = dt => {
     if (kDown) { keyHold += dt; if (keyHold > 0.35 && sim.ignition === 2 && !sim.running) startKey(true); }
     const thr = held.throttle || keys.ArrowUp;

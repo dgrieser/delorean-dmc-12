@@ -14,7 +14,7 @@ by [Peter_D](https://sketchfab.com/better_peter), licensed [CC BY 4.0](http://cr
 were simplified and merged for the race. The body comes from the imported car, whose source is noted in the
 credits of the main README.
 
-Start numbers, roundels, stripes and sun strips are drawn by `web/js/race/car-looks.js` when the race loads.
+`web/js/race/car-looks.js` uses the demo's brushed stainless finish, tyre textures, hub badges and plate.
 
 ## Making them again
 

@@ -11,7 +11,7 @@ import { Lamps } from './lamps.js';
 import { Cluster, ConsoleDisplays } from './dash.js';
 import { createConsole } from './console.js';
 import { applyPrints } from './prints.js';
-import { VehicleSim } from './sim.js';
+import { VehicleSim, IDLE_HOT } from './sim.js';
 import { CarAudio } from './audio.js';
 import { CameraRig } from './cameras.js';
 import { Controls } from './controls.js';
@@ -236,13 +236,13 @@ async function init() {
   rig = new CameraRig(camera, canvas, car);
   state.rain = Math.min(1, Math.max(0, +q.get('rain') || 0));
   rain = new Rain({ renderer, car, carRoot, lamps, env, rig, sim, state, scene, camera, lite: LITE });
-  pipeline.overlay = (p, cam) => rain.overlay(p, cam);
+  pipeline.overlay = (p, cam) => rain.overlay(p, cam, race.active ? race.cams.inside : rig.inside);
   extraActivity.push(() => rain.activity());
   // before Controls, which takes the glasses' aimed pose as the interior mirror's rest pose
   mirrors = new Mirrors({ renderer, scene, pipeline, car, floor: env.floor, lite: LITE, still: STILL });
   extraActivity.push(() => mirrors.activity());
   controls = new Controls({ car, sim, lamps, audio, config: manifest.controls });
-  car.onGearHome = () => audio.gate();
+  car.onGearHome = gear => { if (!sim.external) audio.gate(gear); };
   // instruments, radio, switches and wipers came after the shadow flags were set above
   car.body.traverse(o => {
     if (!o.isMesh || o.receiveShadow) return;
@@ -299,10 +299,10 @@ function markCabin(root) {
 }
 
 function wirePanelEvents() {
-  for (const p of Object.values(car.panels)) {
+  for (const [name, p] of Object.entries(car.panels)) {
     p.onEvent = (ev, v) => {
       if (ev === 'unlatch') audio.unlatch();
-      if (ev === 'latch') { audio.latch(Math.min(1, (v || 0) / 1.5)); contactDirty = true; }
+      if (ev === 'latch') { audio.latch(Math.min(1, (v || 0) / 1.5), name); contactDirty = true; }
       ui?.refresh();
     };
   }
@@ -338,16 +338,18 @@ async function raceCode() {
 let parked = null, seen = null;
 function readyCar(on) {
   if (on) {
-    parked = { ignition: Math.min(2, sim.ignition), running: sim.running, handbrake: sim.handbrake, rain: state.rain, headlights: lamps.state.headlights };
+    parked = { ignition: Math.min(2, sim.ignition), running: sim.running, handbrake: sim.handbrake, headlights: lamps.state.headlights };
     for (const p of Object.values(car.panels)) { p.theta = p.omega = 0; p.latched = true; p.intent = p.handTime = 0; p.moving = false; p.apply(); }
     for (const k in car.toll) car.setToll(k, false);
-    state.rain = 0; rain.dry(); car.wipers.setMode('off');
+    rain.dry();
+    if (state.rain && !rain.glass) rain.build();  // collect panes before the cockpit geometry is cut down
+    parked.restoreWipers = car.wipers.borrow(state.rain > 0.7 ? 'high' : state.rain ? 'low' : 'off');
     Object.assign(lamps.state, { turn: 0, hazard: false, reverse: false, headlights: 2 });
-    sim.setIgnition(2); sim.engine = 'running'; sim.rpm = Math.max(sim.rpm, 900); sim.handbrake = 0; sim.clutch = 0;
+    sim.setIgnition(2); sim.engine = 'running'; sim.rpm = Math.max(sim.rpm, IDLE_HOT); sim.handbrake = 0; sim.clutch = 0;
   } else if (parked) {
-    sim.speed = sim.steer = sim.throttle = sim.brake = 0; sim.gear = 'N'; sim.handbrake = parked.handbrake;
+    sim.speed = sim.steer = sim.throttle = sim.brake = 0; sim.gear = 'N'; sim.clutch = 0; sim.handbrake = parked.handbrake;
     if (!parked.running) { sim.engine = 'off'; sim.rpm = 0; }
-    sim.setIgnition(parked.ignition); state.rain = parked.rain;
+    sim.setIgnition(parked.ignition); parked.restoreWipers();
     Object.assign(lamps.state, { headlights: parked.headlights, reverse: false, brake: false });
     parked = null;
   }
@@ -367,7 +369,7 @@ async function setDrive(on) {
     if (LITE) await lighten(true).catch(e => console.warn('Pictures stay large:', e.message));
     await race.warm(rehearse).catch(e => console.warn('Not everything is ready:', e.message));
   } else {
-    race.leave?.(); readyCar(false); rest(false);
+    rain.dry(); race.leave?.(); readyCar(false); rest(false);
     await setEnv(state.env);
     rig.setMode(seen.mode, true);
     Object.assign(rig, { yaw: seen.yaw, pitch: seen.pitch, fov: seen.fov }); rig.orbit.target.copy(seen.target); camera.fov = seen.fov; camera.updateProjectionMatrix();
@@ -537,15 +539,17 @@ function govern(dt) {
 function update(dt) {
   if (car && ui) {
     if (race.active) race.step(dt, !update.skipRender); else ui.input(dt);
+    const paused = race.active && race.paused;
     sim.loadAmps = lamps.load() + controls.load();
-    if (!(race.active && race.paused)) sim.step(dt);                                 // a pause burns no fuel
+    if (!paused) sim.step(dt);
     if (race.active) car.steerWheelAngle = sim.steer * car.steerRatio;               // the race turns the wheel
     else { car.steerWheelAngle = ui.steer; sim.steer = car.steerWheelAngle / car.steerRatio; }
     car.gear = sim.gear; car.handbrake = sim.handbrake;
     car.pedal.gas = sim.throttle; car.pedal.brake = sim.brake; car.pedal.clutch = sim.clutch;
-    car.update(dt, sim);
+    if (!paused) car.update(dt, sim); // the blades and the water on the glass share a clock
     AO.open.value = Math.max(car.doorL.amount, car.doorR.amount);
     wheelBlur.update(sim.speed);
+    if (!paused) ui.dial(dt);
     const live = state.radio.on && sim.accessory;
     controls.set('volume', 'turn', -(live ? 0.6 + state.radio.volume * 4 : 0));
     controls.set('tune', 'turn', -state.radio.turn);
@@ -564,12 +568,28 @@ function update(dt) {
     displays.update(sim, state.radio.on, state.radio.mhz);
     displays.controls?.update(sim, lst, controls);
     if (!race.active) rig.update(dt);
-    rain.update(dt);
+    if (!paused) rain.update(dt);
     const strut = Object.values(car.panels).reduce((a, p) => a + (p.moving ? Math.min(1, Math.abs(p.omega)) : 0), 0);
     const doorOpen = Math.max(car.doorL.amount, car.doorR.amount);
-    audio.update(sim, { inside: race.active ? race.cams.inside : rig.inside, doorOpen, wiper: car.wipers.motorLoad, rain: rain.levels, strut, engineDistance: 1,
-      horn: race.active ? race.input.state.horn : controls.horn, blower: controls.blower, radio: { ...state.radio, on: live } });
-    for (const e of sim.events.splice(0)) { if (e === 'crank') audio.key(); if (e === 'ignOn') audio.switchClick(); }
+    if (audio.enabled) {
+      const t = car.toll, motion = pane => pane && Math.abs(pane.target - pane.pos) > 0.001 ? Math.sign(pane.target - pane.pos) : 0;
+      const e = camera.matrixWorld.elements, distance = camera.position.distanceTo(carRoot.position);
+      const dx = camera.position.x + 1.45, dz = camera.position.z;
+      audio.update(sim, {
+        inside: race.active ? race.cams.inside : rig.inside, paused,
+        doorOpen, windowOpen: Math.max(t.L?.pos || 0, t.R?.pos || 0), windowMotion: [motion(t.L), motion(t.R)],
+        lid: car.lid.amount, strut, distance, rear: THREE.MathUtils.clamp(0.5 - camera.position.x * 0.5 / Math.max(1, distance), 0, 1),
+        pan: -(dx * e[0] + dz * e[2]) / Math.max(2, Math.hypot(dx, dz)),
+        indoor: state.env === 'showroom' || state.env === 'studio', rain: rain.levels,
+        horn: race.active ? race.input.state.horn : controls.horn, blower: controls.blower, radio: { ...state.radio, on: live },
+      });
+    }
+    for (const e of sim.events.splice(0)) {
+      if (e === 'crank') audio.hit('latch', 0.36, 0.77);
+      if (e === 'fire' || e === 'crankStop') audio.hit('lever', 0.26, 1.4);
+      if (e === 'stop' || e === 'stall') audio.hit('shell', 0.22, 0.93, 0.23);
+      if (e === 'ignOn') audio.relay(true);
+    }
     const panelsMoving = Object.values(car.panels).some(p => p.moving) || car.tollMoving;
     const moving = panelsMoving || Math.abs(sim.speed) > 0.01;
     // shadows only re-render when something moves (or a few frames after)

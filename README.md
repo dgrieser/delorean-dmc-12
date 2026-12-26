@@ -62,14 +62,32 @@ holds the mapping.
 Press `?` in the app for the full keyboard map. The control panel has a latch on top: drag it
 to any height, all the way down so only the latch shows, and tap it to fold or unfold.
 
+## Sound and radio
+
+Turn on sound, then try the starter from the driver's seat and again from behind the car.
+The Web Audio model in `web/js/prv.js` synthesizes the PRV's alternating 150° and 90° firing
+intervals, exhaust banks, induction, valve gear and starter. The result is an approximation.
+The demo and race use the same engine model. The listening position, doors and windows
+change the balance between the cabin and the outside world.
+
+Press **Y** for radio power or **Shift+Y** to scan in either mode. Powering up again selects
+the next station. Try 88.5, 98.5 and 105.1 MHz with the tuning knob. Each plays a different
+in-browser arrangement. The display follows the scan, with noise between stations and
+partial reception one click away. The radio draws accessory power and cuts out while cranking.
+
+Choose rain before entering the race or use `?race&rain=0.8`. Wiper speed follows the preset
+in the race. Listen for spray on asphalt, grit on the shoulder, grass in the meadows, and
+the front and rear wheels crossing the viaduct joints. Water is audible near the gorge and
+village fountain. Engine reflections change between the forest, open slopes and village.
+
 ## The race
 
 One closed lap of 6.8 km at Bad Hindelang with 221 m of climb: up the hairpins of the real Jochstrasse,
 over a viaduct across the gorge, down a fast forest road and through the village of Bad Oberdorf. Terrain,
 hairpins, village streets and houses follow the official survey of Bavaria; the viaduct and the forest
 road are made up to close the loop. Choose one to three laps, none to five opponents and one of three
-levels; the opponents adapt to the player's pace, so the field stays together. The gearbox is automatic;
-traction control, ABS, gentle stability help and a light pull along the road are always on. A warning sign
+levels. Opponents adjust how hard they drive to keep the field together. The game operates the clutch
+and shifts the five-speed for you. Traction control, ABS, gentle stability help and a light pull along the road are always on. A warning sign
 announces each sharp bend with a speed for it; the plate turns red when it is time to brake.
 
 | | Keyboard | Gamepad | Touch |
@@ -81,8 +99,13 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 | Pause and settings | P, Esc | Menu | pause button |
 
 Braking at a standstill engages reverse. Views: chase, far, bonnet, bumper, cockpit and trackside television.
-The car runs in race trim after the twin-turbo prototype that Legend Industries built for DMC
-(about 200 hp, 0-60 mph in 6 s); its number is 81.
+All cars use the demo's stainless finish, trim and plate, with simplified exterior meshes for racing.
+The stock torque curve and gearing follow the [DMC-12 owner's manual](https://europartsinc.com/dmc/DMC-12_Owners_Manual.pdf#page=39)
+(130 hp at 5500 rpm, 208 Nm at 2750 rpm). Warm idle is 775 rpm per the
+[technical manual](https://www.europartsinc.com/dmc/DMC_Technical.pdf#page=115).
+The flat-road test covers 60 mph in about 10 seconds and the quarter mile in 17.8 seconds.
+The [period Road & Track test](https://www.roadandtrack.com/car-culture/classic-cars/reviews/a27099/1982-delorean-dmc-12-road-test/)
+reported 10.5 and 17.9 seconds. Stock lap records are saved separately from the old prototype times.
 
 How the course is made (`tools/course/`, from open geodata):
 
@@ -110,7 +133,9 @@ Pictures of surfaces and plants are separate downloads, listed in `web/assets/co
 before a race starts.
 
 `node tools/racetest.mjs` tests driving, opponents and rules without a browser. `node tools/raceuitest.mjs`
-plays the race in the browser with keys, touch and a simulated gamepad.
+plays the race in the browser with keys, touch and a simulated gamepad. With the repository
+served on port 8123, `node tools/audiotest.mjs` checks the engine at multiple sample rates,
+the worklet and fallback, and levels in the live demo and race mixes.
 
 ## Imported model
 

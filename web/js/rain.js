@@ -406,7 +406,7 @@ void main() {
   float fall = 0.82 + 0.36 * fract( seed.w * 37.0 );                               // big drops are faster
   vec3 rel = fract( seed.xyz + ( uShift * vec3( 1.0, fall, 1.0 ) - cameraPosition ) / uBox );
   vec3 P = cameraPosition + ( rel - vec3( 0.5, 0.42, 0.5 ) ) * uBox;
-  if ( P.y < 0.0 || P.y > uStreak.w ) return;
+  if ( uStreak.w > 0.0 && ( P.y < 0.0 || P.y > uStreak.w ) ) return;
   // nothing falls through the car
   vec3 q = ( uCarInv * vec4( P, 1.0 ) ).xyz;
   float top = q.x > 0.82 ? 0.86 - 0.16 * ( q.x - 0.82 ) : q.x > 0.06 ? 0.84 + ( 0.82 - q.x ) * 0.415 : q.x > -0.75 ? 1.16 : 1.16 - 0.2 * ( - 0.75 - q.x );
@@ -963,7 +963,7 @@ export class Rain {
     WET.uWet.value.set(this.body, this.time, L, V);
     WET.uWetInv.value.copy(this.car.body.matrixWorld).invert();
     // overcast light
-    const look = LOOK[this.state.env] || LOOK.studio, k = smooth(0, 0.8, L);
+    const look = this.env.onCourse ? LOOK.day : LOOK[this.state.env] || LOOK.studio, k = smooth(0, 0.8, L);
     this.dimSun.scale(look.grey > 0.5 ? 1 - 0.93 * k : 1);
     this.dimShadow.scale(look.grey > 0.5 ? 1 - 0.45 * k : 1);
     this.dimEnv.scale(1 - (1 - look.dim) * k);
@@ -1010,20 +1010,20 @@ export class Rain {
   }
 
   // --- drawing, called by the pipeline between the scene and its post effects; returns the picture
-  overlay(pipe, camera) {
+  overlay(pipe, camera, inside = this.rig?.inside) {
     const src = pipe.scenePass;
     if (!this.glass || !this.active || !this.wasWet) return src.texture;
-    const r = this.renderer, u = this.uniforms, look = LOOK[this.state.env] || LOOK.studio, L = this.level, k = smooth(0, 0.8, L);
+    const r = this.renderer, u = this.uniforms, look = this.env.onCourse ? LOOK.day : LOOK[this.state.env] || LOOK.studio, L = this.level, k = smooth(0, 0.8, L);
     if (this.view.x !== src.width || this.view.y !== src.height) this.resize(src.width, src.height);
     this.environment();
     u.tScene.value = src.texture; u.tDepth.value = src.depthTexture; u.uNearFar.value.set(camera.near, camera.far); u.uTime.value = this.time;
     u.uWeather.value.set(look.grey * k, look.dim < 0.9 ? 1 - (1 - look.dim) * k : 1, look.haze * L, 0); u.uHaze.value.fromArray(look.fog);
     u.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uUnproject.value.copy(u.uVP.value).invert(); { const e = camera.matrixWorld.elements; u.uEye.value.set(e[12], e[13], e[14], this.env.onCourse ? 170 : 45); }
-    const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, this.rig?.inside ? 1 : 0); this.shapeGround(); this.groundMesh.position.set(this.groundMoves ? c.x : 0, 0.0032, this.groundMoves ? c.z : 0); this.groundMesh.updateMatrixWorld();
+    const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, inside ? 1 : 0); this.shapeGround(); this.groundMesh.position.set(this.groundMoves ? c.x : 0, 0.0032, this.groundMoves ? c.z : 0); this.groundMesh.updateMatrixWorld();
     u.uGround.value.set(this.ground, look.ground[0] * smooth(0, 0.7, this.ground), look.ground[1], look.ground[2]); u.uFalling.value = L;
     u.tState.value = this.glass.state[0].texture;
-    u.uAmount.value = L; u.uStreak.value.z = look.streak; u.uStreak.value.w = look.ceiling;
+    u.uAmount.value = L; u.uStreak.value.z = look.streak; u.uStreak.value.w = this.env.onCourse ? -1 : look.ceiling;
     this.frames.forEach((f, i) => u.uModel.value[i].copy(f.matrixWorld));
     u.uSunDir.value.copy(this.env.sun.position).sub(this.env.sunTarget.position).normalize(); { const s = this.env.sun; u.uSunCol.value.set(s.color.r, s.color.g, s.color.b).multiplyScalar(look.grey > 0.05 ? s.intensity : 0); }
     this.lampList.forEach((l, i) => {
@@ -1034,11 +1034,14 @@ export class Rain {
     // splashes on the ground: around where the view meets it
     const dir = camera.getWorldDirection(tmpA), eye = tmpB.setFromMatrixPosition(camera.matrixWorld), t = Math.min(7, dir.y < -0.02 ? eye.y / -dir.y : 7) * 0.75, F = Math.max(5, Math.min(11, 4 + t));
     u.uFocus.value.set(eye.x + dir.x * t, eye.z + dir.z * t, F, 0);
-    const inside = !!this.rig?.inside;
-    this.groundMesh.visible = this.ground > 0.01;
-    this.fall.visible = this.splash.visible = this.bounce.visible = L > 0.01;
+    // The race road follows the terrain. Never draw the studio floor or
+    // parked car's pane transforms across the course.
+    this.groundMesh.visible = !this.env.onCourse && this.ground > 0.01;
+    this.fall.visible = L > 0.01;
+    this.splash.visible = !this.env.onCourse && this.fall.visible;
+    this.bounce.visible = this.car.root.visible && this.fall.visible;
     this.fall.renderOrder = inside ? 5 : 15; this.splash.renderOrder = inside ? 4 : 11; this.bounce.renderOrder = inside ? 6 : 12; this.jetMesh.renderOrder = inside ? 7 : 13;
-    for (const p of this.panes) { p.matrixWorld.copy(p.userData.src.matrixWorld); p.visible = p.userData.src.visible; }
+    for (const p of this.panes) { p.matrixWorld.copy(p.userData.src.matrixWorld); p.visible = this.car.root.visible && p.userData.src.visible; }
     this.drawJets();
     this.glass.draw();
     // graded copy of the scene, its blurred pyramid, then the water on top

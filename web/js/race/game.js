@@ -16,14 +16,14 @@
 //     { type: 'sector', sector, time, delta (s to the best lap, or null) }
 //     { type: 'lap', lap, time, best (a new best lap), last (the last lap starts) }
 //     { type: 'finish', position, time }, { type: 'position', position, was }
-//     { type: 'impact', strength 0..1, x, y, z, car (the other one, or null) }
+//     { type: 'impact', strength 0..1, x, y, z, material, car (the other one, or null) }
 //     { type: 'wrongway', on }, { type: 'stuck', on }, { type: 'cut' }, { type: 'reset' }
 //   All of them are about the player. While the race is paused step() is not called.
 import { RaceCar, collide } from './physics.js';
 import { Driver, LEVELS, RIVALS, dice, raceLine } from './rivals.js';
 import { loadSolids } from './solids.js';
 
-const KEY = 'dmc12.race.best', MARK = 25, wrap = (v, n) => ((v % n) + n) % n, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
+const KEY = 'dmc12.race.stock.best', MARK = 25, wrap = (v, n) => ((v % n) + n) % n, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
 const COUNTDOWN = 3.8, ROLL = 7;                               // seconds; m/s after a reset
 
 export class RaceGame {
@@ -66,9 +66,8 @@ export class RaceGame {
       const s = -10 - 8 * i; e.slot = i;
       Object.assign(e, { at: s, dist: s, safe: s, top: s, passed: 0, lap: 1, lapStart: 0, finished: false, time: 0, best: null, gap: 0, interval: 0, position: i + 1, idle: 0, cut: false, mark: 0 });
       if (e.marks?.length !== marks) e.marks = new Float32Array(marks);
-      this._put(e, s, i % 2 ? 1.6 : -1.6, 0); e.car.grip = 1; e.car.ghost = 0;
+      this._put(e, s, i % 2 ? 1.6 : -1.6, 0); e.car.ghost = 0;
       if (e.driver) { e.driver.start(o.level, o.rivals > 1 ? i / (o.rivals - 1) : 0.5); e.driver.calm = false; e.driver.pace = 1; }
-      e.car.power = e.driver && !e.player ? e.driver.power : 1;
     });
     this.day = 0.15 + 1.3 * this.random();                             // how good a day the fastest of the others has: the end of a race must stay open
   }
@@ -111,12 +110,11 @@ export class RaceGame {
     for (const e of entries) if (e.driver && (!e.player || phase === 'finished')) e.driver.drive(dt, cars, this.clock);
     player.step(dt, phase === 'finished' ? entries[0].driver.input : input);
     for (let i = 1; i < entries.length; i++) entries[i].car.step(dt, entries[i].driver.input);
-    let other = null;
-    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) if (collide(cars[i], cars[j]) && !i) other = cars[j];
+    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) collide(cars[i], cars[j]);
     this._bump -= dt;
     if (player.impact > 0.02 && (this._bump <= 0 || player.impact > this._hard * 1.5)) {
       const h = player.hit; this._bump = 0.2; this._hard = player.impact;
-      this.events.push({ type: 'impact', strength: player.impact, x: h.x, y: h.y, z: h.z, car: other });
+      this.events.push({ type: 'impact', strength: player.impact, x: h.x, y: h.y, z: h.z, material: h.material, car: h.car });
     }
     for (const e of entries) this._progress(e, dt);
     this._rank(dt);
@@ -223,7 +221,7 @@ export class RaceGame {
       const wait = mix(q.near[0], q.near[1] * this.day, Math.min(1, done * 1.25)) * (1 - 0.75 * rank), away = clamp((gap - wait) / 3, 0, 1), lost = clamp((-gap - q.chase) / 4, 0, 1);
       if (away) { skill *= 1 - 0.32 * away; power = 1 - 0.18 * away; } else if (lost) { skill = Math.min(q.range[1] * 1.04, skill * (1 + 0.28 * lost)); power = 1 + 0.06 * lost; }
       d.pace += (skill / d.skill - d.pace) * Math.min(1, dt * 0.8);
-      e.car.power += (d.power * power - e.car.power) * Math.min(1, dt * 0.8);
+      d.throttleLimit += (Math.min(1, q.power * power) - d.throttleLimit) * Math.min(1, dt * 0.8);
     }
   }
 

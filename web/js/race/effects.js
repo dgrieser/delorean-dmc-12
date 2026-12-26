@@ -316,10 +316,12 @@ export class Effects {
             0.026 + rnd() * 0.028, 2.6, L[0], L[1], L[2], y);
         }
       }
-      // steel on stone, wood or another car
+      // Only hard surfaces throw sparks.
       const hit = car.hit, hard = car.impact || 0, rub = (car.scrape || 0) * clamp(v / 9, 0, 1);
       if (hit && (hard > 0.12 || rub > 0.25)) {
-        const n = Math.min(14, Math.round((hard * 16 + this.many(c * 10 + 9, rub * 70, dt)) * few));
+        const material = hard > 0.12 ? hit.material : car.scrapeMaterial;
+        const sparks = material === 'metal' || material === 'car' || material === 'stone';
+        const n = sparks ? Math.min(14, Math.round((hard * 16 + this.many(c * 10 + 9, rub * 70, dt)) * few)) : 0;
         for (let i = 0; i < n; i++) {
           const f = 0.35 + rnd() * 0.65, h = 1.5 + rnd() * 2.5;
           this.bit(3, hit.x + about(0.12), hit.y + about(0.18), hit.z + about(0.12), car.vx * f + hit.nx * h + about(1.8), rnd() * 3.0, car.vz * f + hit.nz * h + about(1.8), 0.010 + rnd() * 0.008, 0.45, 26, 11 + rnd() * 6, 3.2, q.y);

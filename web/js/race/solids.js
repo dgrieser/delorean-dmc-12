@@ -10,13 +10,47 @@
 const CELL = 16, key = (i, j) => (i + 2048) * 4096 + j + 2048;
 export const SOLID_FILES = ['village/solids.json', 'roadside/solids.json', 'trunks.json'];
 
-export class Solids {
-  constructor(course = null) { this.course = course; this.list = []; this.cells = new Map(); }
+// The packed roadside segments omit their labels. Their half-widths are distinct
+// in tools/course/roadside.py (rails, straw, wooden fences and stacked timber).
+const SEGMENTS = { 0.08: 'metal', 0.24: 'straw', 0.06: 'wood', 0.95: 'wood', 0.1: 'wood' };
+// village_street.py: divide() gives each type of garden boundary a fixed height.
+const GARDEN = { 1: 'wood', 0.95: 'wood', 1.15: 'metal', 1.3: 'hedge', 0.8: 'stone' };
+function materialOf(e, list, source, course, stones) {
+  if (e.material) return e.material;
+  if (e.kind) {
+    if (['rail', 'flagpole', 'sign', 'iron'].includes(e.kind)) return 'metal';
+    if (['fence', 'logs', 'barrier', 'cross', 'gantry', 'pole', 'board', 'picket'].includes(e.kind)) return 'wood';
+    if (e.kind === 'hedge') return 'hedge';
+    if (['hay', 'straw'].includes(e.kind)) return 'straw';
+  }
+  if (source === 'trunks.json') return 'wood';
+  if (list === 'segments') return SEGMENTS[e[4]] || 'stone';
+  if (list === 'circles') {
+    const radius = e[2];
+    if (radius === 0.7) return 'straw';
+    if (radius === 0.6 || radius === 0.15) return 'wood';
+    if (radius < 0.14) return 'metal';
+    // Wooden utility poles, starting masts and stone distance markers share
+    // a radius. The markers also have a labelled entry along the centre line.
+    if (radius === 0.14 && course) {
+      const { s, lateral } = course.locate(e[0], e[1]);
+      return stones.some(p => Math.abs(s - (p.s0 + p.s1) / 2) < 0.3 && Math.abs(lateral - p.side * p.lateral) < 0.12) ? 'stone' : 'wood';
+    }
+  }
+  if (source === 'village/solids.json') {
+    if (e.s0 !== undefined && course?.at(e.s0).zone === 3) return GARDEN[e.height] || 'stone';
+    if (e.length === 3 && typeof e[0] === 'number') return 'metal';
+  }
+  return 'stone';
+}
 
-  add(ax, az, bx, bz, r = 0.1) {
+export class Solids {
+  constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.cells = new Map(); }
+
+  add(ax, az, bx, bz, r = 0.1, material = 'stone') {
     if (![ax, az, bx, bz, r].every(Number.isFinite)) return;
     const id = this.list.length / 5, pad = r + 2.6;           // a car's middle comes this close at most
-    this.list.push(ax, az, bx, bz, r);
+    this.list.push(ax, az, bx, bz, r); this.materials.push(material);
     const i0 = Math.floor((Math.min(ax, bx) - pad) / CELL), i1 = Math.floor((Math.max(ax, bx) + pad) / CELL);
     const j0 = Math.floor((Math.min(az, bz) - pad) / CELL), j1 = Math.floor((Math.max(az, bz) + pad) / CELL);
     const len = Math.hypot(bx - ax, bz - az), reach = pad + CELL * 0.71;
@@ -31,28 +65,32 @@ export class Solids {
     }
   }
 
-  addJson(json) {
+  addJson(json, source = '') {
     // `items` describes the same things along the road once more, where there are lists in world metres
-    const lists = Array.isArray(json) ? [json] : Object.entries(json).filter(([k]) => k !== 'items' || !(json.segments || json.circles)).map(e => e[1]);
-    for (const list of lists) if (Array.isArray(list)) for (const e of list) this.addEntry(e);
+    const lists = Array.isArray(json) ? [['', json]] : Object.entries(json);
+    const stones = json.items?.filter(p => p.kind === 'stone') || [];
+    for (const [key, list] of lists) {
+      if (!Array.isArray(list) || (key === 'items' && (json.segments || json.circles))) continue;
+      for (const e of list) this.addEntry(e, materialOf(e, key, source, this.course, stones));
+    }
     return this;
   }
 
-  addEntry(e) {
-    if (e.s0 !== undefined) return this.addAlong(e);
+  addEntry(e, material) {
+    if (e.s0 !== undefined) return this.addAlong(e, material);
     const xz = p => Array.isArray(p) ? p : [p.x, p.z];
-    if (Array.isArray(e) && typeof e[0] === 'number') { if (e.length < 4) this.add(e[0], e[1], e[0], e[1], e[2]); else this.add(e[0], e[1], e[2], e[3], e[4]); return; }
+    if (Array.isArray(e) && typeof e[0] === 'number') { if (e.length < 4) this.add(e[0], e[1], e[0], e[1], e[2], material); else this.add(e[0], e[1], e[2], e[3], e[4], material); return; }
     const p = Array.isArray(e) ? e : e.points || (e.a && e.b ? [e.a, e.b] : e.x0 !== undefined ? [[e.x0, e.z0], [e.x1, e.z1]] : [[e.x, e.z]]), q = p.map(xz), r = e.r ?? e.radius;
-    if (q.length < 3) { this.add(...q[0], ...q.at(-1), r); return; }
-    for (let i = e.open ? 1 : 0; i < q.length; i++) this.add(...q.at(i - 1), ...q[i], r);
+    if (q.length < 3) { this.add(...q[0], ...q.at(-1), r, material); return; }
+    for (let i = e.open ? 1 : 0; i < q.length; i++) this.add(...q.at(i - 1), ...q[i], r, material);
   }
 
-  addAlong({ s0, s1, side = 1, lateral, height = 1 }) {
+  addAlong({ s0, s1, side = 1, lateral, height = 1 }, material) {
     if (!this.course || height < 0.25) return;                 // a kerb is no obstacle
     const n = Math.max(1, Math.round((s1 - s0) / 3)), p = {}; let x = 0, z = 0;
     for (let i = 0; i <= n; i++) {
       this.course.at(s0 + (s1 - s0) * i / n, p); const l = side * (Math.abs(lateral) + 0.1), x1 = p.x - p.tz * l, z1 = p.z + p.tx * l;
-      if (i) this.add(x, z, x1, z1, 0.1);
+      if (i) this.add(x, z, x1, z1, 0.1, material);
       x = x1; z = z1;
     }
   }
@@ -64,7 +102,7 @@ export class Solids {
 // Missing files are fine: the course is then only bounded by its own limits.
 export async function loadSolids(course, base = 'assets/course/', files = SOLID_FILES) {
   const solids = new Solids(course);
-  for (const json of await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null))))
-    if (json) solids.addJson(json);
+  const data = await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null)));
+  data.forEach((json, i) => { if (json) solids.addJson(json, files[i]); });
   return solids;
 }

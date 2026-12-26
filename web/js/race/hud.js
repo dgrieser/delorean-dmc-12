@@ -8,7 +8,7 @@ const RPM_MAX = 7, RED = 6, A0 = 222, A1 = -42;               // thousand rpm; d
 const GEARS = ['R', 'N', '1', '2', '3', '4', '5'];
 const PLACES = ['Viaduct', 'Bad Oberdorf'];                    // what begins where the first and the second sector end
 const HINTS = {
-  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>H</b> horn, <b>Esc</b> pause',
+  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
   pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>Y</b> camera, <b>LB</b> look back, <b>View</b> back to the road',
   touch: 'Left thumb steers, right thumb accelerates and brakes. The car changes gear by itself.',
 };

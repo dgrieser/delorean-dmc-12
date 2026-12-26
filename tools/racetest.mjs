@@ -2,7 +2,7 @@
 //   node tools/racetest.mjs [name ...]      exit code 1 on failure
 import fs from 'node:fs';
 import { Course } from '../web/js/race/course.js';
-import { RaceCar } from '../web/js/race/physics.js';
+import { RaceCar, engineTorque } from '../web/js/race/physics.js';
 import { Driver, dice, raceLine } from '../web/js/race/rivals.js';
 import { RaceGame } from '../web/js/race/game.js';
 import { Solids, SOLID_FILES } from '../web/js/race/solids.js';
@@ -13,7 +13,7 @@ const bin = f => { const b = fs.readFileSync(new URL(f, base)); return b.buffer.
 const json = f => JSON.parse(fs.readFileSync(new URL(f, base)));
 const course = new Course(json('line.json'), new Float32Array(bin('line.bin')), json('ground.json'), new Uint16Array(bin('ground.bin')));
 const solids = new Solids(course);
-for (const f of SOLID_FILES) if (fs.existsSync(new URL(f, base))) solids.addJson(json(f)); else console.log(`(no ${f} yet)`);
+for (const f of SOLID_FILES) if (fs.existsSync(new URL(f, base))) solids.addJson(json(f), f); else console.log(`(no ${f} yet)`);
 
 // an endless wide road for measurements
 class Flat {
@@ -45,16 +45,18 @@ tests.rest = () => {
 };
 
 tests.figures = () => {
+  between(engineTorque(2750), 207, 209, 'peak torque in Nm');
+  between(engineTorque(5500) * 5500 * 2 * Math.PI / (60 * 745.7), 129, 131, 'net horsepower at 5500 rpm');
   const c = new RaceCar(new Flat()); let t = 0; const at = {}, gears = [];
   while (t < 70) { c.step(DT, { throttle: 1 }); t += DT; for (const v of [60, 96.56, 100, 160, 200]) if (c.speed * 3.6 > v) at[v] ??= t; if (gears.at(-1) !== c.gear) gears.push(c.gear); if (c.pose.x > 402.3) at.quarter ??= t; }
-  between(at[96.56], 5.4, 6.3, '0-60 mph in s (prototype: 5.8)', 2); between(at[100], 5.7, 6.8, '0-100 km/h in s', 2);
-  between(at.quarter, 14, 15.2, 'quarter mile in s', 2); between(c.speed * 3.6, 215, 240, 'top speed in km/h');
+  between(at[96.56], 9.4, 10.8, '0-60 mph in s (Road & Track: 10.5)', 2); between(at[100], 9.8, 11.6, '0-100 km/h in s', 2);
+  between(at.quarter, 17.0, 18.5, 'quarter mile in s (Road & Track: 17.9)', 2); between(c.speed * 3.6, 175, 205, 'top speed in km/h');
   ok(gears.join('') === '12345', `gears in order: ${gears.join(' ')}`);
-  for (const [v, a, b] of [[50, 8, 11.5], [100, 34, 42], [200, 135, 165]]) { c.reset(100, 0, v / 3.6); const x = c.pose.x; while (c.speed > 0.4) c.step(DT, { brake: 1 }); between(c.pose.x - x, a, b, `braking from ${v} km/h in m`); }
+  for (const [v, a, b] of [[50, 11, 15], [96.56, 44, 51], [128.75, 74, 86]]) { c.reset(100, 0, v / 3.6); const x = c.pose.x; while (c.speed > 0.4) c.step(DT, { brake: 1 }); between(c.pose.x - x, a, b, `braking from ${v} km/h in m`); }
   let most = 0; for (const v of [12, 20, 30]) { c.reset(5000, 0, v); let sum = 0; for (let i = 0; i < 150; i++) { c.step(DT, { steer: 1, throttle: c.speed < v ? 0.6 : 0.05 }); if (i > 90) sum += Math.abs(c.latAccel) / 60; } most = Math.max(most, sum / G); }
-  between(most, 0.95, 1.12, 'lateral grip in g', 2);
+  between(most, 0.73, 0.83, 'lateral grip in g (Road & Track: 0.772)', 2);
   // up the steepest part of the climb, and down it with the foot off
-  const up = new RaceCar(new Flat(0.118)); for (let i = 0; i < 60 * 12; i++) up.step(DT, { throttle: 1 }); between(up.speed * 3.6, 90, 170, 'after 12 s uphill at 11.8 % in km/h');
+  const up = new RaceCar(new Flat(0.118)); for (let i = 0; i < 60 * 12; i++) up.step(DT, { throttle: 1 }); between(up.speed * 3.6, 72, 90, 'after 12 s uphill at 11.8 % in km/h');
   const down = new RaceCar(new Flat(-0.118)); down.reset(100, 0, 14); let g = ''; for (let i = 0; i < 60 * 15; i++) { down.step(DT, {}); g = down.gear; }
   const free = Math.sqrt(14 ** 2 + 2 * 0.118 * G * (down.pose.x - 100)); between(down.speed / free, 0.5, 0.85, `engine braking downhill (gear ${g}): speed against free rolling`, 2);
 };
@@ -67,7 +69,7 @@ tests.handling = () => {
   ok(Math.abs(drift(c)) < 1.5 && Math.abs(c.yawRate) < 0.05, 'and it catches itself with the hands off');
   between(play(12, 3, () => ({ steer: 1, throttle: 1 })), 3, 20, 'full throttle out of a hairpin: slide in degrees');
   between(play(45, 6, t => ({ steer: Math.floor(t / 0.6) % 2 ? 1 : -1, throttle: 1 })), 0, 22, 'wild slalom at 160 km/h: never spins');
-  between(play(40, 5.5, () => ({ steer: 1, brake: 1 })), 0, 22, 'full brake and full lock at 144 km/h: never spins');
+  between(play(40, 6.5, () => ({ steer: 1, brake: 1 })), 0, 22, 'full brake and full lock at 144 km/h: never spins');
   ok(c.speed < 1, 'and stops');
 };
 
@@ -85,12 +87,13 @@ tests.reverse = () => {
   const c = new RaceCar(new Flat()); c.reset(100, 0, 10); let t = 0, stop = 0;
   while (c.gear !== 'R' && t < 6) { c.step(DT, { brake: 1 }); t += DT; if (c.speed < 0.5 && !stop) stop = t; }
   between(t - stop, 0.35, 0.8, 'reverse engages after standing on the brake for s', 2);
-  for (let i = 0; i < 50; i++) c.step(DT, { brake: 1 }); between(-c.speed * 3.6, 8, 32, 'backwards in km/h'); ok(c.throttle > 0.3 && c.brake < 0.05, 'the brake key works the throttle');
+  for (let i = 0; i < 75; i++) c.step(DT, { brake: 1 }); between(-c.speed * 3.6, 8, 32, 'backwards in km/h'); ok(c.throttle > 0.3 && c.brake < 0.05, 'the brake key works the throttle');
   for (let i = 0; i < 150; i++) c.step(DT, { throttle: 1 }); ok(c.speed > 3 && c.gear === '1', 'throttle leaves reverse');
 };
 
 // nothing solid may stand on the asphalt (the straw in the hairpins stands right beside it), and what the scenery tools write must be understood
 tests.solids = () => {
+  ok(solids.materials.length * 5 === solids.list.length && ['stone', 'wood', 'metal', 'straw', 'hedge'].every(m => solids.materials.includes(m)), 'each solid carries its contact material');
   const L = solids.list, bad = []; let near = 0, least = 99, where = 0;
   for (let k = 0; k < L.length; k += 5) for (let i = 0, m = Math.ceil(Math.hypot(L[k + 2] - L[k], L[k + 3] - L[k + 1])) || 1; i <= m; i++) {
     const q = course.locate(L[k] + (L[k + 2] - L[k]) * i / m, L[k + 1] + (L[k + 3] - L[k + 1]) * i / m, undefined, {}), off = Math.abs(q.lateral) - course.at(q.s).half - L[k + 4];
@@ -102,7 +105,7 @@ tests.solids = () => {
 
 // a full lap by the computer drivers, alone on the road
 const lap = level => {
-  const c = new RaceCar(course, { ai: true, hz: 60, solids }), d = new Driver(c, course, { level, random: dice(5) }); c.power = d.power;
+  const c = new RaceCar(course, { ai: true, hz: 60, solids }), d = new Driver(c, course, { level, random: dice(5) });
   let t = 0, dist = 0, s = c.s, off = 0, hit = 0, top = 0, hunts = 0, last = c.gear, was = '', since = 9, light = 0;
   while (dist < course.n && t < 900) {
     c.step(DT, d.drive(DT, [c], t)); t += DT; const ds = c.s - s; s = c.s; dist += ds < -3000 ? ds + course.n : ds > 3000 ? ds - course.n : ds;
@@ -114,7 +117,7 @@ const lap = level => {
 tests.laps = () => {
   let before = 999;
   for (const level of ['easy', 'medium', 'hard']) {
-    const r = lap(level); between(r.t, 235, 365, `${level}: ${mmss(r.t)}, top speed ${(r.top * 3.6).toFixed(0)} km/h, lap in s`);
+    const r = lap(level); between(r.t, 300, 400, `${level}: ${mmss(r.t)}, top speed ${(r.top * 3.6).toFixed(0)} km/h, lap in s`);
     ok(r.off < 0.6 && !r.hit, `  stays on the road: at most ${r.off.toFixed(2)} m beyond the edge, impact ${r.hit.toFixed(2)}`); ok(r.hunts <= 2, `  gears taken back: ${r.hunts}`);
     ok(r.t < before - 5, '  faster than the level below'); before = r.t;
   }
@@ -184,8 +187,8 @@ tests.rules = () => {
   g.player.reset(1000); g.player._yaw += Math.PI; let ev = go(4, { throttle: 0.5 }); ok(ev.some(e => e.type === 'wrongway' && e.on) && g.wrongWay, 'wrong way is told');
   g.resetPlayer(); ev = go(1, { throttle: 1 }); ok(!g.wrongWay && g.player.speed > 5 && Math.abs(g.player.lateral) < 1, 'a reset puts the car back in driving direction');
   // stuck in a wall
-  const wall = new Solids(); const p = course.at(4300); wall.add(p.x - p.tz * -6, p.z + p.tx * -6, p.x - p.tz * 6, p.z + p.tx * 6, 0.3); const old = g.player.solids; g.player.solids = wall;
-  g.player.reset(4270, 0, 15); ev = go(9, { throttle: 1 }); ok(ev.some(e => e.type === 'impact' && e.strength > 0.5) && Math.abs(g.player.s - 4300) < 25, `into a wall: impact ${Math.max(...ev.filter(e => e.type === 'impact').map(e => e.strength)).toFixed(2)}`);
+  const wall = new Solids(); const p = course.at(4300); wall.add(p.x - p.tz * -6, p.z + p.tx * -6, p.x - p.tz * 6, p.z + p.tx * 6, 0.3, 'wood'); const old = g.player.solids; g.player.solids = wall;
+  g.player.reset(4270, 0, 15); ev = go(9, { throttle: 1 }); ok(ev.some(e => e.type === 'impact' && e.material === 'wood' && e.strength > 0.5) && Math.abs(g.player.s - 4300) < 25, `into a wall: impact ${Math.max(...ev.filter(e => e.type === 'impact').map(e => e.strength)).toFixed(2)}`);
   ok(g.stuck || Math.abs(g.player.speed) > 1, `a reset is offered, or the car has freed itself (${g.stuck})`); g.player.solids = old;
   // across the meadow from one leg to the other, wherever they come close
   let most = 0, tried = 0, crossed = 0;

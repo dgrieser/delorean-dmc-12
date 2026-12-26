@@ -33,11 +33,11 @@ class Fleet {
     return m;
   }
   begin() { this.count = 0; }
-  put(matrix, livery, brake = 0, reverse = 0, lights = 1) {
+  put(matrix, wheel, brake = 0, reverse = 0, lights = 1) {
     if (this.count >= this.max) return;
     matrix.toArray(this.matrix.array, this.count * 16);
     const a = this.look.array, i = this.count++ * 4;
-    a[i] = livery; a[i + 1] = brake; a[i + 2] = reverse; a[i + 3] = lights;
+    a[i] = wheel; a[i + 1] = brake; a[i + 2] = reverse; a[i + 3] = lights;
   }
   end() {
     for (const m of this.meshes) { m.count = this.count; m.visible = this.count > 0; }
@@ -69,8 +69,7 @@ export class Garage {
     for (const [level, max] of lite ? [['B', 2], ['C', CARS], ['D', CARS]] : [['A', 1], ['B', CARS], ['C', CARS], ['D', CARS]]) {
       const g = part => geo[`${level}_${part}`];
       if (g('steel')) brush(g('steel'));
-      const paint = level === (lite ? 'B' : 'A') ? withWipers(g('paint'), car) : g('paint');
-      add(level, max, [['steel', g('steel'), looks.steel], ['paint', paint, looks.paint], ['lens', g('lens'), looks.lens], ['beam', g('beam'), looks.beam], ['glass', g('glass'), looks.glass, 6]].map(p => [level + '_' + p[0], ...p.slice(1)]));
+      add(level, max, [['steel', g('steel'), looks.steel], ['paint', g('paint'), looks.paint], ['lens', g('lens'), looks.lens], ['beam', g('beam'), looks.beam], ['glass', g('glass'), looks.glass, 6]].map(p => [level + '_' + p[0], ...p.slice(1)]));
       if (g('wheelF')) for (const axle of 'FR') add(level + axle, max * 2, [[level + '_wheel' + axle, g('wheel' + axle), looks.paint]]);
     }
     for (const axle of 'FR') {
@@ -128,11 +127,19 @@ export class Garage {
     this.on = true; this.inside = null; this.states.clear();
     for (const l of Object.values(lamps.spill || {})) { keep.lights.push(l); l.visible = false; }
     if (env.contact) env.contact.mesh.visible = false;
+    // Keep the moving blades visible even when the cockpit is culled.
+    // The original model has an offset between its body and carRoot.
+    const blades = car.wipers.group;
+    keep.wiperIndex = car.body.children.indexOf(blades);
+    blades.updateMatrix();
+    keep.wiperLocal = blades.matrix.clone();
+    this.ctx.carRoot.attach(blades);
     // from the seat a pane mirrors the dark cabin, not the sky: little of the surroundings on glass
     const seen = new Set();
     for (const { o, index, hide, mirror } of this.seat) {
       keep.meshes.push([o, o.castShadow, o.visible, o.geometry.index, o.layers.mask]);
       o.castShadow = false;
+      if (o.name.startsWith('wiper_')) continue;
       if (hide) o.visible = false;
       if (index) o.geometry.index = index;
       if (mirror) o.layers.set(MIRRORS);
@@ -148,6 +155,13 @@ export class Garage {
     if (!this.on) return;
     const { car, env } = this.ctx, keep = this.keep;
     this.on = false; car.root.visible = true;
+    const blades = car.wipers.group;
+    car.body.add(blades);
+    keep.wiperLocal.decompose(blades.position, blades.quaternion, blades.scale);
+    blades.updateMatrix();
+    // Object3D.add appends. Restore the demo's traversal order too.
+    const children = car.body.children;
+    children.splice(keep.wiperIndex, 0, children.pop());
     for (const l of keep.lights) l.visible = true;
     if (env.contact) env.contact.mesh.visible = keep.contact;
     for (const [o, cast, visible, index, layers] of keep.meshes) { o.castShadow = cast; o.visible = visible; o.geometry.index = index; o.layers.mask = layers; }
@@ -158,7 +172,7 @@ export class Garage {
   // the race's view of a car that game.js knows nothing about: wheel turn, lamps, level of detail
   state(car, i) {
     let s = this.states.get(car);
-    if (!s) this.states.set(car, s = { livery: car.livery ?? i, turn: [i, i + 1, i + 2, i + 3], brake: 0, level: '', dist: 0, matrix: new THREE.Matrix4() });
+    if (!s) this.states.set(car, s = { turn: [i, i + 1, i + 2, i + 3], brake: 0, level: '', dist: 0, matrix: new THREE.Matrix4() });
     return s;
   }
 
@@ -185,7 +199,7 @@ export class Garage {
       // a little further out before it changes back, or a car at the limit would flicker
       const near = me ? 1e9 : (lite ? 7 : view.inside ? 11 : 17) + (s.level === 'B' ? 2 : 0), mid = (lite ? 55 : 95) + (s.level === 'C' ? 6 : 0);
       const level = s.level = me ? (lite ? 'B' : 'A') : ahead && d < near && F.B.count < F.B.max ? 'B' : d < mid ? 'C' : 'D';
-      F[level].put(s.matrix, s.livery, s.brake, car.gear === 'R' ? 1 : 0, 1);
+      F[level].put(s.matrix, 0, s.brake, car.gear === 'R' ? 1 : 0, 1);
       if (level === 'A' || level === 'B') this.wheels(car, s, level, moving);
     }
     for (const k in F) F[k].end();
@@ -210,8 +224,8 @@ export class Garage {
       const angle = k > 1 || !R ? 0 : Math.sign(steer) * Math.atan(BASE / (R + (right === steer > 0 ? -1 : 1) * TRACK / 2));      // the inner wheel turns further
       Q.setFromEuler(E.set(0, (right ? Math.PI : 0) - angle, s.turn[k] * (right ? -1 : 1), 'YXZ'));
       W.compose(P.set(at.x, at.y + clamp(w?.travel ?? 0, -0.09, 0.09), at.z), Q, ONE).premultiply(s.matrix);
-      this.fleets[level + axle].put(W, 100 + s.livery);
-      if (blur > 0.01) this.fleets['blur' + axle]?.put(W, 100, blur);
+      this.fleets[level + axle].put(W, 1);
+      if (blur > 0.01) this.fleets['blur' + axle]?.put(W, 1, blur);
     }
   }
 }
@@ -253,35 +267,6 @@ function join(list) {
   for (const p of pos) { all.set(p, o); o += p.length; }
   g.setAttribute('position', new THREE.BufferAttribute(all, 3)); g.setIndex(idx);
   return g;
-}
-
-// The wipers are built by the page itself (wipers.js): copy them in, parked.
-function withWipers(g, car) {
-  const parts = [], toBody = new THREE.Matrix4(), N = new THREE.Matrix3(), v = new THREE.Vector3();
-  car.root.updateMatrixWorld(true);
-  const inv = car.body.matrixWorld.clone().invert();
-  car.wipers?.group.traverse(o => { if (o.isMesh && o.geometry.index) parts.push(o); });
-  if (!parts.length) return g;
-  const n0 = g.attributes.position.count, n = parts.reduce((a, o) => a + o.geometry.attributes.position.count, n0), idx = [...g.index.array];
-  const grow = (name, size, Type) => { const a = new Type(n * size); a.set(g.attributes[name].array); return a; };
-  const pos = grow('position', 3, Float32Array), nor = grow('normal', 3, Float32Array), uv = grow('uv', 2, Float32Array), tint = grow('tint', 3, Uint8Array), surf = grow('surf', 4, Uint8Array);
-  let k = n0;
-  for (const o of parts) {
-    const G = o.geometry, C = G.attributes.color, c = o.material.color;
-    toBody.multiplyMatrices(inv, o.matrixWorld); N.getNormalMatrix(toBody);
-    for (const i of G.index.array) idx.push(i + k);
-    for (let i = 0; i < G.attributes.position.count; i++, k++) {
-      v.fromBufferAttribute(G.attributes.position, i).applyMatrix4(toBody).toArray(pos, k * 3);
-      v.fromBufferAttribute(G.attributes.normal, i).applyMatrix3(N).normalize().toArray(nor, k * 3);
-      uv[k * 2] = 268 / 1024; uv[k * 2 + 1] = 524 / 1024;
-      [c.r * (C ? C.getX(i) : 1), c.g * (C ? C.getY(i) : 1), c.b * (C ? C.getZ(i) : 1)].forEach((x, j) => { tint[k * 3 + j] = 255 * x ** (1 / 2.2); });
-      surf[k * 4] = 255 * o.material.roughness; surf[k * 4 + 1] = 0; surf[k * 4 + 2] = 255; surf[k * 4 + 3] = 0;
-    }
-  }
-  const out = new THREE.BufferGeometry();
-  for (const [name, a, size, norm] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['tint', tint, 3, true], ['surf', surf, 4, true]]) out.setAttribute(name, new THREE.BufferAttribute(a, size, !!norm));
-  out.setIndex(idx); out.boundingSphere = g.boundingSphere;
-  return out;
 }
 
 // The averaged wheel of wheel-blur.js with a sixth of its triangles.

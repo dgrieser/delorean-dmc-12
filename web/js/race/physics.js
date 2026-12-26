@@ -1,10 +1,10 @@
-// The DeLorean in race trim: engine of the Legend Industries twin-turbo prototypes (1981, about 200 hp,
-// 0-60 mph in 5.8 s reported) in front of the standard five gears, an automatic shift, stiffer springs and wider tyres.
+// Stock PRV V6, five-speed transaxle with automated clutch and gear selection.
 // Four tyres with slip angles and combined grip stand on course.surface() through springs and
 // dampers; traction control, ABS and gentle stability help are always on.
 //
 // Signs: x east, y up, z south. Heading: forward = (cos yaw, 0, -sin yaw), so yaw grows to the left.
 // Everything the driver sees is positive to the right: steer, lateral, roll (right side down).
+import { IDLE_HOT as IDLE, LIMIT } from '../sim.js';
 import { VERGE } from './course.js';
 
 const RUB = 0.4, COST = 1.2;                                 // friction along walls; share of the speed a hit at 50 km/h takes off
@@ -19,7 +19,7 @@ const MID = BASE / 2 - B;                                   // the car's origin 
 const HCG = 0.48;
 const PX = [A, A, -B, -B], PZ = [-0.795, 0.795, -0.794, 0.794];                  // wheels: FL, FR, RL, RR
 const REST = [B, B, A, A].map(l => MASS * G * l / BASE / 2);                     // their loads at rest
-const SPRING = [38e3, 38e3, 66e3, 66e3], DAMP = [2900, 2900, 5000, 5000], ROLLBAR = [14e3, 8e3];
+const SPRING = [30e3, 30e3, 49e3, 49e3], DAMP = [2500, 2500, 4200, 4200], ROLLBAR = [14e3, 8e3];
 const DROOP = 0.09, BUMP = 0.075;                           // spring travel until a wheel hangs free, until the stop
 export const BODY = { half: 0.93, circles: [1.2, 0, -1.2], length: 4.27, width: 1.86 };   // outline for contacts: three circles
 
@@ -36,28 +36,28 @@ export function collide(a, b) {
   const ax = ac * la - nx * BODY.half, az = -as * la - nz * BODY.half, bx = bc * lb + nx * BODY.half, bz = -bs * lb + nz * BODY.half;
   a._x += nx * deep / 2; a._z += nz * deep / 2; b._x -= nx * deep / 2; b._z -= nz * deep / 2;
   const vx = a.vx + a.yawRate * az - b.vx - b.yawRate * bz, vz = a.vz - a.yawRate * ax - b.vz + b.yawRate * bx, vn = vx * nx + vz * nz;
-  a._mark(ax, az, nx, nz); b._mark(bx, bz, -nx, -nz);
   if (vn >= 0) return 0;
   const ta = az * nx - ax * nz, tb = bz * nx - bx * nz, j = -1.15 * vn / (2 / MASS + (ta * ta + tb * tb) / IZ);
   const vt = -vx * nz + vz * nx, f = -clamp(vt * MASS / 4, -0.15 * j, 0.15 * j), jx = nx * j - nz * f, jz = nz * j + nx * f;
   // a nudge pushes sideways more than it spins, or every touch would end a race
   a.push(ax * 0.55, az * 0.55, jx, jz); b.push(bx * 0.55, bz * 0.55, -jx, -jz);
   const hard = Math.min(1, -vn / 13.9), rub = clamp(Math.abs(vt) / 12, 0, 1);
-  a.impact = Math.max(a.impact, hard); b.impact = Math.max(b.impact, hard); a.scrape = Math.max(a.scrape, rub); b.scrape = Math.max(b.scrape, rub);
+  a._mark(ax, az, nx, nz, hard, rub, 'car', b);
+  b._mark(bx, bz, -nx, -nz, hard, rub, 'car', a);
   return hard;
 }
 // --- tyres: grip on asphalt, slip angle at full grip, shape of the curve beyond it
-const GRIP = [1.13, 1.13, 1.13, 1.13], PEAK = [0.145, 0.145, 0.128, 0.128], SHAPE = 1.38;
+const GRIP = [0.84, 0.84, 0.84, 0.84], PEAK = [0.145, 0.145, 0.128, 0.128], SHAPE = 1.38;
 const STIFF = PEAK.map(p => Math.tan(Math.PI / 2 / SHAPE) / p);
 const SURFACE = { road: { grip: 1, roll: 0.014 }, verge: { grip: 0.7, roll: 0.05 }, ground: { grip: 0.5, roll: 0.12 } };
-const CDA = 0.338 * 1.80, AIR = 1.18;
+const CDA = 0.36 * 1.85, AIR = 1.18;
 // --- drive train
 const RATIO = [-3.1818, 3.364, 2.059, 1.381, 1.057, 0.8205], NAMES = ['R', '1', '2', '3', '4', '5'];
-const FINAL = 3.44, RT = 0.299, EFF = 0.91, IDLE = 900, REDLINE = 6050, LIMIT = 6400;
+const FINAL = 3.44, RT = 0.32, EFF = 0.83, REDLINE = 5850;
 const RPM = 60 / (2 * Math.PI) / RT * FINAL;                // engine speed per m/s and gear ratio
-const BASE_TQ = [[600, 120], [1000, 160], [1500, 182], [2000, 198], [2750, 208], [3500, 203], [4500, 186], [5500, 171], [6000, 152], [6500, 120]];
-const TURBO_TQ = [[600, 0], [1600, 10], [2200, 46], [3000, 92], [4000, 108], [5000, 97], [5500, 90], [6000, 78], [6500, 40]];
-const SHIFT = 0.15, LOCK = 0.62;
+// Net torque in Nm. 208 Nm at 2750 rpm and 130 SAE hp at 5500 rpm.
+const BASE_TQ = [[600, 120], [1000, 160], [1500, 182], [2000, 198], [2750, 208], [3500, 203], [4500, 186], [5500, 168.3], [6000, 152], [6500, 120]];
+const SHIFT = 0.34, LOCK = 0.62;
 // the player's hands: how fast they turn the wheel and let go (1/s), pull towards the road with the hands off and with a key
 // held into the bend (m/s2), seconds they look ahead, how firmly they line the car up and how hard at most (m/s2), share of a missing yaw rate they add,
 // extra angle for whoever keeps the wheel on the stop: enough to bring the tail round under power
@@ -68,7 +68,7 @@ function table(t, x) {
   return t[t.length - 1][1];
 }
 export const lockAt = u => Math.min(LOCK, BASE * G * 1.02 / Math.max(u * u, 1) + 0.118);
-export const engineTorque = (rpm, boost = 1) => table(BASE_TQ, rpm) + boost * table(TURBO_TQ, rpm);
+export const engineTorque = rpm => table(BASE_TQ, rpm);
 
 // How far the car's side may leave the asphalt, per metre of the lap (left, right): up to 12 m of
 // meadow, less where the ground falls or climbs steeply, only the footway on the viaduct.
@@ -106,12 +106,12 @@ export function roomBeside(course) {
  *                roll + = right side down: rotation.set(roll, yaw, pitch, 'YZX')
  *   speed        m/s along the car, vx, vz m/s in the world, yawRate rad/s (+ = left)
  *   accel        m/s2 along the car, latAccel m/s2 (+ = left turn)
- *   rpm, gear ('R', 'N', '1'..'5'), boost 0..1, shifting (true while the clutch is open), limiter
+ *   rpm, gear ('R', 'N', '1'..'5'), shifting (true while the clutch is open), limiter
  *   throttle, brake   the pedals as the car uses them (in reverse the brake key works the throttle)
  *   steer        road wheel angle in rad (+ = right)
  *   slip 0..1    squeal of the tyres; offroad 0..1; s, lateral  place on the course
  *   impact       strength of a hit during the last step() (0 = none, 1 = into a wall at 50 km/h), scrape 0..1,
- *   hit { x, y, z, nx, nz }  where the last contact was (n points to the car)
+ *   hit { x, y, z, nx, nz, material, car }  where the last contact was (n points to the car)
  *   wheels[4]    front left, front right, rear left, rear right: { x, y, z  the contact on the ground,
  *                slip 0..1, kind 'road' | 'verge' | 'ground', travel  metres the wheel has moved up
  *                in the body, load N, air  true while it hangs free }
@@ -121,9 +121,8 @@ export class RaceCar {
     this.course = course; this.ai = ai; this.h = 1 / hz; this.name = name; this.solids = solids;
     this.pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
     this.wheels = PX.map(() => ({ x: 0, y: 0, z: 0, slip: 0, kind: 'road', travel: 0, load: 0, air: false }));
-    this.hit = { x: 0, y: 0, z: 0, nx: 0, nz: 0 };
+    this.hit = { x: 0, y: 0, z: 0, nx: 0, nz: 0, material: 'stone', car: null };
     this.hold = false;             // clutch open, brakes on: the grid. The engine can be revved
-    this.power = 1; this.grip = 1; // for the rules: help or handicap for a rival
     this.ghost = 0;                // seconds without contact to other cars, after a reset
     this.resets = 0;
     this._w = PX.map(() => ({ y: 0, py: 0, comp: 0, grip: 1, roll: 0, kind: 'road', x: 0, z: 0, slip: 0, fy: 0, fx: 0 }));
@@ -143,17 +142,18 @@ export class RaceCar {
     this._y = p.y - p.bank * lateral - MID * p.grade; this._vy = speed * p.grade;
     this.vx = c * speed; this.vz = -sn * speed; this.yawRate = 0;
     this.speed = speed; this.accel = this.latAccel = 0;
-    this._gear = 1; this._rev = false; this._revT = 0; this._shift = 0; this._since = 9; this._sport = 1; this._coast = 0;
+    this._gear = 1; this._rev = false; this._revT = 0; this._shift = 0; this._since = 9; this._sport = 1; this._coast = this._kick = 0;
     if (speed) while (this._gear < 5 && speed * RPM * RATIO[this._gear] > 4800) this._gear++;
-    this.gear = NAMES[this._gear]; this.rpm = Math.max(IDLE, speed * RPM * RATIO[this._gear]); this.boost = 0;
+    this.gear = NAMES[this._gear]; this.rpm = Math.max(IDLE, speed * RPM * RATIO[this._gear]);
     this.throttle = this.brake = this.steer = 0; this._st = this._stop = this._held = this._way = this._swing = 0; this._stuck = 0; this._touch = 9;
     this.slip = this.offroad = this.impact = this.scrape = 0; this.shifting = this.limiter = false;
+    this.hit.car = null; this.scrapeMaterial = null;
     this._acc = this._side = 0; this._off = 0; this.resets++;
     this._ground(true); this._keep(); this._publish(1);
   }
 
   step(dt, input) {
-    this.impact = 0; this.scrape = Math.max(0, this.scrape - dt * 6);
+    this.impact = 0; this.hit.car = null; this.scrape = Math.max(0, this.scrape - dt * 6);
     this.ghost = Math.max(0, this.ghost - dt);
     this._acc = Math.min(this._acc + dt, 0.1);
     const v0 = this.speed, t0 = this._acc;
@@ -199,7 +199,7 @@ export class RaceCar {
     for (let i = 0; i < 4; i++) {
       const q = W[i], front = i < 2, C = front ? cd : 1, S = front ? sd : 0;
       const wu = u + w * PZ[i], wv = v - w * PX[i], lu = wu * C + wv * S, lv = -wu * S + wv * C;
-      const load = q.f, most = GRIP[i] * this.grip * q.grip * load * (1 - 0.07 * (load / 3360 - 1));
+      const load = q.f, most = GRIP[i] * q.grip * load * (1 - 0.07 * (load / 3360 - 1));
       let fx = 0, fy = 0, use = 0;
       if (most > 1) {
         const a = Math.atan(lv / Math.max(Math.abs(lu), 3.2)), lat = Math.min(1, Math.abs(a) / PEAK[i]);
@@ -257,7 +257,7 @@ export class RaceCar {
       let y = o.y; const k = SURFACE[o.kind];
       // turf is not a table
       if (o.kind !== 'road') y += (Math.sin(x * 1.9 + z * 0.7) + Math.sin(z * 2.3 - x * 0.9)) * (o.kind === 'verge' ? 0.006 : 0.014);
-      q.py = first ? y : q.y; q.y = y; q.x = x; q.z = z; q.kind = o.kind; q.grip = k.grip; q.roll = k.roll;
+      q.py = first ? y : q.y; q.y = y; q.x = x; q.z = z; q.kind = o.kind; q.s = o.s; q.paved = o.paved; q.grip = k.grip; q.roll = k.roll;
       off += o.kind === 'road' ? 0 : o.kind === 'verge' ? 0.12 : 0.25;
     }
     this._off = first ? off : this._off + (off - this._off) * Math.min(1, this.h * 12);
@@ -281,7 +281,7 @@ export class RaceCar {
     for (const l of BODY.circles) { const d = (this.lateral + l * rel) * side - wall; if (d > deep) { deep = d; at = l; } }
     if (deep > 0) {
       const nx = side * p.tz, nz = -side * p.tx, hard = p.zone === 1;
-      this._contact(at + MID, nx, nz, Math.min(deep, hard ? 1 : 0.12 + deep * 0.25), hard ? 0.12 : 0, RUB);
+      this._contact(at + MID, nx, nz, Math.min(deep, hard ? 1 : 0.12 + deep * 0.25), hard ? 0.12 : 0, RUB, hard ? 'stone' : 'earth');
     }
     // the meadow brakes more, the further out the car is
     const far = Math.abs(this.lateral) - p.half - 5;
@@ -289,13 +289,13 @@ export class RaceCar {
 
     const cell = this.solids?.near(this._x, this._z), L = this.solids?.list;
     if (cell) for (const l of BODY.circles) {
-      let best = 0, nx = 0, nz = 0, end = -1;
+      let best = 0, nx = 0, nz = 0, end = -1, solid = -1;
       const cx = this._x + c * (l + MID), cz = this._z - sn * (l + MID);
       for (const id of cell) {
         const k = id * 5, ax = L[k], az = L[k + 1], ex = L[k + 2] - ax, ez = L[k + 3] - az, ll = ex * ex + ez * ez;
         const t = ll ? clamp(((cx - ax) * ex + (cz - az) * ez) / ll, 0, 1) : 0, dx = cx - ax - ex * t, dz = cz - az - ez * t;
         const d2 = dx * dx + dz * dz, r = L[k + 4] + BODY.half;
-        if (d2 < r * r) { const d = Math.sqrt(d2) || 1e-3, q = r - d; if (q > best) { best = q; nx = dx / d; nz = dz / d; end = t === 0 ? k : t === 1 ? k + 2 : -1; } }
+        if (d2 < r * r) { const d = Math.sqrt(d2) || 1e-3, q = r - d; if (q > best) { best = q; solid = id; nx = dx / d; nz = dz / d; end = t === 0 ? k : t === 1 ? k + 2 : -1; } }
       }
       if (!best) continue;
       // Straight into a post or the end of a rail or wall beside the road: the car glances off to the side it is on,
@@ -304,7 +304,7 @@ export class RaceCar {
         const there = (L[end + 1] - p.z) * p.tx - (L[end] - p.x) * p.tz, way = this.lateral > there ? 1 : -1;      // its place across the road
         nx = nx * 0.3 - way * p.tz; nz = nz * 0.3 + way * p.tx; const d = Math.hypot(nx, nz) || 1; nx /= d; nz /= d;
       }
-      this._contact(l + MID, nx, nz, best, 0.15, RUB);
+      this._contact(l + MID, nx, nz, best, 0.15, RUB, this.solids.materials[solid]);
     }
 
     // nose against a wall and the foot down: turn along the road, so that nobody has to give up
@@ -317,7 +317,7 @@ export class RaceCar {
   }
 
   // A contact `at` metres ahead of the centre of gravity, normal (nx, nz) towards the car.
-  _contact(at, nx, nz, deep, bounce, rub) {
+  _contact(at, nx, nz, deep, bounce, rub, material) {
     const c = Math.cos(this._yaw), sn = Math.sin(this._yaw), rx = c * at - nx * BODY.half, rz = -sn * at - nz * BODY.half;
     this._x += nx * deep; this._z += nz * deep;
     const vx = this.vx + this.yawRate * rz, vz = this.vz - this.yawRate * rx, vn = vx * nx + vz * nz;
@@ -329,16 +329,24 @@ export class RaceCar {
       this.push(rx, rz, nx * j, nz * j); this.push(rx * 0.3, rz * 0.3, tx * f, tz * f);
       const hard = -vn / 13.9;
       if (hard > 0.06) { const k = 1 - Math.min(0.45, hard * COST); const a = this.vx * nx + this.vz * nz, b = (this.vx * tx + this.vz * tz) * k; this.vx = nx * a + tx * b; this.vz = nz * a + tz * b; }
-      if (hard > 0.03) this.impact = Math.max(this.impact, Math.min(1, hard));
-      this.scrape = Math.max(this.scrape, clamp(Math.abs(vt) / 12, 0, 1));
+      this._mark(rx, rz, nx, nz, hard > 0.03 ? Math.min(1, hard) : 0, Math.min(1, Math.abs(vt) / 12), material);
       this._vr += (nx * sn + nz * c) * Math.min(2, -vn) * 0.12; this._vp += (nx * c - nz * sn) * Math.min(3, -vn) * 0.06;
     }
-    this._touch = 0; this._mark(rx, rz, nx, nz);
+    this._touch = 0;
   }
 
   // Impulse (jx, jz) in Ns at (rx, rz) from the centre of gravity.
   push(rx, rz, jx, jz) { this.vx += jx / MASS; this.vz += jz / MASS; this.yawRate = clamp(this.yawRate + (rz * jx - rx * jz) / IZ, -3, 3); }
-  _mark(rx, rz, nx, nz) { const k = this.hit; k.x = this._x + rx; k.z = this._z + rz; k.y = this._y + 0.45; k.nx = nx; k.nz = nz; }
+  // Several contacts can land in one frame. Keep the point and material of the
+  // strongest impact together, independent of the loudest sliding contact.
+  _mark(rx, rz, nx, nz, hard, rub, material, car = null) {
+    if (rub >= this.scrape) { this.scrape = rub; this.scrapeMaterial = material; }
+    if (hard < this.impact) return;
+    this.impact = hard;
+    const k = this.hit;
+    k.x = this._x + rx; k.z = this._z + rz; k.y = this._y + 0.45;
+    k.nx = nx; k.nz = nz; k.material = material; k.car = car;
+  }
 
   // --- driver's side
   _pedals(h, input) {
@@ -403,25 +411,25 @@ export class RaceCar {
   // Engine and gearbox. Returns the force at the driven wheels in N.
   _engine(h, au) {
     const thr = this.throttle, R = RATIO[this._gear], locked = au * RPM * Math.abs(R);
-    this._since += h; this.shifting = this._shift > 0;
-    const spool = thr * step01(1500, 3300, this.rpm);
-    this.boost += (spool - this.boost) * h * (spool > this.boost ? 2.6 : 7);
+    this._since += h;
     this.limiter = this.rpm > LIMIT;
     if (this.hold) {
+      this.shifting = false;
       const to = IDLE + thr * (4300 - IDLE);
       this.rpm += (to - this.rpm) * h * (to > this.rpm ? 6 : 2.4); this.gear = NAMES[1];
       return 0;
     }
     this._choose(h, locked, au);
+    this.shifting = this._shift > 0;
     this.gear = NAMES[this._gear];
     if (this._shift > 0) { this._shift -= h; this.rpm += (Math.max(IDLE, au * RPM * Math.abs(RATIO[this._gear])) - this.rpm) * Math.min(1, h * 22); return 0; }
-    const launch = IDLE + thr * 2700, slipping = locked < launch || this.speed * R < 0;          // the converter slips until the car has caught up
+    const launch = IDLE + thr * 1850, slipping = locked < launch || this.speed * R < 0;          // the clutch slips until the car has caught up
     const to = slipping ? launch : locked * (1 + 0.05 * Math.max(this._w[2].slip, this._w[3].slip));
     this.rpm += (to - this.rpm) * Math.min(1, h * (slipping ? 7 : 30));
     const drag = 9 + this.rpm / 1000 * 3.2 + (1 - thr) * this.rpm / 6000 * 26;
     const foot = 1 - (1 - thr) ** 1.5;                          // half the way is more than half the torque, as in most cars
-    let t = this.limiter ? -drag : engineTorque(this.rpm, this.boost) * foot * this.power - drag;
-    if (slipping) t = Math.max(0, t) * (1.7 - 0.7 * Math.min(1, locked / launch));
+    let t = this.limiter ? -drag : engineTorque(this.rpm) * foot - drag * (1 - foot);
+    if (slipping) t = Math.max(0, t);
     return t * R * FINAL * EFF / RT;
   }
 
@@ -431,6 +439,7 @@ export class RaceCar {
     if (this._gear === 0 || this._shift > 0) return;
     const thr = this.throttle, g = this._gear;
     this._sport += (Math.max(thr, this.brake) - this._sport) * h * (Math.max(thr, this.brake) > this._sport ? 8 : 0.22);
+    this._kick = thr > 0.9 ? this._kick + h : 0;
     this._coast = thr < 0.1 ? this._coast + h : 0;
     if (g < 5 && this._since > 0.35) {
       let up = 2700 + (REDLINE - 2700) * this._sport;
@@ -441,7 +450,7 @@ export class RaceCar {
     }
     if (g > 1 && this._since > 0.45) {
       const lower = locked * RATIO[g - 1] / RATIO[g];
-      let down = 1500 + 3300 * thr * thr;                                                            // kick-down
+      let down = 1500 + (this._kick > 0.30 ? 3950 : 3300) * thr * thr;                                                            // kick-down
       if (this.brake > 0.25) down = Math.max(down, 4300);                                            // changes down into the bend
       else if (this._coast > 1 && this.accel > 0.25) down = Math.max(down, 4000);                    // holds the car back downhill
       if (g === 2) down = Math.min(down, 3900);
@@ -463,7 +472,7 @@ export class RaceCar {
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i], g = this._w[i], hang = this._y + PX[i] * this._pitch - PZ[i] * this._roll - DROOP;
       w.x = mix(k[6 + i * 3], g.x); w.y = mix(k[7 + i * 3], g.y); w.z = mix(k[8 + i * 3], g.z);
-      w.slip = g.slip; w.kind = g.kind; w.load = g.f || 0; w.air = g.y < hang; w.travel = clamp(g.y - hang - DROOP, -DROOP, BUMP + 0.04);
+      w.slip = g.slip; w.kind = g.kind; w.s = g.s; w.paved = g.paved; w.load = g.f || 0; w.air = g.y < hang; w.travel = clamp(g.y - hang - DROOP, -DROOP, BUMP + 0.04);
     }
   }
 }

@@ -2,6 +2,7 @@
 // village beside it. Both are drawn in one call each: near pieces with every metre, far ones with few triangles.
 import * as THREE from 'three';
 import { fetchBinary } from '../fetchbin.js';
+import { WET } from '../wet.js';
 import { courseLit } from './light.js';
 import { VERGE } from './course.js';
 import { GROUND_GLSL, picture, strip } from './terrain.js';
@@ -199,11 +200,11 @@ function material(U, { frag, call, key, lite, defines = {} }) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, alphaToCoverage: true });
   m.defines = { ...m.defines, ...defines, ...(lite ? { GROUND_LITE: '' } : {}) };
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U, { uRoadWet: WET.uWet });
     sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad; vInfo = aInfo; vRight = aRight; vUp = normal;');
-    sh.fragmentShader = GROUND_GLSL + frag + sh.fragmentShader
-      .replace('#include <map_fragment>', `${call}( vCourse, cameraPosition, diffuseColor );`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roadRough;')
+    sh.fragmentShader = 'uniform vec4 uRoadWet;\n' + GROUND_GLSL + frag + sh.fragmentShader
+      .replace('#include <map_fragment>', `${call}( vCourse, cameraPosition, diffuseColor ); diffuseColor.rgb *= 1.0 - 0.32 * uRoadWet.x;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( roadRough, 0.33, uRoadWet.x );')
       .replace('#include <normal_fragment_maps>', NORMALS)
       .replace('#include <aomap_fragment>', `
         reflectedLight.directDiffuse *= mix( texture2D( tBake, ( vCourse.xz - uBakeRect.xy ) * uBakeRect.zw ).b, 1.0, smoothstep( uLive * 0.72, uLive * 0.95, distance( vCourse, cameraPosition ) ) );`);

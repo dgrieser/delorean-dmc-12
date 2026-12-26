@@ -376,6 +376,19 @@ export class Wipers {
     this.mode = m;
     if (m !== 'off') { this.running = true; this.wait = 0; }
   }
+  // The race borrows these blades, even when the parked car has no power.
+  // Restore their exact position before handing control back to the key.
+  borrow(mode) {
+    const saved = {};
+    for (const k of ['mode', 'powered', 'running', 'wait', 'phase', 'rate', 'motorLoad', 'sweep', 'washing', 'washCycles', 'spray', 'drag']) saved[k] = this[k];
+    this.washing = this.washCycles = this.spray = 0;
+    this.setMode(mode);
+    return () => {
+      Object.assign(this, saved);
+      for (const u of this.units) u.flex = u.flexV = 0;
+      this.place(true); this.place(true); // previous and current sweep coincide
+    };
+  }
   // spray for as long as it is held; the wipers join in and finish with three dry strokes
   wash(on) {
     this.washing = on ? 1 : 0;

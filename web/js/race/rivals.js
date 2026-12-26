@@ -10,9 +10,9 @@ const mix = (a, b, t) => a + (b - a) * t;
 // the field show, `range`: least and most grip that may come to, `near`: seconds the best may drive away before he waits
 // at the start and at the end of the race, `fade`: how much they tire until then, `chase`: seconds the field may fall behind before it tries harder.
 export const LEVELS = {
-  easy: { grip: 0.62, power: 0.90, slips: 40, react: 0.55, match: [1.05, 0.90], fade: 0.13, range: [0.20, 0.70], near: [6, 0.3], chase: 1.0 },
+  easy: { grip: 0.62, power: 0.94, slips: 40, react: 0.55, match: [1.05, 0.90], fade: 0.13, range: [0.20, 0.78], near: [6, 0.3], chase: 1.0 },
   medium: { grip: 0.80, power: 0.97, slips: 80, react: 0.3, match: [1.03, 0.92], fade: 0, range: [0.27, 0.90], near: [6, 0.9], chase: 0.8 },
-  hard: { grip: 0.96, power: 1.02, slips: 160, react: 0.18, match: [1.11, 0.99], fade: 0, range: [0.40, 1.0], near: [8, 2], chase: 0.6 },
+  hard: { grip: 0.96, power: 1, slips: 160, react: 0.18, match: [1.11, 0.99], fade: 0, range: [0.40, 1.0], near: [8, 2], chase: 0.6 },
 };
 export const RIVALS = ['L. Besler', 'M. Wechs', 'A. Haug', 'T. Scholl', 'K. Finkel'];
 
@@ -64,11 +64,11 @@ export function raceLine(course, edge = 1.2) {
   for (let i = 0; i < n; i++) { course.at(i, p); grade[i] = p.grade; bank[i] = p.bank; }
   for (let i = 0; i < n; i++) crest[i] = (grade[wrap(i + 5, n)] - grade[wrap(i - 5, n)]) / 10;
   for (let i = 0; i < n; i++) {
-    const k = Math.abs(kappa[i]), hold = G + G * bank[i] * Math.sign(kappa[i]), need = Math.max(k - crest[i], 1.5e-3);
+    const k = Math.abs(kappa[i]), hold = 0.76 * G + G * bank[i] * Math.sign(kappa[i]), need = Math.max(k - crest[i], 1.5e-3);
     speed[i] = Math.min(66, Math.sqrt(hold / need));
   }
   for (let turn = 0; turn < 2; turn++) for (let i = n - 1; i >= 0; i--) {
-    const v = speed[(i + 1) % n], load = G + v * v * crest[i], side = v * v * Math.abs(kappa[i]);
+    const v = speed[(i + 1) % n], load = 0.78 * G + v * v * crest[i], side = v * v * Math.abs(kappa[i]);
     const slow = Math.max(1.2, 0.86 * Math.sqrt(Math.max(0, load * load - side * side)) + G * grade[i]);
     speed[i] = Math.min(speed[i], Math.sqrt(v * v + 2 * slow));
   }
@@ -92,7 +92,7 @@ export class Driver {
   start(level = this.level, rank = 0.5) {
     this.level = level; const q = LEVELS[level], r = this.random;
     this.skill = q.grip * (1.05 - rank * 0.12 + (r() - 0.5) * 0.03); this.react = q.react * (0.5 + r());
-    this.power = q.power; this.pace = 1; this.rank = rank; this.mood = r() * 60;     // pace: factor on the skill, set by the game
+    this.throttleLimit = q.power; this.pace = 1; this.rank = rank; this.mood = r() * 60;     // pace: factor on the skill, set by the game
     this.aside = 0; this.taste = (r() - 0.5) * 0.5;            // metres beside the line; nobody hits it exactly
     this.next = q.slips * (0.4 + r()); this.slip = this.pass = null; this.calm = false;
   }
@@ -159,7 +159,7 @@ export class Driver {
     if (top < aim) { aim = Math.max(0, top); need = Math.min(need, 0); }
     if (this.calm) aim = Math.min(aim, 22);
     const a = need + (aim - v) * 1.7;
-    out.throttle = a > -0.4 ? clamp((a + 0.8 + G * Math.max(0, here.grade)) / 5, 0, 1) * (this.slip?.lift ?? 1) : 0;
+    out.throttle = a > -0.4 ? clamp((a + 0.8 + G * Math.max(0, here.grade)) / 5, 0, this.throttleLimit) * (this.slip?.lift ?? 1) : 0;
     out.brake = a < -0.9 ? clamp(-a / 11, 0, 1) : 0;
     if (Math.abs(steer) > 0.35 && v > 9) out.throttle *= 0.6;
     return out;

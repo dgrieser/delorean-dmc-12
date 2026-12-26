@@ -2,7 +2,7 @@
 // 5500 rpm), cooling, lubrication, fuel (51.6 L tank). How the car moves is the business of
 // race/physics.js: while a race runs it sets speed, rpm, gear, steer, throttle, brake and limiterCut
 // here (`external`), and everything else goes on from those.
-const IDLE_HOT = 850, IDLE_COLD = 1150, LIMIT = 6400;
+export const IDLE_HOT = 775, IDLE_COLD = 1150, LIMIT = 6400;
 
 export class VehicleSim {
   constructor() {
