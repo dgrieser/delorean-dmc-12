@@ -266,9 +266,11 @@ web/js/sim.js, audio.js,         vehicle simulation, procedural sound, cameras, 
 The picture is redrawn only while something moves. At rest it accumulates up to 48 slightly
 shifted frames and then stops, which also keeps a phone cool. While things move, each frame is merged
 with the ones before it, moved to where their surfaces are now (temporal anti-aliasing and upsampling).
-In the race every car is followed by its own movement, and what passes close by is blurred by its speed;
-the player's car and the road ahead stay sharp.
-The resolution follows the frame time; on a desktop it does not fall below two thirds.
+The final pass sharpens edges and uses a fixed dither to keep smooth skies free of banding.
+In the race the renderer tracks each car separately. A short shutter gives nearby scenery a hint of
+motion while keeping the player's car and the road ahead sharp. Reduced motion turns this blur off.
+The scene resolution follows frame time and returns to full size for stills. On desktop the renderer
+combines frames at display resolution even when the scene resolution drops during a demanding race.
 
 The showroom's walls and ceiling can only be seen from inside. From above or outside, the camera looks
 straight through them at the car.

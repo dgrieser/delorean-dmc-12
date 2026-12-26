@@ -189,11 +189,13 @@ export function makeFloor(renderer, { lite = false } = {}) {
           float dist = length( vViewPosition ), cosV = clamp( abs( dot( normalize( vViewPosition ), normal ) ), 0.0, 1.0 );
           float rough = uReflRough * max( 1.0 + 0.9 * gMottle.g, 0.3 );
           float phi = dmcNoise( gl_FragCoord.xy ) * 6.2831853;
+          vec2 dir = vec2( cos( phi ), sin( phi ) );
+          mat2 disc = mat2( dir, -dir.y, dir.x );
           // how far away is what we see in the floor? (average of a few probes, in metres)
           float gap = 0.0, wsum = 0.0;
           for ( int i = 0; i < 4; i ++ ) {
-            float a = phi + float( i ) * 1.5708;
-            vec2 u = ruv + vec2( cos( a ), sin( a ) ) * ( 0.004 + 0.02 * rough * float( i ) );
+            vec2 u = ruv + dir * ( 0.004 + 0.02 * rough * float( i ) );
+            dir = vec2( -dir.y, dir.x );
             vec4 w = uReflInv * vec4( u * 2.0 - 1.0, textureLod( tReflectZ, u, 0.0 ).x * 2.0 - 1.0, 1.0 );
             float g = min( length( w.xyz / w.w - vFloorP ), 6.0 );
             float k = 1.0 / ( 0.15 + g ); gap += g * k; wsum += k;
@@ -205,8 +207,9 @@ export function makeFloor(renderer, { lite = false } = {}) {
           float lod = clamp( log2( max( r * uReflSize.y * 0.55, 1.0 ) ), 0.0, 6.0 );
           vec3 refl = vec3( 0.0 );
           for ( int i = 0; i < REFL_TAPS; i ++ ) {
-            float t = sqrt( ( float( i ) + 0.5 ) / float( REFL_TAPS ) ), a = float( i ) * 2.3999632 + phi;
-            vec3 s = textureLod( tReflect, ruv + t * r * stretch * vec2( cos( a ), sin( a ) ), lod ).rgb;
+            float t = sqrt( ( float( i ) + 0.5 ) / float( REFL_TAPS ) ), a = float( i ) * 2.3999632;
+            vec2 offset = disc * ( t * vec2( cos( a ), sin( a ) ) );
+            vec3 s = textureLod( tReflect, ruv + r * stretch * offset, lod ).rgb;
             refl += min( s, vec3( 24.0 ) );
           }
           float F = 0.04 + 0.96 * pow( 1.0 - cosV, 5.0 );
@@ -220,6 +223,7 @@ export function makeFloor(renderer, { lite = false } = {}) {
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(450, 128), mat);
   mesh.rotation.x = -Math.PI / 2;
   mesh.receiveShadow = true;
+  mesh.renderOrder = 2;  // shade the reflective floor only where the car and the walls leave it visible
   const mirrorCam = new THREE.PerspectiveCamera();
   const look = new THREE.Vector3(), size = new THREE.Vector2();
   mirrorCam.matrixAutoUpdate = true;

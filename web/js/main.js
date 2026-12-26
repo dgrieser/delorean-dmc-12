@@ -122,7 +122,8 @@ function focusLens() {
   const origin = sightHit.copy(sight.origin), inBox = carBox.containsPoint(origin);
   const d = !inBox && sight.intersectBox(carBox, sightHit) ? sightHit.distanceTo(sight.origin) + 0.25 : 0;
   L.focus = Math.max(d, 0.6);
-  L.aperture = d ? 0.0030 * L.focus : 0;
+  // Keep distant defocus within one output pixel even with a long lens.
+  L.aperture = d ? L.focus * Math.min(0.001, 2 / (pipeline.OH * camera.projectionMatrix.elements[5])) : 0;
 }
 
 // Knobs, legends and screws in the cabin get their own layer, drawn only when the camera is near.

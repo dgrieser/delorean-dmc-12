@@ -154,12 +154,25 @@ export async function build(ctx) {
   const rounds = lite ? LOW : HIGH, shots = photograph(renderer, near, atlases, rounds, lite); step(); await breathe();
   const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);
   const wide = new Flock(quad, farMaterial({ ...shots, rounds, grain, gain, span: span.conifer[2], leafy: span.broad[2], kinds: shots.kinds }), lite ? 26000 : meta.count, STRIDE, FAR_LAYOUT); wide.mesh.renderOrder = 3; wide.mesh.name = 'far trees'; group.add(wide.mesh);
+  // Keep the extra trees for the mirrors at the end of the same buffer. The forward
+  // camera never has to transform a whole lap's worth of trees just to clip them away.
+  let forwardCount = 0;
+  wide.mesh.onBeforeRender = (r, s, camera) => { wide.geometry.instanceCount = camera === eye.main ? forwardCount : wide.count; };
 
   // chunks of 100 m: place, reach, their part of the list
+  const corner = new THREE.Vector3();
   const chunks = meta.ids.map((id, c) => {
-    const from = meta.start[c], to = meta.start[c + 1] ?? meta.count, x = (id % 30) * CHUNK - 1500, z = Math.floor(id / 30) * CHUNK - 1500; let lo = 1e9, hi = -1e9;
-    for (let i = from; i < to; i++) { const o = i * STRIDE; lo = Math.min(lo, all[o + 1]); hi = Math.max(hi, all[o + 1] + all[o + 3] * KINDS[all[o + 9]].h); }
-    return { from, n: to - from, x: x + CHUNK / 2, z: z + CHUNK / 2, box: new THREE.Box3(new THREE.Vector3(x - 6, lo - 1, z - 6), new THREE.Vector3(x + CHUNK + 6, hi + 1, z + CHUNK + 6)), share: -1 };
+    const from = meta.start[c], to = meta.start[c + 1] ?? meta.count, x = (id % 30) * CHUNK - 1500, z = Math.floor(id / 30) * CHUNK - 1500;
+    // Enclose even the corners of a leaning billboard (FAR_VERT), at any camera angle.
+    const box = new THREE.Box3();
+    for (let i = from; i < to; i++) {
+      const o = i * STRIDE, K = shots.kinds[all[o + 9]], size = all[o + 3];
+      const r = Math.hypot(K.y * all[o + 5], K.z, K.y * 0.35) * size + 1;
+      const px = all[o], py = all[o + 1] + K.x * size / 2, pz = all[o + 2];
+      box.expandByPoint(corner.set(px - r, py - r, pz - r));
+      box.expandByPoint(corner.set(px + r, py + r, pz + r));
+    }
+    return { from, n: to - from, x: x + CHUNK / 2, z: z + CHUNK / 2, box, share: -1, ahead: false };
   });
   const ground = await buildGround({ ...ctx, grain, rects: rects.plants, map: pm, normals: pn, base: BASE, floor: rects.floor }); group.add(ground.group); step();
 
@@ -181,12 +194,14 @@ export async function build(ctx) {
       if (lens !== eye.lens) { eye.lens = lens; for (const [a, S] of [['conifer', SPAN], ['broad', LEAFY]]) for (let l = 0; l < 3; l++) { const u = l === 1 ? fine : lens, v = l === 0 ? fine : lens; span[a][l].set((S[l][0] - 1) / u, (S[l][1] - 0.999) / u, S[l][2] / v, S[l][3] / v); } }
       const fx = focus.dot(sx), fy = focus.dot(sy);
       for (const r of flocks) for (const f of r) f?.clear(); for (const f of shades) f.clear(); for (const f of behind) f.clear();
-      let changed = false, seen = 0;
+      let changed = false, seen = 0, remaining = wide.capacity;
       for (let c = 0; c < chunks.length; c++) {
         const C = chunks[c], dx = Math.max(0, Math.abs(C.x - ex) - CHUNK / 2), dz = Math.max(0, Math.abs(C.z - ez) - CHUNK / 2), d = Math.sqrt(dx * dx + dz * dz);
         // far away a part of the trees will do, the biggest first
-        const share = d * lens > SPAN[2][3] || !open && !frustum.intersectsBox(C.box) ? 0 : d < SPARSE ? C.n : Math.ceil(C.n * Math.max(0.45, SPARSE / d));
-        if (share !== C.share) { C.share = share; changed = true; }
+        const inView = frustum.intersectsBox(C.box);
+        const share = d * lens > SPAN[2][3] || !open && !inView ? 0 : Math.min(remaining, d < SPARSE ? C.n : Math.ceil(C.n * Math.max(0.45, SPARSE / d)));
+        remaining -= share;     // apply the phone's limit before reordering
+        if (share !== C.share || share && inView !== C.ahead) { C.share = share; C.ahead = inView; changed = true; }
         if (d > REACH) continue;
         for (let i = C.from, e = C.from + C.n; i < e; i++) {
           const o = i * STRIDE, x = all[o], z = all[o + 2], qx = x - ex, qz = z - ez, dd = qx * qx + qz * qz; if (dd > REACH * REACH) continue;
@@ -212,7 +227,13 @@ export async function build(ctx) {
         if (first >= S[1][0] - 1 && at < S[1][3]) flocks[k][1].take(all, i);
       }
       for (const r of flocks) for (const f of r) f?.done(); for (const f of shades) f.done(); for (const f of behind) f.done();
-      if (changed) { wide.clear(); for (const C of chunks) if (C.share > 0) wide.takeRun(all, C.from, C.share); wide.done(); }
+      if (changed) {
+        wide.clear();
+        for (const C of chunks) if (C.share && C.ahead) wide.takeRun(all, C.from, C.share);
+        forwardCount = wide.count;
+        if (open) for (const C of chunks) if (C.share && !C.ahead) wide.takeRun(all, C.from, C.share);
+        wide.done();
+      }
       ground.update(view, dt, frustum);
     },
     dispose() {

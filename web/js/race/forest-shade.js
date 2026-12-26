@@ -92,10 +92,13 @@ float liveSun( vec3 p, vec3 n, float turn, int taps ) {
   #if NUM_DIR_LIGHT_SHADOWS > 0
     vec4 c = directionalShadowMatrix[ 0 ] * vec4( p + n * 0.05, 1.0 ); vec3 q = c.xyz / c.w;
     if ( any( lessThan( q, vec3( 0.0 ) ) ) || any( greaterThan( q, vec3( 1.0 ) ) ) ) return 1.0;
-    vec2 texel = SHADOW_SPAN / vec2( textureSize( directionalShadowMap[ 0 ], 0 ) ); float a = turn * 6.2831853, lit = 0.0;
+    vec2 texel = SHADOW_SPAN / vec2( textureSize( directionalShadowMap[ 0 ], 0 ) );
+    float a = turn * 6.2831853, lit = 0.0;
+    vec2 dir = vec2( cos( a ), sin( a ) );
     for ( int i = 0; i < taps; i ++ ) {
-      a += 6.2831853 / float( taps ); float r = 0.35 + 0.22 * float( i );
-      lit += step( q.z - 0.0009, unpackRGBAToDepth( texture2D( directionalShadowMap[ 0 ], q.xy + texel * r * vec2( cos( a ), sin( a ) ) ) ) );
+      dir = taps == 4 ? vec2( -dir.y, dir.x ) : -dir;
+      float r = 0.35 + 0.22 * float( i );
+      lit += step( q.z - 0.0009, unpackRGBAToDepth( texture2D( directionalShadowMap[ 0 ], q.xy + texel * r * dir ) ) );
     }
     return lit / float( taps );
   #else
@@ -217,8 +220,12 @@ vec3 weathered( vec3 c, vec3 p, vec3 n, float h ) {
 }
 void main() {
   float g = grain( gl_FragCoord.xy );
-  if ( g >= vFade.x && vFade.x < 1.0 || g < vFade.y ) discard;
-  vec2 at = plantPlace( vUv, vBark ); vec4 t = texture2D( tPlant, at, -0.7 ); float leaf = vLeaf.x;
+  vec2 at = plantPlace( vUv, vBark );
+  // The card's footprint is needed for coverage anyway. Use the same mip for its colour
+  // and normal so sub-pixel twigs cannot flash in the light as the card turns edge-on.
+  float lod = shrink( dFdx( at ), dFdy( at ), vec2( textureSize( tPlant, 0 ) ) ) - 0.7;
+  vec4 t = vBark > 0.5 ? texture2D( tPlant, at, -0.7 ) : textureLod( tPlant, at, lod );
+  float leaf = vLeaf.x;
   vec3 n = normalize( vNormal ), toEye = cameraPosition - vWorld; float far = length( toEye ), full = t.a; toEye /= far; float side = dot( n, toEye );
   // a card seen on edge is a line, not a branch
   full *= mix( 1.0, smoothstep( 0.10, 0.30, abs( side ) ), step( 0.5, leaf ) );
@@ -226,12 +233,12 @@ void main() {
     // whole boughs on one card: single leaves and the gaps between them come from the tile
     if ( leaf > 0.5 ) { vec2 q = at * 2.1 + vAir.z * 3.0; float rough = 2.0 * mix( texture2D( tGrain, q ).g, texture2D( tGrain, q ).r, THIN ); full += ( rough - 1.0 ) * mix( 0.14, 0.30, THIN ); t.rgb *= mix( 1.0, rough, mix( 0.25, 0.50, THIN ) ); }
   #endif
-  float a = covered( full, shrink( dFdx( at ), dFdy( at ), vec2( textureSize( tPlant, 0 ) ) ) - 0.7, g );
-  if ( a < 0.04 ) discard;
+  float a = covered( full, lod, g );
+  if ( a < 0.04 || g >= vFade.x || g < vFade.y ) discard;
   if ( side < 0.0 ) n = - n;
   vec3 soft = normalize( vSoft );
   #ifdef BUMP
-    vec3 m = texture2D( tPlantN, at, -0.7 ).xyz, u = normalize( vAlong ), v = cross( n, u ); vec2 b = m.xy * 2.0 - 1.0;
+    vec3 m = textureLod( tPlantN, at, lod ).xyz, u = normalize( vAlong ), v = cross( n, u ); vec2 b = m.xy * 2.0 - 1.0;
     vec3 bent = normalize( n * 0.9 + u * b.x + v * b.y );
   #else
     vec3 m = vec3( 0.5, 0.5, min( 1.0, dot( t.rgb, vec3( 4.0 ) ) ) ), bent = n;
@@ -270,7 +277,12 @@ export function treeShadow({ map, tall }) {
     sh.vertexShader = `attribute vec4 aFace; attribute vec4 aAlong; varying vec2 vUv; varying float vBark;\n${TREE_PLACE}
       void main() { vUv = uv; vBark = ${BARK}; gl_Position = projectionMatrix * viewMatrix * vec4( treePoint( position, aAlong.w, vec2( 0.0 ) ), 1.0 ); }`;
     sh.fragmentShader = `#include <packing>\nvarying vec2 vUv; varying float vBark; uniform sampler2D tPlant;
-      void main() { if ( vBark < 0.5 && texture2D( tPlant, vUv ).a < 0.42 ) discard; gl_FragColor = packDepthToRGBA( gl_FragCoord.z ); }`;
+      ${TINT}
+      void main() {
+        float lod = shrink( dFdx( vUv ), dFdy( vUv ), vec2( textureSize( tPlant, 0 ) ) );
+        if ( vBark < 0.5 && textureLod( tPlant, vUv, lod - 0.5 ).a < 0.42 ) discard;
+        gl_FragColor = packDepthToRGBA( gl_FragCoord.z );
+      }`;
   };
   m.customProgramCacheKey = () => 'treeshadow';
   return m;

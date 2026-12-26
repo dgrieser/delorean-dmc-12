@@ -13,7 +13,6 @@ try {
   await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
   const r = await page.evaluate(async () => {
     const a = window.app, P = a.pipeline, gl = a.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, out = {};
-    P.grade.grain = 0;
     const read = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
     // mean difference in the middle of the picture, and stray dots per 10,000 pixels: those much brighter or
     // darker than anything next to them in the still picture (broken seams, crawling edges)
@@ -35,6 +34,10 @@ try {
     a.rig.orbit.enabled = false; window.view([Math.cos(0.6) * 6.4, 1.5, Math.sin(0.6) * 6.4], [0, 0.6, 0], 35, 'orbit');
     const merged = run(true, 1, turn), half = run(true, 0.67, turn), plain = run(false, 0.67, turn), calm = still();
     out.full = compare(merged, calm); out.half = compare(half, calm); out.plainHalf = compare(plain, calm);
+    // Two single exposures of a stationary scene. Advancing time alone must not put
+    // a new layer of grain on the walls. Keep all of the production grade settings.
+    P.temporal = false; P.maxFrames = 1; P.cut(); a.frame();
+    const first = read(); a.frame(); out.noise = compare(first, read(), 0.7, 0.96).mean;
     // the houses and trees of a photo scene write no depth, yet have to stay sharp while the camera moves
     await a.setEnv('day'); a.tick(4);
     const photo = run(true, 1, turn), photoStill = still();
@@ -47,11 +50,33 @@ try {
     const R = a.race, car = R.game.player, s0 = 3700; R.game.options.rivals = 0; R.game.restart(); R.game.phase = 'race'; R.cams.set('chase');
     P.temporal = true; P.maxFrames = 48; size(1); car.reset(s0, 0, 40); R.cams.cut(); a.tick(2); a.frame();
     out.kept = 0; for (let i = 0; i < 8; i++) { a.tick(2); a.frame(); if (P.combine.material.uniforms.uBlend.value < 1) out.kept++; }
-    out.driven = +(car.s - s0).toFixed(1); await a.setDrive(false);
+    out.driven = +(car.s - s0).toFixed(1);
+    // Let the renderer see the whole elapsed time for each exposure, at a repeatable speed.
+    const clock = window.THREE.Clock.prototype, delta = clock.getDelta;
+    clock.getDelta = () => 1 / 25;
+    car.reset(s0, 0, 40); R.cams.cut(); P.cut();
+    for (let i = 0; i < 12; i++) a.frame();
+    clock.getDelta = delta;
+    // Compare the road and verge to the very same frame with the shutter closed.
+    // Horizontal differences measure how well vertical lines (e.g. posts) survive.
+    const detail = pixels => {
+      let sum = 0;
+      for (let y = 0; y < H * 0.55; y++) for (let x = 1; x < W; x++) {
+        if (x > W * 0.3 && x < W * 0.7) continue;
+        const i = (y * W + x) * 4 + 1; sum += Math.abs(pixels[i] - pixels[i - 4]);
+      }
+      return sum;
+    };
+    const driving = detail(read());
+    P.final.material.uniforms.uShutter.value = 0; P.draw(P.final, null);
+    out.road = +(driving / detail(read())).toFixed(3);
+    await a.setDrive(false);
     return out;
   });
   console.log(JSON.stringify(r));
   assert(r.black > 70, 'The still picture is dark');
+  assert(r.noise < 0.2, 'The frozen showroom shimmers');
+  assert(r.road > 0.65, 'Too much roadside detail is lost to motion blur');
   assert(r.full.mean < 4 && r.full.stray < 12, 'The moving picture differs from the still one');
   assert(r.half.mean < 6 && r.half.stray < 12, 'The moving picture falls apart at low resolution');
   assert(r.half.stray < r.plainHalf.stray * 0.4, 'Merging frames brings nothing');

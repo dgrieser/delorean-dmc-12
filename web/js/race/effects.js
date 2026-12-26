@@ -6,7 +6,7 @@ import { LIGHT, COURSE_GLSL } from './light.js';
 import { calm } from './options.js';
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => v < a ? a : v > b ? b : v, FOREST = 2;
-const SHUTTER = 1 / 125;                                                // seconds the picture is exposed: some blur, but the road stays readable
+const SHUTTER = 1 / 500;                                                // seconds the picture is exposed: some blur, but the road stays readable
 let seed = 20250;
 const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296, about = a => (rnd() * 2 - 1) * a;
 

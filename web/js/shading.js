@@ -205,14 +205,17 @@ float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity,
   vec2 uv = shadowCoord.xy; float z = shadowCoord.z;
   if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || z > 1.0 ) return 1.0;
   float phi = dmcNoise( gl_FragCoord.xy ) * 6.2831853;
+  // Rotate the sampling disc once. Each tap's angle and radius are then constants.
+  mat2 disc = mat2( cos( phi ), sin( phi ), -sin( phi ), cos( phi ) );
   vec2 texel = 1.0 / shadowMapSize;
   // shadowRadius: the widest penumbra in texels; negative = fixed kernel (perspective lamps)
   float wide = abs( shadowRadius );
   float blockers = 0.0, depth = 0.0;
   if ( shadowRadius > 0.0 ) {
     for ( int i = 0; i < SHADOW_BLOCKERS; i ++ ) {
-      float r = sqrt( ( float( i ) + 0.5 ) / float( SHADOW_BLOCKERS ) ), a = float( i ) * 2.3999632 + phi;
-      float d = unpackRGBAToDepth( texture2D( shadowMap, uv + r * wide * texel * vec2( cos( a ), sin( a ) ) ) );
+      float r = sqrt( ( float( i ) + 0.5 ) / float( SHADOW_BLOCKERS ) ), a = float( i ) * 2.3999632;
+      vec2 offset = disc * ( r * vec2( cos( a ), sin( a ) ) );
+      float d = unpackRGBAToDepth( texture2D( shadowMap, uv + wide * texel * offset ) );
       if ( d < z ) { depth += d; blockers += 1.0; }
     }
     if ( blockers < 0.5 ) return 1.0;
@@ -220,8 +223,9 @@ float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity,
   }
   float lit = 0.0;
   for ( int i = 0; i < SHADOW_TAPS; i ++ ) {
-    float r = sqrt( ( float( i ) + 0.5 ) / float( SHADOW_TAPS ) ), a = float( i ) * 2.3999632 + phi;
-    lit += step( z, unpackRGBAToDepth( texture2D( shadowMap, uv + r * wide * texel * vec2( cos( a ), sin( a ) ) ) ) );
+    float r = sqrt( ( float( i ) + 0.5 ) / float( SHADOW_TAPS ) ), a = float( i ) * 2.3999632;
+    vec2 offset = disc * ( r * vec2( cos( a ), sin( a ) ) );
+    lit += step( z, unpackRGBAToDepth( texture2D( shadowMap, uv + wide * texel * offset ) ) );
   }
   return mix( 1.0, lit / float( SHADOW_TAPS ), shadowIntensity );
 }

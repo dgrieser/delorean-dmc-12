@@ -86,8 +86,11 @@ varying vec2 vUv; varying vec3 vWorld, vN, vA, vUp, vTone; varying vec3 vLeaf; v
 ${PLANT_LIGHT}
 void main() {
   // towards its sides a card sinks into the ground, so that no tuft ends in a straight edge
-  vec2 at = ( vUv - vRect.xy ) / vRect.zw; float sink = smoothstep( 0.18, 0.5, abs( at.x - 0.5 ) ) * ( 1.0 - vFlat.x ); at.y -= sink * sink * 0.85; if ( at.y < 0.0 ) discard;
-  vec2 uv = vRect.xy + at * vRect.zw; vec4 t = texture2D( tPlant, uv, - 0.5 ); vec2 px = fwidth( vUv ) * vec2( textureSize( tPlant, 0 ) ); float lod = max( 0.0, log2( max( px.x, px.y ) ) - 0.5 );
+  vec2 at = ( vUv - vRect.xy ) / vRect.zw; float sink = smoothstep( 0.18, 0.5, abs( at.x - 0.5 ) ) * ( 1.0 - vFlat.x ); at.y -= sink * sink * 0.85;
+  vec2 px = fwidth( vUv ) * vec2( textureSize( tPlant, 0 ) );
+  float lod = max( 0.0, log2( max( px.x, px.y ) ) - 0.5 );
+  if ( at.y < 0.0 ) discard;
+  vec2 uv = vRect.xy + at * vRect.zw; vec4 t = textureLod( tPlant, uv, lod );
   float a = clamp( ( t.a * ( 1.0 + 0.30 * lod ) - 0.42 ) / 0.34 + 0.5, 0.0, 1.0 );
   float g = grain( gl_FragCoord.xy ); vec3 toEye = cameraPosition - vWorld; float far = length( toEye ); toEye /= far;
   // from the side a fern's top would be a line
@@ -97,7 +100,7 @@ void main() {
   vec3 n = normalize( vN ); if ( dot( n, toEye ) < 0.0 ) n = - n;
   
   #ifdef BUMP
-    vec3 m = texture2D( tPlantN, uv, - 0.5 ).xyz;
+    vec3 m = textureLod( tPlantN, uv, lod ).xyz;
   #else
     vec3 m = vec3( 0.5, 0.5, 0.8 );
   #endif
