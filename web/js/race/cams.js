@@ -49,7 +49,7 @@ export class RaceCams {
   }
 
   // the detailed cabin is needed: not while the camera looks back over the tail or goes round the car
-  get inside() { return this.view === 'cockpit' && !this.away && !this.behind && !this.done; }
+  get inside() { return !this.tumbling && this.view === 'cockpit' && !this.away && !this.behind && !this.done; }
 
   next() { this.set(VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]); }
   set(view) {
@@ -86,6 +86,7 @@ export class RaceCams {
 
   update(dt, { car, root, input, game }) {
     const c = this.camera, q = car.pose; this.root = root; this.time += dt;
+    if (!!car.tumbling !== !!this.tumbling) { this.tumbling = car.tumbling; this.cut(); this.pipeline?.cut(); }
     const away = game.phase === 'grid', done = game.phase === 'finished';
     if (away !== this.away || done !== this.done) { this.away = away; this.done = done; this.first = true; this.blend = 0; this.round = 0; this.pipeline?.cut(); }
     this.focus = null; live.veil = 0;
@@ -102,10 +103,11 @@ export class RaceCams {
     if (this.away) this.fly(dt, root, car);
     else if (done) this.circle(dt, root, car);
     else {
-      const behind = !!input?.lookBack;
+      const behind = !car.tumbling && !!input?.lookBack;
       if (behind !== this.behind) { this.behind = behind; this.first = true; this.blend = 0; this.pipeline?.cut(); }
       if (behind) this.back(root, car);
       else if (this.view === 'tv') this.trackside(dt, root, car, game);
+      else if (car.tumbling) this.follow(dt, root, car, FOLLOW.far, game);
       else if (this.view === 'cockpit') this.seat(dt, root, car);
       else if (FIXED[this.view]) this.fixed(dt, root, car, FIXED[this.view]);
       else this.follow(dt, root, car, FOLLOW[this.view] || FOLLOW.chase, game);
@@ -133,7 +135,7 @@ export class RaceCams {
     this.lift += (over * 1.05 - this.lift) * ease(dt, 4);
     const p = this._a, up = F.up + fast * 0.12 + this.lift, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
     p.set(q.x - cos * this.dist, q.y + up - Math.sin(this.pitch) * this.dist * 0.9, q.z + sin * this.dist);
-    this.keepToRoad(p, car, 0.55);
+    if (Math.abs(car.lateral) < this.course.at(car.s, this._u).half + 1) this.keepToRoad(p, car, 0.55);
     this.clear(p, car.s, 0.55);
     // a crest between car and camera must not hide the car
     this._b.set((p.x + q.x) / 2, 0, (p.z + q.z) / 2);
@@ -141,10 +143,10 @@ export class RaceCams {
     if (crest > line) p.y += 2 * (crest - line);
     c.position.copy(p);
     // into the bend: the aim goes ahead of the car and to the side the road takes
-    const aim = q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14)), reach = 4 + speed * 0.10, upright = Math.max(0, 1 - c.aspect);
+    const aim = car.tumbling ? this.yaw : q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14)), reach = car.tumbling ? 0.5 : 4 + speed * 0.10, upright = Math.max(0, 1 - c.aspect);
     this._aim.set(q.x + Math.cos(aim) * reach, q.y + F.aim + Math.sin(this.pitch) * reach - upright * 1.5, q.z - Math.sin(aim) * reach);
     c.lookAt(this._aim);
-    c.rotateZ(-q.roll * 0.3);
+    c.rotateZ(-Math.sin(q.roll) * (car.tumbling ? 0.045 : 0.3));
     if (!calm.matches) this.shake(fast * fast * 0.004 + this.rough * 0.018 + this.jolt * 0.05, 0.0012 * fast + this.rough * 0.004 + this.jolt * 0.018);
     c.fov = this.lens(calm.matches ? F.fov + 5 : F.fov + F.wide * Math.pow(fast, 1.2)); c.near = 0.25;
   }

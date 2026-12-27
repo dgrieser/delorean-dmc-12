@@ -4,7 +4,7 @@ import { TouchControls } from './touch.js';
 
 const KEYS = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
-  KeyC: 'camera', KeyR: 'reset', KeyB: 'lookBack', KeyH: 'horn', KeyP: 'pause', Escape: 'pause',
+  KeyV: 'replay', KeyF: 'drift', KeyC: 'camera', KeyR: 'reset', KeyB: 'lookBack', KeyH: 'horn', KeyP: 'pause', Escape: 'pause',
 };
 const MENU = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'back' };
 // standard gamepad mapping
@@ -29,6 +29,7 @@ export class RaceInput {
         const to = MENU[e.code]; if (!to) return;
         e.preventDefault(); useDevice('keys'); if (to !== 'back' || !e.repeat) live.menu(to); return;
       }
+      if (e.target.closest?.('.rr') && !['Escape', 'KeyV', 'KeyC'].includes(e.code)) return;
       const k = KEYS[e.code]; if (!k) return;
       e.preventDefault(); useDevice('keys');
       if (!e.repeat) this.hits.add(k);
@@ -61,11 +62,14 @@ export class RaceInput {
     const want = menu ? 0 : (this.down('right') ? 1 : 0) - (this.down('left') ? 1 : 0);
     K.steer = pressed(K.steer, want, dt);
     K.gas = toward(K.gas, !menu && this.down('gas') ? 1 : 0, dt * 9); K.brake = toward(K.brake, !menu && this.down('brake') ? 1 : 0, dt * 9);
+    s.drift = !menu && (this.down('drift') || live.device === 'touch' && this.touch.gas && this.touch.brake);
+    s.replay = this.hit('replay') && !menu;
     s.steer = K.steer; s.throttle = K.gas; s.brake = K.brake; s.horn = !menu && this.down('horn'); s.lookBack = !menu && this.down('lookBack');
     if (live.device === 'pad' && this.pad.index >= 0) this.readPad(s, dt, menu);
     if (live.device === 'touch') this.touch.read(s, dt, menu);
     s.camera = this.hit('camera') && !menu; s.reset = this.hit('reset') && !menu;
-    const p = this.hit('pause'); s.pause = (this.hit('pause!') || p) && !menu;
+    s.away = this.hit('pause!') && !menu; s.pause = this.hit('pause') && !menu;
+    s.play = this.hit('play'); s.skip = (+this.hit('forward') - this.hit('back')) * 2; s.slow = this.hit('slow');
     return s;
   }
   hit(name) { return this.hits.delete(name); }
@@ -98,7 +102,10 @@ export class RaceInput {
     P.used = live.device === 'pad';
     if (live.menu) this.padMenu(now); else {
       if (this.press(PAD.y)) this.hits.add('camera');
-      if (this.press(PAD.view)) this.hits.add('reset');
+      if (this.playback) {
+        for (const [k, key] of [[PAD.a, 'play'], [PAD.x, 'slow'], [PAD.b, 'pause'], [PAD.left, 'back'], [PAD.right, 'forward']])
+          if (this.press(k)) this.hits.add(key);
+      } else if (this.press(PAD.view)) this.hits.add('reset');
       if (this.press(PAD.menu)) this.hits.add('pause');
     }
   }
@@ -114,7 +121,8 @@ export class RaceInput {
     s.steer = v > 0 ? Math.sign(x) * (0.42 * v + 0.58 * v * v * v) : this.pad.steer;
     const pull = t => clamp((t - 0.04) / 0.92, 0, 1);
     s.throttle = Math.max(pull(N[PAD.rt]), N[PAD.a] > 0.5 ? 1 : 0);
-    s.brake = Math.max(pull(N[PAD.lt]), N[PAD.b] > 0.5 || N[PAD.x] > 0.5 ? 1 : 0);
+    s.drift = N[PAD.x] > 0.5;
+    s.brake = Math.max(pull(N[PAD.lt]), N[PAD.b] > 0.5 || s.drift ? 1 : 0);
     s.horn = N[PAD.stick] > 0.5 || N[PAD.rb] > 0.5; s.lookBack = N[PAD.lb] > 0.5;
   }
 

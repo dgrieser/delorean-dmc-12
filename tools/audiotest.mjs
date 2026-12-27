@@ -176,7 +176,7 @@ try {
     for (const material of ['metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge']) {
       s.road.crash({ ...r.game.player.pose, material, strength: 0.4 }, a.camera);
     }
-    s.cowbell(0.7, 0.5); s.chirp(0.02);
+    s.chirp(0.02, 0.5, 'blackbird');
     r.cams.set('cockpit'); r.cams.cut(); a.tick(3); a.frame();
     const cockpit = await read();
     const phase = a.car.wipers.phase, flips = a.car.wipers.flips, time = a.rain.time;

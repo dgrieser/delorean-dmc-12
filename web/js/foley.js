@@ -65,6 +65,7 @@ export function loop(ctx, buffer, out, rate, ...chain) {
 // Damped modes of a struck object plus a short broadband attack. Render into
 // one reusable sample per object so even a multi-car pileup needs few nodes.
 const BODIES = {
+  chassis: [0.42, 0.12, 49, 74, 103, 167],
   shell: [0.26, 0.24, 66, 104, 173, 307, 516],
   door: [0.22, 0.34, 88, 132, 246, 385, 722],
   hood: [0.36, 0.22, 124, 223, 291, 475, 618],
@@ -119,12 +120,15 @@ export class Foley {
     s.start(t, Math.random()); s.stop(t + duration);
   }
 
-  bird(out, level, send) {
-    if (!this.samples.call) return;
-    const voice = pan(this.ctx, out, Math.random() * 1.8 - 0.9);
+  bird(out, level, send, side = Math.random() * 1.8 - 0.9, species) {
+    if (!this.samples.blackbird0) return;
+    const voice = pan(this.ctx, out, side);
     if (send) voice.connect(send);
-    const phrase = ['call', 'trill', 'chirp'][Math.floor(Math.random() * 3)];
-    this.hit(voice, phrase, level, jitter(0.13));
+    const birds = ['blackbird', 'robin', 'chaffinch', 'greattit'];
+    const name = species ?? birds[Math.floor(Math.random() * birds.length)];
+    const phrase = name + (this.lastBird === name + '0' ? 1 : this.lastBird === name + '1' ? 0 : Math.round(Math.random()));
+    this.hit(voice, phrase, name === 'greattit' ? level * 0.62 : level, jitter(0.055));
+    this.lastBird = phrase;
   }
 
   gear(out, volume, gear) {

@@ -217,3 +217,25 @@
 #race small { font-size: 14px; font-weight: 600; white-space: normal; text-align: right; line-height: 1.15; }
 #race:hover { background: #ffd638; } #race[disabled] { opacity: 0.6; cursor: default; }
 @media (prefers-reduced-motion: reduce) { #race-ui *, #race-touch *, #race-load * { transition: none !important; } }
+
+/* Instant replay */
+.replaying :is(.rh, #race-touch) { visibility: hidden; }
+.rr {
+  position: absolute; bottom: var(--b); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-sizing: border-box;
+  width: min(810px, 96%); pointer-events: auto; background: rgba(12,14,15,.93);
+  border: 1px solid var(--hair); border-radius: 10px; font-size: 16px;
+}
+.rr strong { color: var(--sign); letter-spacing: .08em; }
+.rr output { width: 58px; text-align: right; }
+.rr input { flex: 1; min-width: 46px; accent-color: var(--sign); cursor: pointer; }
+#race-ui .rr :is(button,select) {
+  padding: 0 10px; height: 40px; font: inherit; color: var(--print); background: #272a2c;
+  border: 1px solid var(--hair); border-radius: 6px; cursor: pointer;
+}
+#race-ui .rr button:first-of-type { width: 66px; color: var(--ink); background: var(--sign); }
+@media (max-width: 680px) {
+  .rr { flex-wrap: wrap; gap: 6px; justify-content: center; padding: 8px; font-size: 15px; }
+  .rr input { flex: 1 1 48%; }
+  #race-ui .rr :is(button,select) { padding: 0 5px; }
+}

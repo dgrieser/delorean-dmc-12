@@ -123,11 +123,11 @@ vec3 plantLight( vec3 albedo, vec3 n, vec3 soft, vec3 toEye, float leaf, float o
   vec3 lit = key * sun * deep * ( albedo * front + through );
   // waxy sheen
   vec3 h = normalize( uSunDir + toEye ); float nh = max( dot( n, h ), 0.0 );
-  lit += key * sun * deep * leaf * 0.055 * pow( nh, 22.0 ) * ( 1.0 + 6.0 * pow( 1.0 - max( dot( toEye, h ), 0.0 ), 5.0 ) );
+  lit += key * sun * deep * leaf * 0.039 * pow( nh, 17.0 ) * ( 1.0 + 6.0 * pow( 1.0 - max( dot( toEye, h ), 0.0 ), 5.0 ) );
   vec3 around = vAround * ( 0.84 + 0.28 * n.y );
   // what light there is inside a crown has come through leaves
-  vec3 filtered = mix( vec3( 0.80, 1.0, 0.55 ), vec3( 1.0 ), open );
-  return lit + albedo * around * filtered * sky * mix( 0.80, 1.90, open );
+  vec3 filtered = mix( vec3( 0.87, 1.0, 0.74 ), vec3( 1.0 ), open );
+  return lit + albedo * around * filtered * sky * mix( 1.03, 1.86, open );
 }
 `;
 
@@ -176,7 +176,7 @@ void main() {
 // tint 0 .. 1: from dark and bluish over the picture's own colour to light yellow green
 const TINT = /* glsl */`
 vec3 tinted( vec3 c, float t, float leaf ) {
-  vec3 k = mix( vec3( 0.66, 0.76, 0.86 ), vec3( 1.02, 1.02, 0.98 ), smoothstep( 0.0, 0.45, t ) ); k = mix( k, vec3( 1.55, 1.45, 0.95 ), smoothstep( 0.45, 1.0, t ) );
+  vec3 k = mix( vec3( 0.73, 0.81, 0.88 ), vec3( 1.02, 1.02, 0.98 ), smoothstep( 0.0, 0.45, t ) ); k = mix( k, vec3( 1.34, 1.32, 0.94 ), smoothstep( 0.45, 1.0, t ) );
   return c * mix( vec3( 1.0 ), k, leaf );
 }
 // how far below its own size a picture is drawn; distant needles would thin out without help

@@ -147,7 +147,10 @@ export class RoadAudio {
     const at = pan(this.ctx, this.shell, (x * e[0] + z * e[2]) / d);
     at.connect(this.send);
     const v = (0.14 + Math.sqrt(strength)) / (1 + Math.max(0, d - 6) / 11);
-    this.foley.hit(at, 'bump', v * (0.25 + m.hard * 0.34), 1.2 - strength * 0.37);
+    // A hard contact loads the chassis first. The falling body resonance
+    // and the higher-frequency material strike reach the cabin together.
+    this.foley.hit(at, 'chassis', v * (0.25 + m.hard * 0.76) * Math.sqrt(strength), 1.26 - 0.38 * strength);
+    this.foley.hit(at, 'bump', v * (0.29 + m.hard * 0.45), 1.12 - strength * 0.39);
     this.foley.hit(at, CONTACT[material] ? material : 'stone', v * (0.46 + m.hard * 0.51), 1.05 - strength * 0.13, 0.008);
     this.foley.burst(at, v * 0.33, m.hz, m.q, m.decay, 0.014);
     this.foley.burst(at, v * 0.73, 107, 0.78, 0.52, 0.01);
@@ -155,8 +158,9 @@ export class RoadAudio {
     // settling. A glancing scrape or contact with a bale won't buckle a panel.
     const crush = strength * m.hard;
     if (crush > 0.17 && m.hard > 0.5) {
-      this.foley.hit(at, 'crush', v * crush * 0.62, 0.85, 0.065);
-      this.foley.hit(at, 'shell', v * crush * 0.35, 0.68, 0.17);
+      this.foley.hit(at, 'crush', v * crush * 0.91, 0.95 - 0.18 * strength, 0.038);
+      this.foley.hit(at, 'shell', v * crush * 0.49, 0.68, 0.16);
+      this.foley.hit(at, 'bump', v * crush * 0.41, 0.74, 0.23 + Math.random() * 0.1);
       this.foley.hit(at, 'latch', v * crush * 0.13, 0.8, 0.21);
     }
     for (let i = 0; i < m.debris * strength; i++) {

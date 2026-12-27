@@ -43,9 +43,14 @@ export const CAR = {
   pump: 1981615,
   jet: 2003215,
   leaves: 2148815,
-  call: 2197775,
-  trill: 2274415,
-  chirp: 2334255,
+  blackbird0: 2170906,
+  blackbird1: 2211421,
+  robin0: 2252410,
+  robin1: 2308568,
+  greattit0: 2402485,
+  greattit1: 2527043,
+  chaffinch0: 2601924,
+  chaffinch1: 2679045,
 };
 
 export const RACE = {
@@ -69,9 +74,8 @@ export const RACE = {
   crush: 1141010,
   scrape: 1253862,
   brook: 1441862,
-  bell: 1463686,
-  distant: 1507622,
-  signal: 1529422,
+  chassis: 1458502,
+  signal: 1480302,
 };
 
 export async function decode(ctx, file) {

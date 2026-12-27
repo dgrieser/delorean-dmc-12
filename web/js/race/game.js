@@ -24,6 +24,7 @@ import { Driver, LEVELS, RIVALS, dice, raceLine } from './rivals.js';
 import { loadSolids } from './solids.js';
 
 const KEY = 'dmc12.race.stock.best', MARK = 25, wrap = (v, n) => ((v % n) + n) % n, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
+export const RECOVERY_DISTANCE = 32; // metres beyond the asphalt
 const COUNTDOWN = 3.8, ROLL = 7;                               // seconds; m/s after a reset
 
 export class RaceGame {
@@ -45,6 +46,8 @@ export class RaceGame {
 
   // options: { laps, rivals, level }; menu: true waits on the grid for the start menu
   restart(options = {}) {
+    this.solids?.reset();
+    this.round = (this.round || 0) + 1;
     const { menu = false, ...rest } = options, o = this.options;
     for (const k of ['laps', 'rivals', 'level']) if (rest[k] !== undefined) o[k] = rest[k];
     o.laps = clamp(Math.round(o.laps) || 1, 1, 3); o.rivals = clamp(Math.round(o.rivals) || 0, 0, RIVALS.length); if (!LEVELS[o.level]) o.level = 'medium';
@@ -104,6 +107,7 @@ export class RaceGame {
       return;
     }
     this.clock += dt;
+    if (this.solids) this.solids.clock = this.clock;
     if (phase === 'race') this.time = this.clock;
     this._help(dt);
     // everybody decides on what he sees now, then everybody moves
@@ -141,7 +145,7 @@ export class RaceGame {
     if (e.cut && e.at <= e.dist + 2) { e.cut = false; if (e.player) this.cut = false; }
     if (!e.cut) {
       e.dist = e.at;
-      if (car.offroad < 0.3 && Math.abs(car.lateral) < 4) e.safe = e.dist;
+      if (!car.tumbling && car.offroad < 0.3 && Math.abs(car.lateral) < 4) e.safe = e.dist;
     }
     const v = Math.max(1, Math.abs(car.speed));
     while (e.mark * MARK <= e.dist && e.mark < e.marks.length) { e.marks[e.mark] = this.clock - Math.max(0, e.dist - e.mark * MARK) / v; e.mark++; }
@@ -234,7 +238,10 @@ export class RaceGame {
     const trying = input.throttle > 0.3 || input.brake > 0.3;
     if ((v < 1 && trying) || (off > 2.5 && v < 4)) this._still += dt; else if (v > 3 && off < 1.5) this._still = 0;
     if (this.stuck !== this._still > 3) { this.stuck = this._still > 3; this.events.push({ type: 'stuck', on: this.stuck }); }
-    if (e.cut && (this._cut += dt) > 4) this.resetPlayer();
+    // A cliff can put the car well below the road before it reaches the distance limit.
+    const fall = off > 1 && car.pose.y - this.course.surface(car.pose.x, car.pose.z, car.s, this._p).y > 7;
+    if (off > RECOVERY_DISTANCE || fall || car.overturned > 1.65 || (car._rollTime > 5 && car.tumbling) ||
+        (e.cut && (this._cut += dt) > 4)) this.resetPlayer();
   }
 }
 

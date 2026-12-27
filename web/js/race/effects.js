@@ -61,7 +61,7 @@ class Marks {
     }
     q.on = true; q.x = w.x; q.z = w.z; q.l.set(w.x - nx, y, w.z - nz); q.r.set(w.x + nx, y, w.z + nz); q.a = jump ? 0 : strength;
   }
-  clear() { this.used = 0; this.mesh.visible = false; for (const q of this.wheels) if (q) q.on = false; }
+  clear() { this.next = this.used = 0; this.mesh.visible = false; for (const q of this.wheels) if (q) q.on = false; }
 }
 
 // --- particles -------------------------------------------------------------------------------------------
@@ -155,7 +155,7 @@ function bitMaterial(light) {
         vUv = position.xy; vHue = hue; vKind = form.x; vec3 p;
         if ( form.x > 2.5 ) {                                    // spark
           vec3 d = normalize( way.xyz + 1e-4 ), s = normalize( cross( d, cameraPosition - at.xyz ) );
-          p = at.xyz + d * position.y * at.w * ( 1.0 + length( way.xyz ) * 0.8 ) + s * position.x * at.w * 0.16;
+          p = at.xyz + d * position.y * at.w * ( 1.0 + length( way.xyz ) * 0.8 ) + s * position.x * at.w * 0.34;
           vLight = vec3( 1.0 );
         } else {
           vec3 k = normalize( vec3( sin( form.z * 7.0 ), 0.35 + sin( form.z * 11.0 ) * 0.4, cos( form.z * 7.0 ) ) );
@@ -225,15 +225,15 @@ const LEAVES = [[0.23, 0.10, 0.035], [0.30, 0.15, 0.05], [0.16, 0.075, 0.03], [0
 const ROLL = [0.19, 0.19, 0.235, 0.235].map(w => w * 0.46);            // half width of the treads
 
 export class Effects {
-  constructor({ lite, env, course, pipeline }) {
-    this.course = course; this.lite = lite; this.pipeline = pipeline;
+  constructor({ lite, env, course, pipeline, state }) {
+    this.state = state; this.course = course; this.lite = lite; this.pipeline = pipeline;
     this.group = new THREE.Group(); this.group.name = 'Effects';
     // sun and sky as they fall on the course
     const light = this.light = { uSunCol: { value: new V3(1.4, 1.26, 1.05) }, uSkyCol: { value: new V3(0.34, 0.40, 0.55) } };
     this.env = env;
     this.marks = new Marks(lite ? 360 : 1100);
     this.puffs = new Cloud(lite ? 70 : 170, { at: 4, hue: 4, form: 4 }, quad(), puffMaterial(light)); this.puffs.mesh.renderOrder = 8; this.puffs.mesh.name = 'Puffs';
-    this.bits = new Cloud(lite ? 60 : 200, { at: 4, hue: 4, form: 4, way: 4 }, quad(), bitMaterial(light)); this.bits.mesh.renderOrder = 7; this.bits.mesh.name = 'Bits';
+    this.bits = new Cloud(lite ? 144 : 440, { at: 4, hue: 4, form: 4, way: 4 }, quad(), bitMaterial(light)); this.bits.mesh.renderOrder = 7; this.bits.mesh.name = 'Bits';
     this.under = under(8);
     this.group.add(this.marks.mesh, this.under, this.puffs.mesh, this.bits.mesh);
     this.told = []; this.due = new Float32Array(8 * 10); this.at = {}; this.wind = new V3(0.9, 0, -0.5);
@@ -256,7 +256,7 @@ export class Effects {
     }
   }
 
-  clear() { if (this.pipeline) { this.pipeline.riders.length = 0; this.pipeline.motion = 0; } this.marks.clear(); this.puffs.n = this.bits.n = 0; this.puffs.end(); this.bits.end(); this.under.count = 0; }
+  clear() { if (this.pipeline) { this.pipeline.riders.length = 0; this.pipeline.motion = 0; } this.due.fill(0); this.marks.clear(); this.puffs.n = this.bits.n = 0; this.puffs.end(); this.bits.end(); this.under.count = 0; }
 
   puff(x, y, z, vx, vy, vz, size, grow, alpha, life, color, ground) {
     const C = this.puffs, i = C.add(x, y, z, vx, vy, vz, life * (0.75 + rnd() * 0.5), ground, 1.9, -0.25), k = 0.9 + rnd() * 0.2, H = C.attr.hue.array, F = C.attr.form.array;
@@ -272,15 +272,29 @@ export class Effects {
   // how many to emit now at `rate` per second; k numbers the sources
   many(k, rate, dt) { this.due[k] += rate * dt; const n = Math.floor(this.due[k]); this.due[k] -= n; return Math.min(n, 6); }
 
+  // Rebuild just the recent trails on a seek, including the sparks when
+  // stopped on a collision. Do not send the old events to the audio graph.
+  restore(tape, view) {
+    const saved = seed;
+    let i = tape.index;
+    while (i > 0 && tape.time - tape.at(i - 1).time < 1.5 && !tape.at(i).events.some(e => e.type === 'reset')) i--;
+    for (; i <= tape.index; i++) {
+      const frame = tape.at(i);
+      seed = Math.round(frame.time * 10000);
+      this.update(frame, view, i ? frame.time - tape.at(i - 1).time : 1 / 30);
+    }
+    seed = saved;
+  }
+
   update(game, view, dt, states) {
     const cam = view.camera.position, few = this.lite ? 0.5 : 1, S = this.env.sun;
     if (S) this.light.uSunCol.value.set(S.color.r, S.color.g, S.color.b).multiplyScalar(S.intensity / Math.PI);
-    this.tell(game, view, states);
+    if (states) this.tell(game, view, states);
     let shades = 0;
     if (dt > 0) dt = Math.min(dt, 0.05);
     for (let c = 0; c < game.cars.length && c < 8; c++) {
-      const car = game.cars[c], q = car.pose, d = Math.hypot(q.x - cam.x, q.z - cam.z), s = states.get(car);
-      if (!s || d > 140) { for (let k = 0; k < 4; k++) this.marks.lay(c * 4 + k, car.wheels[0], 0, 0, 0, 0); continue; }
+      const car = game.cars[c], q = car.pose, d = Math.hypot(q.x - cam.x, q.z - cam.z);
+      if (d > 140) { for (let k = 0; k < 4; k++) this.marks.lay(c * 4 + k, car.wheels[0], 0, 0, 0, 0); continue; }
       // shadow under the car: fades when it takes off
       if (d < 90) {
         let up = 0; for (const w of car.wheels) up += w.air ? 0.25 : 0;
@@ -292,18 +306,22 @@ export class Effects {
       for (let k = 0; k < 4; k++) {
         const w = car.wheels[k], id = c * 10 + k;
         if (w.air) { this.marks.lay(c * 4 + k, w, 0, 0, 0, 0); continue; }
-        const road = w.kind === 'road', heat = road ? clamp((w.slip - 0.55) / 0.45, 0, 1) * clamp(v / 3, 0.35, 1) : 0;
+        const road = w.kind === 'road' || w.paved, wet = this.state?.rain || 0, heat = road && !wet ? clamp((w.slip - 0.55) / 0.45, 0, 1) * clamp(v / 3, 0.35, 1) : 0;
         this.marks.lay(c * 4 + k, w, car.vx, car.vz, ROLL[k], road ? heat * 0.62 : v > 2 ? (w.kind === 'verge' ? 0.16 : 0.26) : 0);
         if (heat > 0.12) for (let n = this.many(id, 34 * heat * near, dt); n > 0; n--)
           this.puff(w.x + about(0.12) - dirX * rnd() * v * dt, w.y + 0.10, w.z + about(0.12) - dirZ * rnd() * v * dt, car.vx * 0.22 + about(0.7), 0.35 + rnd() * 0.5, car.vz * 0.22 + about(0.7), 0.16, 1.0 + rnd() * 0.9, 0.42 * heat, 1.3 + heat, COLORS.smoke, w.y);
-        else if (!road && v > 3) {
-          const fast = clamp(v / 22, 0, 1), grass = w.kind === 'ground', rough = 0.35 + 0.65 * w.slip;
-          for (let n = this.many(id, (grass ? 9 : 22) * fast * rough * near + (grass ? 0 : 5 * fast * near), dt); n > 0; n--)
-            this.puff(w.x + about(0.15), w.y + 0.08, w.z + about(0.15), car.vx * 0.30 + about(0.8), 0.5 + rnd() * 1.1 * fast, car.vz * 0.30 + about(0.8), 0.18, 1.1 + rnd() * 1.6 * fast, (grass ? 0.16 : 0.30) * (0.4 + 0.6 * fast), 1.6 + rnd(), grass ? COLORS.meadow : COLORS.gravel, w.y);
-          for (let n = this.many(id + 4, 34 * fast * rough * near, dt); n > 0; n--) {
+        else if (road && wet && v > 5) {
+          const spray = Math.min(1, v / 24) * Math.min(1, wet);
+          for (let n = this.many(id, 32 * near * spray, dt); n > 0; n--)
+            this.puff(w.x, w.y + 0.08, w.z, car.vx * 0.24 + about(1), 0.6 + rnd() * 1.4, car.vz * 0.24 + about(1), 0.14, 1.4, 0.3 * spray, 0.8, COLORS.smoke, w.y);
+        } else if (!road && v > 3) {
+          const fast = clamp(v / 22, 0, 1), grass = w.kind === 'ground', rough = 0.62 + 0.53 * w.slip;
+          for (let n = this.many(id, (grass ? 19 : 32) * fast * rough * near + (grass ? 0 : 5 * fast * near), dt); n > 0; n--)
+            this.puff(w.x + about(0.15), w.y + 0.08, w.z + about(0.15), car.vx * 0.30 + about(0.8), 0.5 + rnd() * 1.1 * fast, car.vz * 0.30 + about(0.8), 0.18, 1.1 + rnd() * 1.6 * fast, (grass ? 0.22 : 0.34) * (0.4 + 0.6 * fast), 1.6 + rnd(), grass ? COLORS.meadow : COLORS.gravel, w.y);
+          for (let n = this.many(id + 4, 64 * fast * rough * near, dt); n > 0; n--) {
             const up = 1.2 + rnd() * 3.4 * fast, back = 0.35 + rnd() * 0.4, stone = grass ? rnd() < 0.2 : rnd() < 0.8, t = 0.6 + rnd() * 0.6;
-            if (stone) this.bit(1, w.x, w.y + 0.05, w.z, car.vx * back + about(1.6), up, car.vz * back + about(1.6), 0.010 + rnd() * 0.013, 1.1, 0.30 * t, 0.28 * t, 0.25 * t, w.y);
-            else this.bit(0, w.x, w.y + 0.05, w.z, car.vx * back + about(1.4), up * 1.1, car.vz * back + about(1.4), 0.030 + rnd() * 0.045, 1.4, 0.10 * t, 0.20 * t, 0.035 * t, w.y);
+            if (stone) this.bit(1, w.x, w.y + 0.05, w.z, car.vx * back + about(1.6), up, car.vz * back + about(1.6), 0.016 + rnd() * 0.022, 1.1, 0.30 * t, 0.28 * t, 0.25 * t, w.y);
+            else this.bit(0, w.x, w.y + 0.05, w.z, car.vx * back + about(1.4), up * 1.1, car.vz * back + about(1.4), 0.042 + rnd() * 0.069, 1.4, 0.10 * t, 0.20 * t, 0.035 * t, w.y);
           }
         }
       }
@@ -317,14 +335,20 @@ export class Effects {
         }
       }
       // Only hard surfaces throw sparks.
-      const hit = car.hit, hard = car.impact || 0, rub = (car.scrape || 0) * clamp(v / 9, 0, 1);
-      if (hit && (hard > 0.12 || rub > 0.25)) {
+      const hard = car.impact || 0, hit = hard > 0.12 ? car.hit : car.scrapePoint, rub = (car.scrape || 0) * clamp(v / 9, 0, 1);
+      if (hit && (hard > 0.12 || rub > 0.12)) {
         const material = hard > 0.12 ? hit.material : car.scrapeMaterial;
         const sparks = material === 'metal' || material === 'car' || material === 'stone';
-        const n = sparks ? Math.min(14, Math.round((hard * 16 + this.many(c * 10 + 9, rub * 70, dt)) * few)) : 0;
+        const n = sparks ? Math.min(36, Math.round((hard * 36 + this.many(c * 10 + 9, rub * 186, dt)) * few)) : 0;
         for (let i = 0; i < n; i++) {
           const f = 0.35 + rnd() * 0.65, h = 1.5 + rnd() * 2.5;
-          this.bit(3, hit.x + about(0.12), hit.y + about(0.18), hit.z + about(0.12), car.vx * f + hit.nx * h + about(1.8), rnd() * 3.0, car.vz * f + hit.nz * h + about(1.8), 0.010 + rnd() * 0.008, 0.45, 26, 11 + rnd() * 6, 3.2, q.y);
+          this.bit(3, hit.x + about(0.12), hit.y + about(0.18), hit.z + about(0.12), car.vx * f + hit.nx * h + about(1.8), rnd() * 3.0, car.vz * f + hit.nz * h + about(1.8), 0.018 + rnd() * 0.021, 0.52, 48, 12 + rnd() * 11, 1.9, q.y);
+        }
+        if (sparks && hard > 0.42) for (let i = 0; i < hard * 27 * few; i++) {
+          const tint = rnd() < 0.42 ? 0.65 : 0.034;
+          const lens = car.damage[2] + car.damage[3] > 0.45 && rnd() < 0.35;
+          this.bit(1, hit.x, hit.y + about(0.22), hit.z, car.vx * 0.5 + about(5), 1.6 + rnd() * 5, car.vz * 0.5 + about(5),
+            0.025 + rnd() * 0.071, 2.7, lens ? 0.64 : tint, lens ? 0.026 : tint * 1.1, lens ? 0.008 : tint * 1.2, q.y);
         }
         if (hard > 0.12) for (let i = 0; i < 3 * few + hard * 5; i++) this.puff(hit.x, hit.y - 0.15, hit.z, car.vx * 0.2 + about(1), 0.4 + rnd() * 0.6, car.vz * 0.2 + about(1), 0.2, 0.9 + hard, 0.22, 1.2, COLORS.scrape, q.y);
       }

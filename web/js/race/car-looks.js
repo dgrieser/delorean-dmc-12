@@ -44,10 +44,26 @@ function envChunk() {
   const src = THREE.ShaderChunk.envmap_physical_pars_fragment, a = src.indexOf('float dmcFootprint('), b = src.indexOf('vec3 dmcEnv(');
   return a < 0 || b < a ? src : src.slice(0, a) + FOOT + src.slice(b);
 }
-const VARY = 'varying vec3 vCarP; flat varying vec4 vLook; flat varying mat3 vFrame;\n';
+const VARY = 'varying vec2 vDamage; varying vec3 vCarP; flat varying vec4 vLook; flat varying mat3 vFrame;\n';
 function instanced(sh) {
-  sh.vertexShader = 'attribute vec4 aCar;\n' + VARY + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  sh.vertexShader = 'attribute vec4 aCar, aDent, aCrush;\n' + VARY + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     vCarP = position; vLook = aCar;
+    vDamage = vec2(0.);
+    // Shared local coordinates keep contiguous panels, glass and lamps together.
+    if (any(greaterThan(aDent + aCrush, vec4(0.)))) {
+      float leftRight = smoothstep(-0.56, 0.56, position.z);
+      float nose = mix(aDent.x, aDent.y, leftRight);
+      float tail = mix(aDent.z, aDent.w, leftRight);
+      float end = (position.x > 0. ? nose : tail) * smoothstep(0.73, 2.08, abs(position.x));
+      float side = mix(aCrush.x, aCrush.y, leftRight) * smoothstep(0.23, 0.86, abs(position.z))
+                   * (1. - smoothstep(0.72, 1.94, abs(position.x)));
+      float roof = aCrush.z * smoothstep(0.68, 1.16, position.y);
+      float fold = sin(17. * position.x + 2.2 * position.z) * cos(4.5 * position.z);
+      transformed.x -= sign(position.x) * end * (0.39 + 0.065 * fold);
+      transformed.y += end * (0.083 * fold + 0.042) - roof * (0.24 + 0.07 * fold) + side * 0.055 * fold;
+      transformed.z -= sign(position.z) * (side * (0.26 + 0.045 * fold) + end * 0.055);
+      vDamage = vec2(max(max(side, end), roof), max(aCrush.w, max(roof, side)));
+    }
     #ifdef USE_INSTANCING
       vFrame = mat3( instanceMatrix );
     #else
@@ -59,7 +75,21 @@ function instanced(sh) {
 // `patch` works on the finished source of a material; then the light of the course goes on top.
 function finish(m, key, patch) {
   const base = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => { base?.call(m, sh, r); instanced(sh); patch?.(sh); };
+  m.onBeforeCompile = (sh, r) => { base?.call(m, sh, r); instanced(sh); patch?.(sh);
+    if (key !== 'blur') sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      if (vDamage.x > 0.04) {
+        float seam = sin(vCarP.x * 26. + vCarP.z * 15. + sin(vCarP.y * 85.));
+        outgoingLight *= 1. - vDamage.x * (0.39 + 0.23 * seam);
+        ${key === 'beam' || key === 'lens' ? `
+          if (vDamage.x > 0.42) {
+            vec2 uv = vec2(abs(vCarP.z), vCarP.y) * 47.;
+            float shard = sin(floor(uv.x + uv.y) * 22. + floor(uv.x - uv.y) * 13.);
+            if (vDamage.x > 0.76 && shard > 0.26) discard;
+            outgoingLight = outgoingLight * 0.06 + vec3(0.055 * (1. + shard));
+          }` : ''}
+      }
+      #include <opaque_fragment>`);
+  };
   courseLit(m, { sky: false, key: 'race-' + key });
   const lit = m.onBeforeCompile;                               // lamp-optics.js and wet.js both have a `uWet`
   m.onBeforeCompile = (sh, r) => { lit.call(m, sh, r); if (sh.fragmentShader.includes('vec4 uWet;')) Object.assign(sh.uniforms, WET); };
@@ -112,7 +142,22 @@ export function createLooks({ car, lib, lite }) {
   const glass = new THREE.MeshPhysicalMaterial({ name: 'RaceGlass', color: new THREE.Color().setRGB(0.012, 0.014, 0.013), roughness: 0.07, envMapIntensity: 0.7 });
   Object.assign(glass.userData, { aoStr: { value: 0 }, aoDirect: { value: 0 } });         // no baked shade in its geometry
   thinGlass(glass, 0.22); enhance(glass);
-  finish(glass, 'glass');
+  finish(glass, 'glass', sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      if (vDamage.y > 0.24) {
+        // Radiating fractures, then a missing centre in badly broken panes.
+        vec2 p = vec2(vCarP.z + 0.29, vCarP.y * 1.8 - 1.64);
+        float d = length(p);
+        float a = atan(p.y, p.x) + 0.04 * sin(d * 52.);
+        float spoke = abs(sin(a * 8. + sin(5. * a))) * d;
+        float ring = abs(sin(29. * d + 2. * sin(7. * a) + sin(a * 13.)));
+        float crack = (1. - smoothstep(0.001, 0.009, min(spoke, 0.08 * ring))) * (1. - smoothstep(0.1, vDamage.y, d));
+        if (d + ring * 0.04 < vDamage.y - 0.82) discard;
+        outgoingLight += vec3(0.66, 0.77, 0.81) * crack;
+        diffuseColor.a = max(diffuseColor.a, crack);
+      }
+      #include <opaque_fragment>`);
+  });
 
   // rims at speed, faded in over the real ones (aCar.y)
   const blur = new THREE.MeshStandardMaterial({ name: 'RaceWheelBlur', color: new THREE.Color().setRGB(0.56, 0.57, 0.58), metalness: 0.9, roughness: 0.4, vertexColors: true, transparent: true, side: THREE.DoubleSide });

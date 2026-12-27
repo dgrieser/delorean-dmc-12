@@ -363,7 +363,7 @@ async function setDrive(on) {
     if (camera.view) { camera.clearViewOffset(); free.x = free.y = 0; camera.zoom = 1; }
     try {
       ui?.raceProgress(0);
-      if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
+      if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, mirrors, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
       await race.enter(p => ui?.raceProgress(p * 0.98));
     } catch (e) { state.drive = false; ui?.raceProgress(0, e); ui?.refresh(); throw e; }
     readyCar(true); KEY.spec.value = 1;                         // the course's reflections hold no sun, so the highlights come from its light
@@ -541,9 +541,11 @@ function govern(dt) {
 function update(dt) {
   if (car && ui) {
     if (race.active) race.step(dt, !update.skipRender); else ui.input(dt);
-    const paused = race.active && race.paused;
+    const replaying = race.active && race.replay.active;
+    const paused = race.active && (race.paused || replaying && race.replay.paused);
+    if (replaying) dt *= race.replay.rate;
     sim.loadAmps = lamps.load() + controls.load();
-    if (!paused) sim.step(dt);
+    if (!paused && !replaying) sim.step(dt);
     if (race.active) car.steerWheelAngle = sim.steer * car.steerRatio;               // the race turns the wheel
     else { car.steerWheelAngle = ui.steer; sim.steer = car.steerWheelAngle / car.steerRatio; }
     car.gear = sim.gear; car.handbrake = sim.handbrake;

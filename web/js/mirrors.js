@@ -331,6 +331,7 @@ export class Mirrors {
     if (F) { F.uReflStrength.value = 0; F.uEnvSpec.value = 1; }
     for (const o of this.list) o.uniforms.uLive.value = 0;
     m.mesh.visible = false;
+    this.onDraw?.(c);
     const hidden = this.cull(m, c);
     r.shadowMap.needsUpdate = false;
     r.setRenderTarget(m.rt);

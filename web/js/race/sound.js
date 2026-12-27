@@ -1,6 +1,6 @@
 // Course acoustics, moving engine sources and race signals.
 import { createEngines } from '../prv.js';
-import { gain, gate, filter, loop, pan, target, jitter } from '../foley.js';
+import { gain, gate, filter, loop, pan, target } from '../foley.js';
 import { RACE, loadSamples } from '../samples.js';
 import { RoadAudio } from './road-audio.js';
 
@@ -8,7 +8,6 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, step01 = (a, b, x) => { co
 const MOUNTAIN = 0, VIADUCT = 1, FOREST = 2, VILLAGE = 3, C = 343, RIVALS = 5;
 // things beside the road that can be heard: place on the lap, metres to the right, metres up, reach
 const PLACES = {
-  bells: [[520, -55, 6], [1260, 60, 4], [2120, -50, 8], [2960, 55, 4], [6690, -60, 5]],
   water: [[3895, 6, -59, 95], [6098, -6.06, 1, 22]],             // gorge below the viaduct, village fountain
 };
 
@@ -18,7 +17,7 @@ export class RaceSound {
   constructor({ audio, course, state, lite = false }) {
     this.audio = audio; this.course = course; this.state = state; this.lite = lite; this.ready = false; this.building = null; this.muted = true;
     this.rel = Array.from({ length: RIVALS + 1 }, () => ({ d: 0, doppler: 1, was: -1 }));
-    this.bell = 1; this.bird = 2; this.at = {};
+    this.bird = 2; this.at = {};
   }
 
   async build() {
@@ -65,7 +64,7 @@ export class RaceSound {
       };
     });
     const at = ([s, right, up, reach]) => { const p = this.course.at(s, {}), x = p.x - p.tz * right, z = p.z + p.tx * right; return { x, y: p.y + up, z, reach: reach || 85 }; };
-    this.spots = { bells: PLACES.bells.map(at), water: PLACES.water.map(at) };
+    this.spots = { water: PLACES.water.map(at) };
     this.ready = true;
   }
 
@@ -151,14 +150,12 @@ export class RaceSound {
     this.set(this.water.rate, fountain ? 1.32 : 0.82, 0.18);
     this.set(this.spray.level, wet * (fountain ? 0.09 : 0.027), 0.13);
     if (w && this.waterPan.pan) this.set(this.waterPan.pan, w.pan, 0.1);
-    if ((this.bell -= dt) < 0) {
-      this.bell = 0.19 + Math.random() ** 2 * 2.6;
-      const b = this.near(this.spots.bells, cam);
-      if (b) this.cowbell(b.k * (0.32 + 0.68 * slow), b.pan);
-    }
     if ((this.bird -= dt) < 0) {
-      this.bird = (zone === FOREST ? 1.3 : 3.2) + Math.random() * 5;
-      if (zone !== VILLAGE && rain < 0.7) this.chirp(0.032 + 0.063 * slow);
+      this.bird = (zone === FOREST ? 4.5 : 6) + Math.random() * 6;
+      if (zone !== VILLAGE && rain < 0.7) {
+        const perch = this.course.wildlife?.calling;
+        this.chirp((0.027 + 0.062 * slow) * (1 - rain), perch?.pan, perch?.species);
+      }
     }
   }
   near(list, cam) {
@@ -198,11 +195,5 @@ export class RaceSound {
     }
   }
 
-  cowbell(level, side) {
-    const bell = pan(this.ctx, this.world, side);
-    bell.connect(this.send);
-    this.audio.foley.hit(bell, Math.random() < 0.6 ? 'bell' : 'distant', 0.18 * level, jitter(0.16));
-  }
-
-  chirp(level) { this.audio.foley.bird(this.world, level, this.send); }
+  chirp(level, side, species) { this.audio.foley.bird(this.world, level, this.send, side, species); }
 }

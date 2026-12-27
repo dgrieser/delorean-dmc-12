@@ -5,7 +5,8 @@ import { World } from './world.js';
 import { SUN, LIGHT } from './light.js';
 import { RaceGame } from './game.js';
 import { RaceInput } from './input.js';
-import { RaceCams } from './cams.js';
+import { Replay } from './replay.js';
+import { RaceCams, VIEWS } from './cams.js';
 import { RaceHud } from './hud.js';
 import { Garage } from './garage.js';
 import { traffic } from '../fetchbin.js';
@@ -14,7 +15,7 @@ const PATIENCE = 60000, SILENT = new Error('The connection went silent'), wait =
 
 export class Race {
   // ctx: { renderer, scene, camera, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite, canvas, leave }
-  constructor(ctx) { this.ctx = ctx; this.active = false; this.world = null; this.paused = false; this.free = false; }
+  constructor(ctx) { this.ctx = ctx; this.active = false; this.world = null; this.paused = false; this.free = false; this.replay = new Replay(); }
 
   async enter(onProgress = () => {}) {
     if (this.active) return;
@@ -25,6 +26,10 @@ export class Race {
     LIGHT.uLive.value = live;
     this.grade = { ...this.ctx.pipeline.grade }; Object.assign(this.ctx.pipeline.grade, sky.look?.grade);
     scene.add(this.world.group, this.garage.group);
+    this.ctx.mirrors.onDraw = cam => {
+      this.world.parts.terrain.mirror?.(cam);
+      this.world.parts.forest.mirror?.(cam);
+    };
     this.hud.syncSound(this.ctx.state.sound);
     this.lens = { near: camera.near, far: camera.far, zoom: camera.zoom, fov: camera.fov };
     this.stood = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
@@ -49,6 +54,12 @@ export class Race {
     this.game = new RaceGame(this.course, { rivals: lite ? 3 : 5 });
     this.input = new RaceInput(this.ctx); this.cams = new RaceCams({ ...this.ctx, course: this.course });
     this.hud = new RaceHud({ start: o => { this.pause(false); this.game.restart(o); this.cams.cut(); }, restart: () => { this.pause(false); this.game.restart(); this.cams.cut(); },
+      replay: () => this.openReplay(), available: () => this.replay.count >= 2 && this.game.round === this.replay.round,
+      seek: t => this.seek(t), play: () => {
+        if (this.replay.time >= this.replay.end) this.seek(this.replay.from);
+        this.replay.paused = !this.replay.paused;
+      },
+      rate: rate => { this.replay.rate = rate; }, angle: v => this.angle(v), exit: () => this.closeReplay(),
       resume: () => this.pause(false), pause: () => this.pause(true), quit: () => this.ctx.leave(), reset: () => this.reset(), sound: this.ctx.toggleSound,
       camera: () => { this.cams.next(); this.ctx.pipeline.cut(); }, view: v => { this.cams.set(v); this.ctx.pipeline.cut(); } });
     this.world = world; this.draft = null;
@@ -81,43 +92,100 @@ export class Race {
   leave() {
     if (!this.active) return;
     const { env, scene, camera, carRoot } = this.ctx;
+    if (this.replay.active) this.closeReplay();
     this.active = false; this.ctx.sim.external = false; this.pause(false); this.input.enable(false); this.hud.show(false); this.garage.leave();
     document.body.classList.remove('racing');
+    this.ctx.mirrors.onDraw = null;
     scene.remove(this.world.group, this.garage.group); env.leaveCourse();
     carRoot.position.set(0, 0, 0); carRoot.quaternion.identity();
     Object.assign(this.ctx.pipeline.grade, this.grade);
     Object.assign(camera, this.lens); camera.position.copy(this.stood.position); camera.quaternion.copy(this.stood.quaternion); camera.updateProjectionMatrix();
   }
 
-  pause(on) { this.paused = on; this.hud?.pause(on); }
-  reset() { this.game.resetPlayer(); this.cams.cut(); this.ctx.pipeline.cut(); }
+  cut() {
+    this.cams.cut(); this.ctx.pipeline.cut(); this.garage.effects.clear();
+  }
+
+  openReplay() {
+    const r = this.replay;
+    if (r.active || !r.start(this.game)) return;
+    this.back = { menu: this.hud.open, view: this.cams.view, paused: this.paused };
+    this.hud.closeMenu(); this.paused = false; this.input.release();
+    this.hud.openReplay(r); this.angle('tv'); this.garage.effects.clear();
+    this.input.playback = true;
+  }
+
+  angle(view) {
+    this.cams.view = view; this.cams.cut(); this.ctx.pipeline.cut();
+    this.hud.angle.value = view;
+  }
+
+  seek(time) { this.replay.seek(time); this.cut(); }
+
+  closeReplay() {
+    this.input.playback = this.replay.active = false; this.hud.closeReplay(); this.input.release();
+    this.cams.view = this.back.view; this.cut();
+    this.paused = this.back.paused;
+    if (this.back.menu) this.hud.openMenu(this.back.menu);
+  }
+
+  pause(on) {
+    if (this.replay.active) { this.replay.paused = on; return; }
+    this.paused = on; this.hud?.pause(on); }
+  reset() { this.game.resetPlayer(); this.cut(); }
 
   // jump to a place on the lap (development and tests)
   place(s, lateral = 0) { if (this.game.phase === 'grid') this.game.phase = 'race'; this.game.player.reset(s, lateral); this.cams.cut(); this.step(1 / 60); this.ctx.pipeline.cut(); }
 
-  pose() {
-    const q = this.game.player.pose, root = this.ctx.carRoot;
+  pose(player = this.game.player) {
+    const q = player.pose, root = this.ctx.carRoot;
     root.position.set(q.x, q.y, q.z); root.rotation.set(q.roll, q.yaw, q.pitch, 'YZX');
   }
 
   // seen: this step will be drawn. A slow device takes several steps a picture; the scenery needs only the last.
   step(dt, seen = true) {
-    const { sim, carRoot, camera, env } = this.ctx, input = this.input.read(dt), game = this.game, car = game.player;
+    const { sim, carRoot, camera, env } = this.ctx, input = this.input.read(dt), r = this.replay;
+    let game = this.game;
     if (!this.active) return;                                          // a gamepad's button in the menu has ended the race
-    if (input.pause) this.pause(!this.paused);
-    if (input.camera) { this.cams.next(); this.ctx.pipeline.cut(); }
-    if (input.reset) this.reset();
-    if (this.paused) game.events.length = 0; else game.step(dt, input);
-    this.pose();
+    if (r.active && input.away) r.paused = true;
+    const exiting = r.active && (input.pause || input.replay);
+    if (exiting) this.closeReplay();
+    else if (input.replay) this.openReplay();
+    if (r.active) {
+      if (input.play) this.hud.play.click();
+      if (input.skip) this.seek(r.time + input.skip);
+      if (input.slow) {
+        const rate = this.hud.bar.querySelector('select');
+        r.rate = r.rate === 1 ? 0.5 : r.rate === 0.5 ? 0.25 : 1;
+        rate.value = r.rate;
+      }
+      if (input.camera) this.angle(VIEWS[(VIEWS.indexOf(this.cams.view) + 1) % VIEWS.length]);
+      dt = r.paused ? 0 : dt * r.rate;
+      game = r.advance(dt); this.hud.progress(r);
+    } else if (!exiting) {
+      if (input.away) this.pause(true); else if (input.pause) this.pause(!this.paused);
+      if (input.camera) { this.cams.next(); this.ctx.pipeline.cut(); }
+      if (input.reset) this.reset();
+      if (this.paused) game.events.length = 0;
+      else { game.step(dt, input); r.record(game); }
+    } else game.events.length = 0;
+    const car = game.player;
+    if (this.round !== game.round || game.events.some(e => e.type === 'reset')) { this.cut(); this.round = game.round; }
+    this.pose(car);
     // the cabin, gauges and sound follow the game
     sim.speed = car.speed; sim.rpm = car.rpm; sim.gear = car.gear; sim.clutch = +car.shifting; sim.steer = -car.steer; sim.limiterCut = car.limiter; sim.throttle = car.throttle ?? input.throttle; sim.brake = car.brake ?? input.brake;
     if (!this.free) this.cams.update(dt, { car, root: carRoot, input, game });
     camera.far = 16000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const away = this.free ? null : this.cams.focus;                 // the menu's flight is far from the car
     env.focusSun(this.free || this.cams.view === 'tv' ? camera.position : away ? away.position : carRoot.position, camera);
-    const view = { camera, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused };
+    const view = { camera, game, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused || r.active && !dt };
     this.due = (this.due || 0) + dt;
     if (seen) { this.world.update(view, this.due); this.due = 0; }
-    this.garage.update(game, view, dt); this.hud.update(game, view, dt);
+    if (r.active && r.restore) {
+      this.garage.effects.restore(r, view); r.restore = false;
+      for (const c of game.cars) c.impact = 0;
+    }
+    this.garage.update(game, view, dt);
+    if (!r.active) this.hud.update(game, view, dt);
   }
 }

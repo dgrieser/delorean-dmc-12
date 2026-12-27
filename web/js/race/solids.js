@@ -45,7 +45,50 @@ function materialOf(e, list, source, course, stones) {
 }
 
 export class Solids {
-  constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.cells = new Map(); }
+  constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.cells = new Map();
+    this.props = new Map(); this.removed = new Set(); this.flights = []; this.dents = []; this.clock = 0; }
+
+  reset() {
+    this.removed.clear(); this.flights.length = this.dents.length = 0; this.clock = 0;
+  }
+
+  // The scenery supplies the exact post centres, including the delineators
+  // which were never present in the static collision file.
+  addProps(props) {
+    for (const prop of props) {
+      const { x, z, kind } = prop;
+      const heavy = kind === 'hay' || kind === 'barrier';
+      const material = kind === 'hay' ? 'straw' : ['snowpole', 'post', 'barrier'].includes(kind) ? 'wood' : 'metal';
+      const id = this.list.length / 5;
+      if (kind === 'barrier') {
+        const dx = Math.sin(prop.a), dz = -Math.cos(prop.a);
+        this.add(x - dx, z - dz, x + dx, z + dz, 0.1, material);
+      } else this.add(x, z, x, z, heavy ? 0.65 : 0.08, material);
+      this.props.set(id, prop);
+    }
+  }
+
+  strike(id, car) {
+    const prop = this.props.get(id), v = Math.hypot(car.vx, car.vz);
+    const heavy = prop.kind === 'hay' || prop.kind === 'barrier';
+    if (v < (heavy ? 4 : 1.4)) return false;
+    this.removed.add(id);
+    const nx = car.vx / v, nz = car.vz / v;
+    const rx = prop.x - car._x, rz = prop.z - car._z, side = Math.sign(rz * nx - rx * nz) || 1;
+    const throwSpeed = Math.min(21, v * (heavy ? 0.48 : 0.76));
+    this.flights.push({ prop, t: this.clock, vx: (nx - nz * side * 0.31) * throwSpeed,
+      vz: (nz + nx * side * 0.31) * throwSpeed, vy: Math.min(8, 1 + v * (heavy ? 0.16 : 0.26)), spin: side * (4 + throwSpeed * 0.64) });
+    const kick = (heavy ? 86 : 13) * throwSpeed;
+    car.push(rx, rz, -nx * kick, -nz * kick);
+    car._mark(rx, rz, -nx, -nz, Math.min(heavy ? 0.48 : 0.33, v / 55), 0, this.materials[id]);
+    return true;
+  }
+
+  dent(x, z, nx, nz, force) {
+    const prev = this.dents.at(-1);
+    if (prev && Math.hypot(x - prev.x, z - prev.z) < 1.1) return;
+    if (this.dents.length < 256) this.dents.push({ x, z, nx, nz, force, t: this.clock });
+  }
 
   add(ax, az, bx, bz, r = 0.1, material = 'stone') {
     if (![ax, az, bx, bz, r].every(Number.isFinite)) return;
@@ -71,7 +114,13 @@ export class Solids {
     const stones = json.items?.filter(p => p.kind === 'stone') || [];
     for (const [key, list] of lists) {
       if (!Array.isArray(list) || (key === 'items' && (json.segments || json.circles))) continue;
-      for (const e of list) this.addEntry(e, materialOf(e, key, source, this.course, stones));
+      for (const e of list) {
+        if (source === 'roadside/solids.json') {
+          if (this.course?.props && ((key === 'circles' && [0.05, 0.06, 0.7].includes(e[2])) ||
+              (key === 'segments' && e[4] === 0.1))) continue;
+        }
+        this.addEntry(e, materialOf(e, key, source, this.course, stones));
+      }
     }
     return this;
   }
@@ -104,5 +153,6 @@ export async function loadSolids(course, base = 'assets/course/', files = SOLID_
   const solids = new Solids(course);
   const data = await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null)));
   data.forEach((json, i) => { if (json) solids.addJson(json, files[i]); });
+  if (course.props) solids.addProps(course.props);
   return solids;
 }

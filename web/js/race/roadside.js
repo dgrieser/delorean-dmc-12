@@ -1,3 +1,4 @@
+import { Wreckage } from './wreckage.js';
 // Everything beside the road that is neither tree nor house: guard rails, delineator posts, signs, fences,
 // straw bales, banners. Where it stands is decided offline (tools/course/roadside.py); this file builds the
 // things from simple solids, sets them on the ground and joins them by map square, one near and one far
@@ -41,7 +42,10 @@ class Mesh {
     g.setIndex(new THREE.BufferAttribute(this.n < 65536 ? new Uint16Array(this.i.subarray(0, this.m)) : this.i.slice(0, this.m), 1));
     g.computeBoundingSphere();
     const drop = function () { this.array = new this.array.constructor(0); };          // the graphics card has them now
-    F.onUpload(drop); C.onUpload(drop); g.attributes.normal.onUpload(drop); g.index.onUpload(drop);
+    if (this.ranges) {
+      for (const range of this.ranges) Object.assign(range, { positions: F, normals: g.attributes.normal, sphere: g.boundingSphere });
+    } else { F.onUpload(drop); g.attributes.normal.onUpload(drop); }
+    C.onUpload(drop); g.index.onUpload(drop);
     return g;
   }
 }
@@ -221,13 +225,6 @@ const THINGS = {
     for (const [x, h] of [[-0.8, h0], [0.8, h1]]) { skin(STEEL, [1.05, 1.06, 1.07], 1, 0.25); bar([x, h, 0], [x, 1.1, 0], 0.022, 0.022, fine ? 8 : 3, fine); skin(PAINT, [0.05, 0.05, 0.055], 1.7); box(x - 0.17, h - 0.06, -0.36, x + 0.17, h + 0.09, 0.36, '-y'); }
     if (rnd() < 0.45) plate(RECT, 0.70, 0.36, 0.58, 0.035, BOARDS, [772, 904, 248, 104], { rough: 1.4 });
   },
-  flagpole([k], fine) {
-    skin(PAINT, white, 0.8); bar([0, -0.4, 0], [0, 5.6, 0], 0.035, 0.022, fine ? 8 : 4, false); skin(PAINT, [0.8, 0.55, 0.1], 0.5, 0.5); if (fine) bar([0, 5.6, 0], [0, 5.72, 0], 0.045, 0.02, 8);
-    const cell = [[2, 658, 220, 364], [512, 658, 64, 180], [640, 658, 64, 180]][k];
-    skin(WOOD, white); bar([0, 5.42, 0], [0.95, 5.42, 0], 0.012, 0.012, 4, false);
-    sheet(fine ? 7 : 2, fine ? 10 : 2, (u, v) => [0.04 + u * 0.9 + Math.sin(v * 4) * 0.03, 5.4 - v * 2.2, Math.sin(u * 6 + v * 3) * 0.05 * (0.3 + v), 0.10 * v + 0.35 * v * u], CLOTH, cell);
-    if (fine) { skin(STEEL, white, 1, 0.5); box(-0.12, -0.05, -0.12, 0.12, 0.03, 0.12); }
-  },
   hay([size], fine) {
     const n = fine ? 22 : 8, r = 0.64 * size, w = 0.6; skin(HAY, [1.08, 1.0, 0.82]); const o = rnd(), y0 = r * 0.96;
     let a0, b0;
@@ -293,12 +290,23 @@ const BEAM = [[0.018, 0.155], [0.078, 0.122], [0.081, 0.068], [0.012, 0.026], [0
 const _v = new THREE.Vector3(), _p = {};
 
 class Yard {
-  constructor(course, detail, cell) { this.course = course; this.detail = detail; this.cell = cell; this.cells = new Map(); this.hint = undefined; }
+  constructor(course, detail, cell) { this.course = course; this.detail = detail; this.cell = cell; this.cells = new Map(); this.rails = []; this.props = []; this.hint = undefined; }
   // draw into the square that holds (x, z): `make(fine)` twice, for near and far
-  into(x, z, make, far = true, detail = this.detail) {
+  into(x, z, make, far = true, detail = this.detail, prop = null) {
     const k = Math.floor(x / this.cell) * 1000 + Math.floor(z / this.cell); let c = this.cells.get(k);
     if (!c) this.cells.set(k, c = [new Mesh(), new Mesh()]);
-    const s = seed; M = c[0]; make(detail); if (far) { seed = s; M = c[1]; make(false); }
+    const s = seed;
+    for (let i = 0; i <= +far; i++) {
+      M = c[i]; seed = s;
+      const first = M.n;
+      make(!i && detail);
+      if (prop && M.n > first) {
+        const range = { first, count: M.n - first };
+        (M.ranges ||= []).push(range);
+        (prop.ranges ||= []).push(range);
+      }
+    }
+    if (prop) (prop.kind ? this.props : this.rails).push(prop);
   }
   ground(x, z) { return this.course.surface(x, z, undefined, this._s ||= {}).y; }
 
@@ -312,7 +320,7 @@ class Yard {
       const e = Math.min(end, s + 4), k = Math.abs(C.at(s + 2, _p).kappa), mid = at((s + e) / 2, 0, 0.6);
       this.into(mid[0], mid[2], fine => {
         frame(0, 0, 0, Math.PI / 2);                                      // world axes: local x -> +x, z -> +z
-        const step = fine ? 1 : k > 0.02 ? 2 : 4, stops = []; for (let q = s; q < e - 0.01; q += step) stops.push([q, 1]); stops.push([e, 1]);
+        const step = fine || !this.detail ? 1 : 2, stops = []; for (let q = s; q < e - 0.01; q += step) stops.push([q, 1]); stops.push([e, 1]);
         if (fine) stops.splice(1, 0, [s + 0.012, 0.28], [s + 0.03, 1]);       // the lap joint, a dark line and a step
         const prof = fine ? BEAM : [[0.02, 0.155], [0.08, 0.09], [0.012, 0], [0.08, -0.09], [0.02, -0.155]], T = C.at((s + e) / 2, _p), nx = T.tz * side, nz = -T.tx * side;    // towards the road
         for (let j = 1; j < prof.length; j++) {
@@ -329,7 +337,7 @@ class Yard {
           const top = h[1] - b[1] - 0.02; box(-0.028, -0.4, -0.05, 0.028, top, 0.05, fine ? '-y' : '-y+y-z');
           if (fine) { box(-0.05, top - 0.24, 0.05, 0.05, top - 0.04, 0.13, '-z'); skin(STEEL, [0.45, 0.45, 0.46], 1, 0.7); for (const y of [0, -0.10]) box(-0.014, top - 0.13 + y * 0, 0.131, 0.014, top - 0.10, 0.142, '-z'); }
         }
-      });
+      }, true, this.detail, { x: mid[0], z: mid[2] });
     }
   }
 
@@ -357,8 +365,8 @@ class Yard {
     }));
   }
 
-  // two masts and a cloth banner over the start, bunting to the flagpoles, the line on the road
-  gantry([left, right], poles) {
+  // two masts and a cloth banner over the start, the line on the road
+  gantry([left, right]) {
     const C = this.course, T = { ...C.at(0) }, mid = new THREE.Vector3(); C.point(0, 0, 0, mid); const l = left, r = right;
     this.into(mid.x, mid.z, fine => {
       frame(mid.x, mid.y, mid.z, Math.atan2(-T.tz, -T.tx));                // read by those who arrive; their right is the road's right
@@ -366,7 +374,6 @@ class Yard {
         skin(WOOD, [1.15, 0.98, 0.78]); bar([x, -0.6, 0], [x, 7.0, 0], 0.11, 0.085, fine ? 12 : 5, true);
         for (let i = 0; i < 4; i++) { skin(PAINT, i % 2 ? white : red, 1.2); bar([x, 0.55 + i * 0.4, 0], [x, 0.95 + i * 0.4, 0], 0.112 - i * 0.0014, 0.1105 - i * 0.0014, fine ? 12 : 5, false); }
         const o = Math.sign(x); skin(PAINT, [0.5, 0.42, 0.28], 1.6); for (const z of [-2.4, 2.4]) bar([x, 6.6, 0], [x + o * 1.3, 0, z], 0.011, 0.011, fine ? 5 : 3, false);
-        sheet(fine ? 9 : 3, fine ? 6 : 2, (u, v) => [x + u * 1.35, 7.0 - v * 0.9 - u * u * 0.14, Math.sin(u * 6 + v * 2) * 0.07 * u, u * 0.7], CLOTH, [2, 658, 500, 340]);
         skin(PAINT, [0.8, 0.55, 0.1], 0.5, 0.5); bar([x, 7.0, 0], [x, 7.12, 0], 0.07, 0.03, 8);
       }
       const W = 9.2, H = 0.9, c = (l - r) / 2, sag = q => -0.16 * (1 - (2 * q - 1) ** 2), x0 = c - W / 2, y0 = 6.05;
@@ -379,13 +386,7 @@ class Yard {
     // chequered line
     this.into(mid.x, mid.z, () => { frame(0, 0, 0, Math.PI / 2); const N = 14, w = C.at(0).half - 0.12; for (let i = 0; i < N; i++) for (let j = 0; j < 2; j++) { skin(PAINT, (i + j) % 2 ? [0.03, 0.03, 0.032] : [0.8, 0.8, 0.78], 1.5);
       const p = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => { C.point((b - 1) * 0.42, (a / N * 2 - 1) * w, 0.016, _v); return M.vertex(_v.x, _v.y, _v.z, 0, 1, 0, a * 0.3, b * 0.4, 0); }); M.tri(p[0], p[1], p[2]); M.tri(p[0], p[2], p[3]); } });
-    // bunting between neighbouring flagpoles
-    for (const side of [1, -1]) {
-      const q = poles.map(([x, z]) => ({ x, z, ...C.locate(x, z) })).filter(o => o.lateral * side > 0).map(o => ({ ...o, t: o.s > C.length / 2 ? o.s - C.length : o.s })).sort((a, b) => a.t - b.t);
-      for (let i = 1; i < q.length; i++) { const A = q[i - 1], B = q[i]; if (B.t - A.t > 34) continue; const ya = this.ground(A.x, A.z) + 3.0, yb = this.ground(B.x, B.z) + 3.0, l = Math.hypot(B.x - A.x, B.z - A.z), n = Math.round(l / 0.42);
-        this.into((A.x + B.x) / 2, (A.z + B.z) / 2, fine => { frame(A.x, ya, A.z, Math.atan2(B.z - A.z, B.x - A.x)); const h = f => (yb - ya) * f - 4 * 0.55 * f * (1 - f); skin(PAINT, white, 1.5); const S = fine ? 12 : 4; for (let k = 0; k < S; k++) bar([0, h(k / S), l * k / S], [0, h((k + 1) / S), l * (k + 1) / S], 0.005, 0.005, 3, false);
-          for (let k = 0; k < n; k++) { const f = (k + 0.5) / n, c = k % 8, u = (512 + c * 64 + 32) / 1024; skin(CLOTH, white, 1); for (const sg of [1, -1]) { const v = [put(0.004 * sg, h(f), l * f - 0.12, sg, 0, 0, u, 0.66, 0), put(0.004 * sg, h(f), l * f + 0.12, sg, 0, 0, u, 0.66, 0), put(0.004 * sg, h(f) - 0.27, l * f, sg, 0, 0, u, 0.7, 90)]; sg > 0 ? M.tri(v[0], v[1], v[2]) : M.tri(v[0], v[2], v[1]); } } }); }
-    }
+
   }
 }
 
@@ -428,15 +429,19 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
   for (const r of rails) yard.rail(r);
   for (const f of fences) yard.fence(f);
   for (const l of lines) yard.line(l);
-  yard.gantry(gantry, things.flagpole || []);
-  for (const [s, side, lateral, rail] of post) { course.point(s, side * lateral, -0.05, _v); course.at(s, p); const { x, y, z } = _v, a = Math.atan2(-p.tz, -p.tx); yard.into(x, z, fine => { frame(x, rail ? y : yard.ground(x, z), z, a, rnd(-0.02, 0.02), rnd(-0.02, 0.02)); THINGS.post([side, rail], fine); }, true, true); }
+  delete things.flagpole;
+  yard.gantry(gantry);
+  for (const [s, side, lateral, rail] of post) { course.point(s, side * lateral, -0.05, _v); course.at(s, p); const { x, y, z } = _v, a = Math.atan2(-p.tz, -p.tx); yard.into(x, z, fine => { frame(x, rail ? y : yard.ground(x, z), z, a, rnd(-0.02, 0.02), rnd(-0.02, 0.02)); THINGS.post([side, rail], fine); }, true, true, { x, z, kind: 'post' }); }
   for (const [kind, list] of Object.entries(things)) for (const [x, z, a, ...more] of list) {
     let y = yard.ground(x, z) - (kind === 'rock' ? 0.02 : 0.01);
     if (kind === 'logs') { const c = Math.cos(a), s = Math.sin(a); for (const [u, v] of [[-2.4, -0.95], [2.4, -0.95], [-2.4, 0.95], [2.4, 0.95]]) y = Math.min(y, yard.ground(x + c * u - s * v, z + s * u + c * v) + 0.02); }     // the lowest corner lies on the ground
     if (kind === 'barrier') { const g = u => yard.ground(x + u * Math.sin(a), z - u * Math.cos(a)), g0 = g(-0.8), g1 = g(0.8); y = (g0 + g1) / 2; more.push(Math.max(-0.7, g0 - y), Math.min(0.7, g1 - y)); }
     const lean = kind === 'snowpole' ? more : [rnd(-0.012, 0.012), rnd(-0.012, 0.012)];
-    yard.into(x, z, fine => { frame(x, y, z, a, ...(['bale', 'hay', 'rock', 'logs', 'barrier'].includes(kind) ? [] : lean)); THINGS[kind](more, fine); }, kind !== 'rock' || more[0] > 0.3, !lite || kind === 'sign' || kind === 'hike');
+    yard.into(x, z, fine => { frame(x, y, z, a, ...(['bale', 'hay', 'rock', 'logs', 'barrier'].includes(kind) ? [] : lean)); THINGS[kind](more, fine); }, kind !== 'rock' || more[0] > 0.3, !lite || kind === 'sign' || kind === 'hike',
+      ['sign', 'chevron', 'hike', 'snowpole', 'barrier', 'hay'].includes(kind) ? { x, z, a, kind } : null);
   }
+  course.props = yard.props;
+  const wreckage = new Wreckage(course, yard.rails);
   progress(0.9);
   const group = new THREE.Group(), uWind = { value: 0 }, mat = material(tSkin, tRelief, uWind), cells = [];
   const NEAR = lite ? 26 : 62, FAR = lite ? 330 : 800, CAST = lite ? 20 : 40;
@@ -446,7 +451,8 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
   }
   renderer.initTexture(tSkin); renderer.initTexture(tRelief);
   return { group,
-    update({ camera }, dt) {
+    update({ camera, game }, dt) {
+      if (game?.solids) wreckage.update(game);
       uWind.value = (uWind.value + dt) % 1000;
       const e = camera.position;
       for (const c of cells) {

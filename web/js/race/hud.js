@@ -8,9 +8,9 @@ const RPM_MAX = 7, RED = 6, A0 = 222, A1 = -42;               // thousand rpm; d
 const GEARS = ['R', 'N', '1', '2', '3', '4', '5'];
 const PLACES = ['Viaduct', 'Bad Oberdorf'];                    // what begins where the first and the second sector end
 const HINTS = {
-  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
-  pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>Y</b> camera, <b>LB</b> look back, <b>View</b> back to the road',
-  touch: 'Left thumb steers, right thumb accelerates and brakes. The car changes gear by itself.',
+  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>F</b> handbrake, <b>V</b> replay, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
+  pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>X</b> handbrake, <b>Y</b> camera, <b>LB</b> look back, <b>View</b> back to the road',
+  touch: 'Left thumb steers, right thumb accelerates and brakes. Press both pedals for a handbrake slide.',
 };
 const ORDINAL = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
 
@@ -135,6 +135,7 @@ export class RaceHud {
     } else if (name === 'again') { this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.restart(); }
     else if (name === 'resume') { this.tilt(); A.resume(); }
     else if (name === 'reset') { if (this.open === 'pause') A.resume(); A.reset(); }
+    else if (name === 'replay') A.replay();
     else if (name === 'pause') { if (A.pause) A.pause(); }
     else if (name === 'sound') A.sound?.(!this.sound);
     else if (name === 'camera') A.camera();
@@ -309,10 +310,44 @@ export class RaceHud {
       <p class="rm-hint"></p>
     </section>`;
   }
+  replayButton() {
+    return this.actions.available() ? '<button type="button" data-act="replay">Instant replay</button>' : '';
+  }
+
+  openReplay(r) {
+    const bar = this.bar = document.createElement('section'), A = this.actions;
+    bar.className = 'rr'; bar.setAttribute('aria-label', 'Instant replay');
+    bar.innerHTML = `<strong>REPLAY</strong><output></output>
+      <input type="range" min="${r.from}" max="${r.end}" step="any" aria-label="Replay position">
+      <button type="button">Pause</button>
+      <select aria-label="Replay speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+      <select aria-label="Replay camera">${VIEWS.map(v => `<option value="${v}">${VIEW_NAMES[v]}</option>`).join('')}</select>
+      <button type="button">Exit</button>`;
+    this.el.append(bar);
+    document.body.classList.add('replaying');
+    this.slider = bar.querySelector('input'); this.counter = bar.querySelector('output');
+    const [play, exit] = bar.querySelectorAll('button'), [rate, angle] = bar.querySelectorAll('select');
+    this.play = play; this.angle = angle;
+    play.onclick = A.play; exit.onclick = A.exit;
+    rate.onchange = () => A.rate(+rate.value); angle.onchange = () => A.angle(angle.value);
+    this.slider.oninput = () => A.seek(+this.slider.value);
+    this.progress(r);
+  }
+
+  progress(r) {
+    this.slider.value = r.time;
+    const text = (r.time - r.end).toFixed(1) + ' s';
+    if (this.counter.textContent !== text) this.counter.textContent = text;
+    const label = r.paused ? 'Play' : 'Pause';
+    if (this.play.textContent !== label) this.play.textContent = label;
+  }
+
+  closeReplay() { this.bar.remove(); document.body.classList.remove('replaying'); }
+
   pauseMenu() {
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
       <header><h2 id="rm-title">Paused</h2></header>
-      <div class="rm-acts"><button type="button" class="rm-go" data-act="resume">Resume</button><button type="button" data-act="reset">Back to the road</button><button type="button" data-act="again">Restart the race</button><button type="button" data-act="quit">Quit to the car</button></div>
+      <div class="rm-acts"><button type="button" class="rm-go" data-act="resume">Resume</button><button type="button" data-act="reset">Back to the road</button><button type="button" data-act="again">Restart the race</button><button type="button" data-act="quit">Quit to the car</button>${this.replayButton()}</div>
       <div class="rm-rows">${this.settings()}</div>
       <p class="rm-hint"></p>
       <p class="rm-credit">Terrain and buildings: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, edited</p>
@@ -323,7 +358,7 @@ export class RaceHud {
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
       <header><h2 id="rm-title">${list.length > 1 ? (place === 1 ? 'You won' : ORDINAL[place] + ' place') : 'Finished'}</h2></header>
       <table><thead><tr><th scope="col"><span>Place</span></th><th scope="col">Driver</th><th scope="col">Time</th><th scope="col">Best lap</th></tr></thead><tbody>${this.table = this.resultRows()}</tbody></table>
-      <div class="rm-acts"><button type="button" class="rm-go" data-act="again">Race again</button><button type="button" data-act="setup">Change the race</button><button type="button" data-act="quit">Back to the car</button></div>
+      <div class="rm-acts"><button type="button" class="rm-go" data-act="again">Race again</button><button type="button" data-act="setup">Change the race</button><button type="button" data-act="quit">Back to the car</button>${this.replayButton()}</div>
     </section>`;
   }
   // the others are still coming in while the table is up

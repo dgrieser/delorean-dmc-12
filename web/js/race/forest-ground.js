@@ -115,6 +115,8 @@ void main() {
   vec3 c = mix( t.rgb * mix( vFlat.y, 1.1, own ), vTone * mix( min( mix( rel, vec3( lum ), 0.35 ), vec3( 2.2 ) ), vec3( 1.0 ), one * 0.6 ), vLeaf.y * ( 1.0 - own ) );
   float h = vLeaf.x, open = mix( mix( 0.36, 0.95, one ), 1.0, smoothstep( 0.0, 0.7, h ) ) * mix( 0.45 + 0.55 * m.z, 0.95, one * vLeaf.y );
   vec2 bake = courseBake( vWorld ); float edge = smoothstep( uLive * 0.72, uLive * 0.95, far ), sun = bake.r; if ( edge < 1.0 ) sun = mix( liveSun( vWorld, up, g, TAPS( far ) ), sun, edge );
+  // Cool stems near the ground, warmer seed heads catching direct light.
+  c *= mix( vec3(0.68, 0.78, 0.71), vec3(1.13, 1.05, 0.95), smoothstep(0.08, 0.94, h) );
   vec3 col = plantLight( c, N, up, toEye, 0.8, open, bake.g, sun );
   gl_FragColor = vec4( col * vClear + vAirGlow, a );
 }
@@ -164,16 +166,16 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
       const up = smooth(0.5, 1.8, off);
       if (b < 0.36) { k = c < 0.5 ? 'grass0' : 'grass1'; size = 0.75 + 0.4 * c; } else if (b < 0.56) { k = c < 0.5 ? 'tall0' : 'tall1'; size = 0.65 + 0.35 * c; }
       else if (b < 0.56 + 0.16 * herd) { k = 'umbel'; size = 0.7 + 0.4 * c; own = 0.6; } else if (b < 0.80) { k = 'mixed'; size = 0.8 + 0.4 * c; own = 0.7; } else if (b < 0.80 + 0.08 * wild) { k = 'yellow'; size = 0.8 + 0.3 * c; own = 0.7; } else { k = 'short'; size = 1 + 0.5 * c; }
-      tall = 0.45 + 0.55 * up;
+      tall = (0.32 + 0.68 * up) * (0.73 + 0.63 * herd);
     } else {
       const lawn = p.zone === 3 && off < 40, meadow = lawn ? 0 : smooth(0.45, 0.8, wild);
-      if (b < 0.80 - 0.25 * meadow || lawn && b < 0.96) { k = 'short'; size = lawn ? 0.55 + 0.25 * c : 0.75 + 0.55 * c; tall = lawn ? 0.55 : 0.75 + 0.5 * meadow; } else if (b < 0.90) { k = 'mixed'; size = 0.55 + 0.3 * c; own = 0.7; tall = 0.7; }
+      if (b < 0.83 - 0.48 * meadow || lawn && b < 0.96) { k = 'short'; size = lawn ? 0.55 + 0.25 * c : 0.75 + 0.55 * c; tall = lawn ? 0.55 : 0.75 + 0.5 * meadow; } else if (b < 0.90) { k = 'mixed'; size = 0.55 + 0.3 * c; own = 0.7; tall = 0.7; }
       else if (b < 0.95) { k = 'yellow'; size = 0.55 + 0.3 * c; own = 0.7; tall = 0.75; } else { k = c < 0.5 ? 'grass0' : 'grass1'; size = 0.6 + 0.35 * c; }
     }
     if (brave) size *= 0.6;
     // the ground's own green, as terrain.js mixes it
     const g = photo.at(x, z), r0 = linear[photo.d[g]] * 0.5, g0 = linear[photo.d[g + 1]] * 0.5, b0 = linear[photo.d[g + 2]] * 0.5, lum = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;
-    const hue = 0.7 * min(1, smooth(0.55, 0.30, 1 - b0 / max(g0, 1e-3)) + smooth(0, 0.02, r0 - g0)), m = min(1, 0.125 / max(lum, 1e-3) + 0.12) * (0.88 + 0.24 * rnd()), warm = 0.05 * (rnd() - 0.3);
+    const hue = 0.7 * min(1, smooth(0.55, 0.30, 1 - b0 / max(g0, 1e-3)) + smooth(0, 0.02, r0 - g0)), m = min(1, 0.125 / max(lum, 1e-3) + 0.12) * (0.88 + 0.24 * rnd()), warm = 0.041 * (rnd() - 0.5) + 0.058 * (wild - 0.5);
     const S = store; S[o] = x; S[o + 1] = y; S[o + 2] = z; S[o + 3] = size; S[o + 4] = steep > 0.3 ? Math.atan2(-sx, sz) + (rnd() - 0.9) * 1.1 : rnd() * 6.283;      // on a slope along the slope, or a tuft would climb it like a stripe
      S[o + 5] = ID[k]; S[o + 6] = order; S[o + 7] = tall * (0.85 + 0.3 * rnd());
     S[o + 8] = (r0 + (0.78 * lum - r0) * hue) * m * (0.86 + warm); S[o + 9] = (g0 + (1.10 * lum - g0) * hue) * m; S[o + 10] = (b0 + (0.40 * lum - b0) * hue) * m * 0.86;

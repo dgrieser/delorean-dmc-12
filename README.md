@@ -68,7 +68,8 @@ Use **Sound** beside Help, the speaker button in the race, or **M**. They share 
 until you reload the page. Try the starter from the driver's seat and again behind the car.
 
 The stock PRV sound is an approximation. The original effects and radio music were generated
-with the Sound plugin (Audiogen). The engine layers are designed sounds, not field recordings
+with the Sound plugin (Audiogen). Bird calls use blackbird, robin, chaffinch and great tit phrases
+from mittwald-game. Impacts layer a short chassis resonance under the material and panel sounds. The engine layers are designed sounds, not field recordings
 of a particular car. The Web Audio model in `web/js/prv.js` blends four engine loops by RPM
 and throttle with the PRV's alternating 150° and 90° firing intervals, induction, valve gear
 and starter. The listening position, doors and windows change the balance between the cabin
@@ -103,9 +104,22 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 |---|---|---|---|
 | Steer | ← → or A D | left stick, d-pad | left thumb: slide pad, arrow buttons or tilting the phone |
 | Accelerate, brake | ↑ ↓ or W S, Space brakes | RT or A, LT or B or X | pedals under the right thumb, automatic acceleration on request |
+| Handbrake slide | F | X | both pedals |
+| Instant replay | V | pause menu | pause menu |
 | Camera, look back | C, B | Y, LB | camera button |
 | Back to the road, horn | R, H | View, RB | button when stuck |
 | Pause and settings | P, Esc | Menu | pause button |
+
+Tap the handbrake as you turn in, then release it and steer out of the slide.
+The meadows are open. R returns a damaged car to the last safe stretch and repairs it.
+Recovery is automatic 32 metres beyond the asphalt, after falling off a cliff or if the car stays overturned.
+Signs, markers and guardrails retain damage until you restart the race.
+
+Press V during a race or choose **Instant replay** from pause or results. The replay starts
+nine seconds back and keeps up to thirty seconds. Drag the timeline to scrub, select a camera,
+or slow playback to half or quarter speed. On a gamepad, press A to play or pause, Y to
+change camera, X for slow motion or left and right to skip two seconds.
+V, Esc, the B button or Exit returns to the race or menu.
 
 Braking at a standstill engages reverse. Views: chase, far, bonnet, bumper, cockpit and trackside television.
 All cars use the demo's stainless finish, trim and plate, with simplified exterior meshes for racing.

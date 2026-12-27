@@ -77,6 +77,24 @@ try {
     await P.tick(20); S = await P.state(); assert(S.input.steer === 1 && S.yaw < yaw - 0.01, 'The car does not turn right'); await K.up('d');
     yaw = S.yaw; await K.down('ArrowLeft'); await P.tick(40); assert((await P.state()).yaw > yaw + 0.01, 'The car does not turn left'); await K.up('ArrowLeft'); await P.tick(12); assert.equal((await P.state()).input.steer, 0);
     await K.up('ArrowUp'); const fast = (await P.state()).speed; await K.down(' '); await P.tick(30); S = await P.state(); assert(S.input.brake === 1 && S.speed < fast - 2, 'Space does not brake'); await K.up(' ');
+    // Slow motion has its own presentation clock. Both the race and the car's instruments wait.
+    await K.down('f'); await P.tick(2); assert((await P.state()).input.drift); await K.up('f');
+    const frozen = () => page.evaluate(() => [app.race.game.clock, app.sim.odometer, app.sim.fuel, app.race.game.player.pose.x]);
+    const liveBefore = await frozen(), viewBefore = (await P.state()).view;
+    await K.press('v'); await P.tick(2);
+    assert(await shown(P, '.rr'), 'No instant replay');
+    await page.getByLabel('Replay speed').selectOption('0.25');
+    await page.getByLabel('Replay camera').selectOption('far');
+    const playhead = () => page.evaluate(() => app.race.replay.time);
+    const startReplay = await playhead(); await P.tick(24);
+    near(await playhead() - startReplay, 0.1, 'Quarter speed');
+    await page.locator('.rr button').first().click(); await P.tick(2);
+    const stopped = await playhead(); await P.tick(5); assert.equal(await playhead(), stopped);
+    await page.getByLabel('Replay position').press('Home'); await P.tick(1);
+    assert(await playhead() < stopped);
+    assert.deepEqual(await frozen(), liveBefore);
+    await K.press('Escape'); await P.tick(1);
+    assert(!(await shown(P, '.rr')) && (await P.state()).view === viewBefore);
     // keys of the garage are asleep
     const garage = () => page.evaluate(() => { const a = window.app; return [a.lamps.state.hazard, a.state.rain, a.state.env, a.car.hood.latched, a.rig.mode, a.controls.hvac.fan].join(); });
     const before = await garage(); for (const k of ['t', '/', 'B', '2', 'i']) await K.press(k); await P.tick(3); assert.equal(await garage(), before, 'A key of the garage works during the race');
@@ -134,6 +152,9 @@ try {
     // back to the road, pause
     await P.place(1000, 7, 0); await P.tick(5); await K.press('r'); await P.tick(2); S = await P.state(); assert(Math.abs(S.lateral) < 3, 'R does not lead back to the road');
     await K.press('Escape'); await P.tick(2); S = await P.state(); assert(S.paused && S.menu === 'pause', 'Esc does not pause'); await P.shot('pause');
+    await page.locator('[data-act="replay"]').click(); await P.tick(3);
+    await page.locator('.rr button').last().click(); await P.tick(2);
+    assert.equal((await P.state()).menu, 'pause', 'Leaving the replay lost the pause menu');
     // The figures are written ten times a second, so they first catch up with the last step; notes run out by the clock on the wall.
     const writes = () => page.evaluate(() => { const list = [], add = l => { for (const m of l) list.push(`${m.type} ${(m.target.closest ? m.target : m.target.parentElement)?.className} ${m.attributeName || ''}`); }, o = new MutationObserver(add); o.observe(document.querySelector('#race-ui'), { subtree: true, childList: true, attributes: true, characterData: true }); window.app.tick(60); add(o.takeRecords()); o.disconnect(); return list; });
     await writes();

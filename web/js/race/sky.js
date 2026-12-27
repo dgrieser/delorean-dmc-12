@@ -13,7 +13,7 @@ export const SKY = {
   sun: { color: [1, 0.87, 0.665], intensity: 6.7 },
   // what goes well with it: air (light.js) and tone (post.js, Pipeline.grade)
   look: { haze: [1 / 13000, 1 / 2600, 0, 1], hazeCol: [0.40, 0.50, 0.68], hazeSun: [0.86, 0.78, 0.66],
-    grade: { exposure: 1.85, contrast: 1.43, sat: 1.16, tint: [1.025, 1, 0.965], bloom: 0.04, vignette: 0.22 } },
+    grade: { exposure: 1.89, contrast: 1.34, sat: 1.10, tint: [1.035, 1.005, 0.975], bloom: 0.042, vignette: 0.17 } },
 };
 
 const RAY = /* glsl */`

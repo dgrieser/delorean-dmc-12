@@ -397,18 +397,13 @@ export async function build({ course, lite, light, renderer, progress }) {
   land.level.forEach(l => { l.d = null; });
 
   const frustum = new THREE.Frustum(), M = new THREE.Matrix4(), box = new THREE.Box3(), eye = U.uEye.value;
-  let count = 0, all = false, list = tiles.array; const way = new THREE.Vector3();
+  let count = 0, list = tiles.array;
   // quarter tile of ring l with its corner at world (x, z)
   const add = (x, z, l) => {
     const p = span[l], w = Q << l, a = (x - WIDE) / w - p.ka, b = (z - WIDE) / w - p.kb; if (a < 0 || b < 0 || a >= p.mx || b >= p.mz || count >= CAP) return;
-    if (all) {
-      // what lies more than 45 degrees off straight back is in none of the mirrors
-      const dx = x + w / 2 - eye.x, dz = z + w / 2 - eye.z, r = w * 0.71; if (dx * way.x + dz * way.z - r > -0.7 * Math.max(0, Math.sqrt(dx * dx + dz * dz) - r)) return;
-    } else {
-      const o = (b * p.mx + a) * 2;
-      box.min.set(x, p.s[o], z); box.max.set(x + w, p.s[o + 1], z + w);
-      if (!frustum.intersectsBox(box)) return;
-    }
+    const o = (b * p.mx + a) * 2;
+    box.min.set(x, p.s[o], z); box.max.set(x + w, p.s[o + 1], z + w);
+    if (!frustum.intersectsBox(box)) return;
     list[count * 3] = p.fx + a * Q; list[count * 3 + 1] = p.fz + b * Q; list[count * 3 + 2] = l; count++;
   };
   const reaches = (x, z, w, r) => { const dx = Math.max(x - eye.x, 0, eye.x - x - w), dz = Math.max(z - eye.z, 0, eye.z - z - w); return dx * dx + dz * dz < r * r; };
@@ -426,15 +421,22 @@ export async function build({ course, lite, light, renderer, progress }) {
   const road = await buildRoad({ course, lite, renderer, U, aniso }); tick();
   group.add(road.group);
   const roots = Math.ceil(3000 / (NODE << (LEVELS - 1)));
+  // The actual oblique lens of the mirror that will be redrawn this frame.
+  // Keep the main eye for the LOD rings so the edge vertices still match.
+  function visible(cam, instances) {
+    frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    count = 0; list = instances.array;
+    for (let j = 0; j < roots; j++) for (let i = 0; i < roots; i++) visit(WIDE + i * (NODE << (LEVELS - 1)), WIDE + j * (NODE << (LEVELS - 1)), LEVELS - 1);
+    instances.needsUpdate = true;
+    return count;
+  }
   return {
     group, height: land, uniforms: U,
+    mirror(cam) { rearGeo.instanceCount = visible(cam, rearTiles); },
     update(view, dt) {
       const cam = view.camera; eye.copy(cam.position);
-      frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-      const walk = () => { for (let j = 0; j < roots; j++) for (let i = 0; i < roots; i++) visit(WIDE + i * (NODE << (LEVELS - 1)), WIDE + j * (NODE << (LEVELS - 1)), LEVELS - 1); };
-      count = 0; all = false; list = tiles.array; walk(); geo.instanceCount = ahead = count; tiles.needsUpdate = true;
+      geo.instanceCount = ahead = visible(cam, tiles);
       main = view.inside ? cam : null; rear.visible = !!view.inside;
-      if (view.inside) { cam.getWorldDirection(way).setY(0).normalize(); count = 0; all = true; list = rearTiles.array; walk(); rearGeo.instanceCount = count; rearTiles.needsUpdate = true; }
       road.update(view, dt, frustum);
     },
     dispose() { for (const u of Object.values(U)) u.value?.dispose?.(); geo.dispose(); rearGeo.dispose(); mesh.material.dispose(); road.dispose(); },

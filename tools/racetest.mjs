@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { Course } from '../web/js/race/course.js';
 import { RaceCar, engineTorque } from '../web/js/race/physics.js';
 import { Driver, dice, raceLine } from '../web/js/race/rivals.js';
-import { RaceGame } from '../web/js/race/game.js';
+import { Replay } from '../web/js/race/replay.js';
+import { RaceGame, RECOVERY_DISTANCE } from '../web/js/race/game.js';
 import { Solids, SOLID_FILES } from '../web/js/race/solids.js';
 import { VehicleSim } from '../web/js/sim.js';
 
@@ -204,6 +205,66 @@ tests.rules = () => {
   g.restart(); go(4, {}); g.player.reset(20); go(0.1, {}); g.player._yaw += Math.PI; go(5, { throttle: 0.6 }); g.player._yaw += Math.PI; ev = go(6, { throttle: 1 }); ok(!ev.some(e => e.type === 'lap' || e.type === 'sector') && g.phase === 'race', 'crossing the line there and back is no lap');
 };
 
+tests.handbrake = () => {
+  const corner = slide => {
+    const c = new RaceCar(new Flat()); c.reset(100, 0, 20);
+    let angle = 0;
+    for (let i = 0; i < 180; i++) {
+      c.step(DT, { steer: i < 38 ? 1 : 0, drift: slide && i < 30, throttle: 0.6 });
+      angle = Math.max(angle, Math.abs(drift(c)));
+    }
+    return { angle, final: Math.abs(drift(c)) };
+  };
+  const clean = corner(false), slide = corner(true);
+  ok(slide.angle > clean.angle + 6 && slide.angle < 30, 'handbrake kicks the rear out with room for correction');
+  ok(slide.final < 1, 'release catches the slide');
+};
+
+tests.crashes = () => {
+  class Meadow extends Flat {
+    at(s, o) { const p = super.at(s, o); p.half = 4; return p; }
+    surface(x, z, hint, o) {
+      super.surface(x, z, hint, o);
+      if (Math.abs(z) > 4) o.kind = 'ground';
+      if (this.ramp && z > 6) o.y = Math.max(0, Math.min(1.1, (x - 110) * 0.6));
+      return o;
+    }
+  }
+  const m = new Meadow(), props = new Solids(m);
+  const g = new RaceGame(m, { rivals: 0, seed: 1, solids: props }), c = g.player;
+  g.phase = 'race';
+  c.reset(90, 0, 18); g.step(DT);
+  c.reset(100, 25, 16);
+  for (let i = 0; i < 45; i++) g.step(DT);
+  ok(c.lateral > 24 && c.impact === 0, 'open meadow has no invisible wall');
+  c.reset(100, 4 + RECOVERY_DISTANCE + 1, 16); g.step(DT);
+  ok(g.events.some(e => e.type === 'reset') && Math.abs(c.lateral) < 3, 'returns to a safe position after leaving the course');
+  m.ramp = true; c.reset(100, 6, 21);
+  let roll = 0;
+  for (let i = 0; i < 120; i++) { g.step(DT); roll = Math.max(roll, Math.abs(c.pose.roll)); }
+  ok(roll > Math.PI / 2, 'one side climbing a bank can overturn the car');
+  for (let i = 0; i < 240; i++) g.step(DT);
+  ok(!c.tumbling && finite(c), 'roll ends either on the wheels or by recovery');
+  m.ramp = false;
+  props.addProps([{ kind: 'post', x: 103, z: 0 }, { kind: 'sign', x: 108, z: 0.3 }]);
+  props.add(120, -6, 120, 6, 0.08, 'metal');
+  c.reset(100, 0, 23);
+  const tape = new Replay();
+  for (let i = 0; i < 90; i++) { g.step(DT); tape.record(g); }
+  ok(props.flights.length === 2 && props.flights.every(f => f.vy > 2), 'post and sign break free once and have momentum');
+  ok(c.damage[0] + c.damage[1] > 0.8 && props.dents.length > 0, 'the nose and the rail both crumple');
+  const end = g.clock, x = c.pose.x;
+  tape.start(g); tape.seek(tape.from);
+  ok(tape.game.player.damage[0] < 0.1, 'seeking to before contact restores the undamaged car');
+  let hits = 0;
+  while (!tape.paused) { const frame = tape.advance(1 / 240); hits += frame.events.filter(e => e.type === 'impact').length; }
+  ok(hits && tape.game.player.damage[0] === c.damage[0] && g.clock === end && c.pose.x === x, 'slow motion replays impacts without advancing the live race');
+  g.resetPlayer();
+  ok(!c.damage.some(Boolean) && props.removed.size === 2, 'recovery repairs only the car');
+  g.restart(); tape.record(g);
+  ok(!props.removed.size && !props.dents.length && !tape.start(g), 'new race restores scenery and clears the replay');
+};
+
 tests.random = () => {
   let bad = 0, far = 0, high = 0, spin = 0, where = '';
   for (let seed = 1; seed <= 12; seed++) {
@@ -216,7 +277,7 @@ tests.random = () => {
       far = Math.max(far, Math.abs(c.lateral) - course.at(c.s).half); spin = Math.max(spin, Math.abs(c.yawRate));
     }
   }
-  ok(!bad, '12 times 10 minutes of random input: no NaN'); between(far, 0, 14, 'never further than m from the road'); between(high, 0, 2.5, `never far above or below the ground in m (${where})`); between(spin, 0, 4, 'yaw rate in rad/s');
+  ok(!bad, '12 times 10 minutes of random input: no NaN'); between(far, 0, RECOVERY_DISTANCE, 'never further than m from the road'); between(high, 0, 8, `never far above or below the ground in m (${where})`); between(spin, 0, 4, 'yaw rate in rad/s');
   const c = new RaceCar(course); for (const v of [undefined, NaN, null]) c.step(DT, { steer: v, throttle: v, brake: v }); ok(finite(c), 'missing input is no input');
 };
 

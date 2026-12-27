@@ -1,7 +1,8 @@
+import { Wildlife } from './wildlife.js';
 // The forests of the course: 90,000 real trees, found in the surface model of the state survey
 // (tools/course/forest.py), and what grows on the ground between them (forest-ground.js).
 //
-// Within 100 m a tree is built from photographed branches, in two levels of detail (forest-models.js);
+// Within 80 m a tree is built from photographed branches, in two levels of detail (forest-models.js);
 // further away it is a picture of the same tree, taken from 24 directions when the race loads, with its
 // slopes, so that sun and sky light it like the real one; a painted tile of leaves and needles adds what the
 // pictures are too coarse for, and no two trees bulge alike. Which tree is drawn how is decided per frame for
@@ -120,11 +121,11 @@ export async function build(ctx) {
     get(picture(`conifer${tag}.webp`, { srgb: true, aniso })), lite ? null : get(picture('conifer_n.webp', { aniso: 2 })), get(picture(`broad${tag}.webp`, { srgb: true, aniso })), lite ? null : get(picture('broad_n.webp', { aniso: 2 })),
     get(picture(`plants${tag}.webp`, { srgb: true, aniso })), lite ? null : get(picture('plants_n.webp', { aniso: 2 }))]);
   const barks = (a, b) => [new THREE.Vector4(...a), new THREE.Vector4(...b)];
-  const atlases = { conifer: { map: cm, normals: cn, bark: barks(rects.conifer.bark, rects.conifer.bark) }, broad: { map: bm, normals: bn, bark: barks(rects.broad.bark, rects.broad.bark2) } }, gain = { conifer: [0.44, 0.57, 0.60], broad: [0.66, 0.68, 0.72] }, grain = foliage();
+  const atlases = { conifer: { map: cm, normals: cn, bark: barks(rects.conifer.bark, rects.conifer.bark) }, broad: { map: bm, normals: bn, bark: barks(rects.broad.bark, rects.broad.bark2) } }, gain = { conifer: [0.48, 0.61, 0.64], broad: [0.70, 0.73, 0.75] }, grain = foliage();
 
   // metres at which the levels take over from each other
-  const SPAN = lite ? [[0, 0, 14, 16.5], [14, 16.5, 50, 55], [50, 55, 1500, 1700]] : [[0, 0, 24, 27], [24, 27, 96, 104], [96, 104, 2600, 3000]];
-  const LEAFY = lite ? [[0, 0, 19, 22], [19, 22, 58, 64], [58, 64, 1500, 1700]] : [[0, 0, 34, 38], [34, 38, 96, 104], SPAN[2]], span = {};                 // leaves are bigger than needles
+  const SPAN = lite ? [[0, 0, 14, 16.5], [14, 16.5, 50, 55], [50, 55, 1500, 1700]] : [[0, 0, 24, 27], [24, 27, 73, 82], [73, 82, 2600, 3000]];
+  const LEAFY = lite ? [[0, 0, 19, 22], [19, 22, 58, 64], [58, 64, 1500, 1700]] : [[0, 0, 31, 35], [31, 35, 73, 82], SPAN[2]], span = {};                 // leaves are bigger than needles
   for (const [a, S] of [['conifer', SPAN], ['broad', LEAFY]]) span[a] = S.map(s => new THREE.Vector4(s[0] - 1, s[1] - 0.999, s[2], s[3]));
   const CAP = lite ? [12, 160] : [100, 700], RICH = a => lite ? { fine: 0.6, dense: a === 'broad' ? 1.35 : 1 } : { dense: 1.45 };
   // In the cockpit the mirrors draw the scene again. They only get the trees behind the car, all in the coarser
@@ -136,11 +137,12 @@ export async function build(ctx) {
   for (let k = 0; k < KINDS.length; k++) {
     const K = KINDS[k], A = atlases[K.atlas], row = [];
     for (let l = 0; l < 3; l++) {
-      const shape = model(k, l, rects[K.atlas], RICH(K.atlas)); if (l === 0) near.push(shape);
+      const shape = model(k, l, rects[K.atlas], l === 1 && !lite ? { dense: 1.15 } : RICH(K.atlas)); if (l === 0) near.push(shape);
       if (l === 2) {
         const f = new Flock(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), lite ? 160 : 400, STRIDE, TREE_LAYOUT), g = f.geometry;
         // only for the sun: the list is empty again when the camera's turn comes
         f.mesh.castShadow = true; f.mesh.customDepthMaterial = treeShadow({ map: A.map, tall: K.h });
+        f.mesh.onBeforeRender = () => { g.instanceCount = 0; };
         f.mesh.onBeforeShadow = () => { g.instanceCount = f.count; }; f.mesh.onAfterShadow = () => { g.instanceCount = 0; }; shades.push(f); group.add(f.mesh);
       }
       if (l === 2) continue;
@@ -151,13 +153,15 @@ export async function build(ctx) {
     flocks.push(row); await breathe();
   }
   const all = unpack(bin, meta, course, KINDS); await breathe();
+  const wildlife = course.wildlife = new Wildlife(course, all, STRIDE); group.add(wildlife.mesh);
   const rounds = lite ? LOW : HIGH, shots = photograph(renderer, near, atlases, rounds, lite); step(); await breathe();
   const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);
   const wide = new Flock(quad, farMaterial({ ...shots, rounds, grain, gain, span: span.conifer[2], leafy: span.broad[2], kinds: shots.kinds }), lite ? 26000 : meta.count, STRIDE, FAR_LAYOUT); wide.mesh.renderOrder = 3; wide.mesh.name = 'far trees'; group.add(wide.mesh);
-  // Keep the extra trees for the mirrors at the end of the same buffer. The forward
-  // camera never has to transform a whole lap's worth of trees just to clip them away.
-  let forwardCount = 0;
-  wide.mesh.onBeforeRender = (r, s, camera) => { wide.geometry.instanceCount = camera === eye.main ? forwardCount : wide.count; };
+  // Each mirror has a much narrower field than the cockpit. Cull its
+  // own rows just before drawing it, leaving the forward lists untouched.
+  forward(wide);
+  const distant = new Flock(quad, wide.mesh.material, lite ? 14000 : 40000, STRIDE, FAR_LAYOUT);
+  distant.mesh.layers.set(7); distant.mesh.renderOrder = 3; distant.mesh.name = 'far trees in mirrors'; group.add(distant.mesh);
 
   // chunks of 100 m: place, reach, their part of the list
   const corner = new THREE.Vector3();
@@ -176,30 +180,51 @@ export async function build(ctx) {
   });
   const ground = await buildGround({ ...ctx, grain, rects: rects.plants, map: pm, normals: pn, base: BASE, floor: rects.floor }); group.add(ground.group); step();
 
-  const frustum = new THREE.Frustum(), M = new THREE.Matrix4(), ball = new THREE.Sphere(), ahead = new THREE.Vector3(), focus = new THREE.Vector3();
+  const frustum = new THREE.Frustum(), M = new THREE.Matrix4(), ball = new THREE.Sphere(), focus = new THREE.Vector3();
   const sx = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN).normalize(), sy = new THREE.Vector3().crossVectors(SUN, sx);
   const throwOut = 0.5 / SUN.y, MOST = 4000, far2 = new Float32Array(MOST), which = new Int32Array(MOST), REACH1 = LEAFY[1][3] + 4, live = lite ? 34 : 60, SPARSE = lite ? 260 : 1100;
   return {
     group, trees: all, flocks, behind, shades, wide, shots, ground,
+    mirror(cam) {
+      frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      const e = ball.center.setFromMatrixPosition(cam.matrixWorld), ex = e.x, ez = e.z;
+      distant.clear();
+      for (const f of behind) f.clear();
+      for (const c of chunks) {
+        if (!frustum.intersectsBox(c.box)) continue;
+        const d = Math.hypot(Math.max(0, Math.abs(c.x - ex) - CHUNK / 2), Math.max(0, Math.abs(c.z - ez) - CHUNK / 2));
+        if (d >= SPAN[2][3]) continue;
+        distant.takeRun(all, c.from, d < SPARSE ? c.n : Math.ceil(c.n * Math.max(0.45, SPARSE / d)));
+        if (d > REACH1) continue;
+        for (let i = c.from; i < c.from + c.n; i++) {
+          const o = i * STRIDE, x = all[o], z = all[o + 2], k = all[o + 9];
+          if ((x - ex) ** 2 + (z - ez) ** 2 > rear[KINDS[k].atlas].w ** 2) continue;
+          const h = all[o + 3] * KINDS[k].h;
+          ball.center.set(x, all[o + 1] + h / 2, z); ball.radius = h * 0.55 + 0.5;
+          if (frustum.intersectsSphere(ball)) behind[k].take(all, i);
+        }
+      }
+      distant.done(); for (const f of behind) f.done();
+    },
     update(view, dt) {
       WIND.uTime.value = (WIND.uTime.value + Math.min(dt, 0.1)) % 3600;
       const cam = view.camera, ex = cam.position.x, ez = cam.position.z, open = eye.open = !!view.inside;         // the mirrors look back
       eye.main = cam;
       frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       // the middle of the ground with live shadows
-      cam.getWorldDirection(ahead).setY(0).normalize(); focus.copy(ctx.env.sunTarget.position);
+      focus.copy(ctx.env.sunTarget.position);
       // a long lens brings the trees nearer: every level reaches as much further, but the finest on a phone,
       // which could not draw so many
       const near = Math.max(1, Math.min(3.2, 0.466 / Math.tan(cam.fov * Math.PI / 360))), lens = near < 1.15 ? 1 : 1 / near, fine = lite ? 1 : lens, REACH = REACH1 / lens;
       if (lens !== eye.lens) { eye.lens = lens; for (const [a, S] of [['conifer', SPAN], ['broad', LEAFY]]) for (let l = 0; l < 3; l++) { const u = l === 1 ? fine : lens, v = l === 0 ? fine : lens; span[a][l].set((S[l][0] - 1) / u, (S[l][1] - 0.999) / u, S[l][2] / v, S[l][3] / v); } }
       const fx = focus.dot(sx), fy = focus.dot(sy);
-      for (const r of flocks) for (const f of r) f?.clear(); for (const f of shades) f.clear(); for (const f of behind) f.clear();
+      for (const r of flocks) for (const f of r) f?.clear(); for (const f of shades) f.clear();
       let changed = false, seen = 0, remaining = wide.capacity;
       for (let c = 0; c < chunks.length; c++) {
         const C = chunks[c], dx = Math.max(0, Math.abs(C.x - ex) - CHUNK / 2), dz = Math.max(0, Math.abs(C.z - ez) - CHUNK / 2), d = Math.sqrt(dx * dx + dz * dz);
         // far away a part of the trees will do, the biggest first
         const inView = frustum.intersectsBox(C.box);
-        const share = d * lens > SPAN[2][3] || !open && !inView ? 0 : Math.min(remaining, d < SPARSE ? C.n : Math.ceil(C.n * Math.max(0.45, SPARSE / d)));
+        const share = d * lens > SPAN[2][3] || !inView ? 0 : Math.min(remaining, d < SPARSE ? C.n : Math.ceil(C.n * Math.max(0.45, SPARSE / d)));
         remaining -= share;     // apply the phone's limit before reordering
         if (share !== C.share || share && inView !== C.ahead) { C.share = share; C.ahead = inView; changed = true; }
         if (d > REACH) continue;
@@ -212,10 +237,7 @@ export async function build(ctx) {
             ball.center.set(x - SUN.x * h * throwOut, y, z - SUN.z * h * throwOut); ball.radius = h * 0.9; if (open || frustum.intersectsSphere(ball)) shades[k].take(all, i); ball.center.set(x, y, z);
           }
           ball.radius = r + 0.5;
-          if (!frustum.intersectsSphere(ball)) {
-            if (open && dd < LEAFY[1][3] ** 2 && qx * ahead.x + qz * ahead.z < Math.sqrt(dd) * 0.1 + 10) behind[k].take(all, i);
-            continue;
-          }
+          if (!frustum.intersectsSphere(ball)) continue;
           if (seen < MOST) { far2[seen] = dd; which[seen] = i; seen++; }
         }
       }
@@ -226,17 +248,18 @@ export async function build(ctx) {
         if (first < S[0][3]) flocks[k][0].take(all, i);
         if (first >= S[1][0] - 1 && at < S[1][3]) flocks[k][1].take(all, i);
       }
-      for (const r of flocks) for (const f of r) f?.done(); for (const f of shades) f.done(); for (const f of behind) f.done();
+      for (const r of flocks) for (const f of r) f?.done(); for (const f of shades) f.done();
       if (changed) {
         wide.clear();
         for (const C of chunks) if (C.share && C.ahead) wide.takeRun(all, C.from, C.share);
-        forwardCount = wide.count;
-        if (open) for (const C of chunks) if (C.share && !C.ahead) wide.takeRun(all, C.from, C.share);
         wide.done();
       }
       ground.update(view, dt, frustum);
+      wildlife.update(view);
     },
     dispose() {
+      distant.geometry.dispose();
+      wildlife.dispose();
       for (const f of [...flocks.flat(), ...behind, ...shades, wide]) if (f) { f.geometry.dispose(); f.mesh.material.dispose(); f.mesh.customDepthMaterial?.dispose(); }
       for (const a of Object.values(atlases)) { a.map.dispose(); a.normals?.dispose(); } for (const t of shots.targets) t.dispose(); grain.dispose(); ground.dispose();
     },
