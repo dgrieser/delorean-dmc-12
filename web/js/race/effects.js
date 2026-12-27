@@ -344,12 +344,6 @@ export class Effects {
           const f = 0.35 + rnd() * 0.65, h = 1.5 + rnd() * 2.5;
           this.bit(3, hit.x + about(0.12), hit.y + about(0.18), hit.z + about(0.12), car.vx * f + hit.nx * h + about(1.8), rnd() * 3.0, car.vz * f + hit.nz * h + about(1.8), 0.018 + rnd() * 0.021, 0.52, 48, 12 + rnd() * 11, 1.9, q.y);
         }
-        if (sparks && hard > 0.42) for (let i = 0; i < hard * 27 * few; i++) {
-          const tint = rnd() < 0.42 ? 0.65 : 0.034;
-          const lens = car.damage[2] + car.damage[3] > 0.45 && rnd() < 0.35;
-          this.bit(1, hit.x, hit.y + about(0.22), hit.z, car.vx * 0.5 + about(5), 1.6 + rnd() * 5, car.vz * 0.5 + about(5),
-            0.025 + rnd() * 0.071, 2.7, lens ? 0.64 : tint, lens ? 0.026 : tint * 1.1, lens ? 0.008 : tint * 1.2, q.y);
-        }
         if (hard > 0.12) for (let i = 0; i < 3 * few + hard * 5; i++) this.puff(hit.x, hit.y - 0.15, hit.z, car.vx * 0.2 + about(1), 0.4 + rnd() * 0.6, car.vz * 0.2 + about(1), 0.2, 0.9 + hard, 0.22, 1.2, COLORS.scrape, q.y);
       }
     }

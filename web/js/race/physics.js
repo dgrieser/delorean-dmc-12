@@ -106,7 +106,6 @@ export class RaceCar {
     this.resets = 0;
     this._w = PX.map(() => ({ y: 0, py: 0, comp: 0, grip: 1, roll: 0, kind: 'road', x: 0, z: 0, slip: 0, fy: 0, fx: 0 }));
     this._o = {}; this._p = {}; this._was = new Float64Array(6 + 12);
-    this.damage = new Float32Array(8);
     this.scrapePoint = {};
     this.reset(0, 0);
   }
@@ -127,7 +126,6 @@ export class RaceCar {
     this.gear = NAMES[this._gear]; this.rpm = Math.max(IDLE, speed * RPM * RATIO[this._gear]);
     this.throttle = this.brake = this.steer = 0; this._st = this._stop = this._held = this._way = this._swing = 0; this._stuck = 0; this._touch = 9;
     this.slip = this.offroad = this.impact = this.scrape = 0; this.shifting = this.limiter = false;
-    this.damage.fill(0);
     this.tumbling = false; this.overturned = this._rollTime = this.drift = 0;
     this.hit.car = null; this.scrapeMaterial = null;
     this._acc = this._side = 0; this._off = 0; this.resets++;
@@ -300,7 +298,6 @@ export class RaceCar {
         this.vx *= slow; this.vz *= slow; this.yawRate *= slow * 0.97;
         if (vn < -1.5) {
           this._mark(c * along + sn * arm, -sn * along + c * arm, 0, 0, Math.min(1, -vn / 10), 0, paved ? 'stone' : 'earth');
-          if (cr < 0) this.damage[6] = Math.min(1, this.damage[6] - vn * 0.09);
         }
       }
       if (paved && cr < 0.4) {
@@ -424,17 +421,6 @@ export class RaceCar {
     const k = this.hit;
     k.x = this._x + rx; k.z = this._z + rz; k.y = this._y + 0.45;
     k.nx = nx; k.nz = nz; k.material = material; k.car = car;
-    if (hard > 0.11) {
-      const c = Math.cos(this._yaw), s = Math.sin(this._yaw);
-      const x = rx * c - rz * s - MID, z = rx * s + rz * c;
-      const end = x > 0 ? 0 : 2, side = z > 0 ? 1 : 0;
-      const energy = hard ** 1.35 * (material === 'straw' || material === 'hedge' ? 0.15 : material === 'earth' ? 0.38 : 1);
-      const crush = (i, force) => { this.damage[i] = Math.min(1, this.damage[i] + energy * force); };
-      const head = step01(0.7, 1.8, Math.abs(x));
-      crush(end + side, head); crush(end + 1 - side, head * clamp(1 - Math.abs(z), 0, 1));
-      crush(4 + side, 1 - head);
-      if (energy > 0.52 && x > 0) crush(7, 1);
-    }
   }
 
   // --- driver's side

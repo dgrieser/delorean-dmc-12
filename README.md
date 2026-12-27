@@ -111,7 +111,7 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 | Pause and settings | P, Esc | Menu | pause button |
 
 Tap the handbrake as you turn in, then release it and steer out of the slide.
-The meadows are open. R returns a damaged car to the last safe stretch and repairs it.
+The meadows are open. Press R to return to the last safe stretch. Cars can roll over and stay intact.
 Recovery is automatic 32 metres beyond the asphalt, after falling off a cliff or if the car stays overturned.
 Signs, markers and guardrails retain damage until you restart the race.
 

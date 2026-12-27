@@ -23,29 +23,25 @@ class Fleet {
   constructor(max) {
     this.max = max; this.count = 0; this.meshes = [];
     this.matrix = new THREE.InstancedBufferAttribute(new Float32Array(max * 16), 16).setUsage(THREE.DynamicDrawUsage);
-    this.crush = new THREE.InstancedInterleavedBuffer(new Float32Array(max * 8), 8).setUsage(THREE.DynamicDrawUsage);
     this.look = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
   }
   mesh(name, geometry, material, order = 0) {
     geometry.setAttribute('aCar', this.look);
-    geometry.setAttribute('aDent', new THREE.InterleavedBufferAttribute(this.crush, 4, 0));
-    geometry.setAttribute('aCrush', new THREE.InterleavedBufferAttribute(this.crush, 4, 4));
     const m = new THREE.InstancedMesh(geometry, material, 0);
     m.instanceMatrix = this.matrix; m.name = name; m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = order; m.visible = false;
     this.meshes.push(m);
     return m;
   }
   begin() { this.count = 0; }
-  put(matrix, wheel, brake = 0, reverse = 0, lights = 1, damage) {
+  put(matrix, wheel, brake = 0, reverse = 0, lights = 1) {
     if (this.count >= this.max) return;
     matrix.toArray(this.matrix.array, this.count * 16);
     const a = this.look.array, i = this.count++ * 4;
-    if (damage) this.crush.array.set(damage, 2 * i);
     a[i] = wheel; a[i + 1] = brake; a[i + 2] = reverse; a[i + 3] = lights;
   }
   end() {
     for (const m of this.meshes) { m.count = this.count; m.visible = this.count > 0; }
-    if (this.count) this.crush.needsUpdate = this.matrix.needsUpdate = this.look.needsUpdate = true;
+    if (this.count) this.matrix.needsUpdate = this.look.needsUpdate = true;
   }
 }
 
@@ -205,7 +201,7 @@ export class Garage {
       // The fine panel edges and wheel spokes are subpixel at speed or at trackside distance.
       const close = !lite && d < (s.level === 'A' ? 12 : 10) && Math.abs(car.speed) < (s.level === 'A' ? 19 : 15);
       const level = s.level = me ? (close ? 'A' : 'B') : ahead && d < near && F.B.count < F.B.max ? 'B' : d < mid ? 'C' : 'D';
-      F[level].put(s.matrix, 0, s.brake, car.gear === 'R' ? 1 : 0, 1, car.damage);
+      F[level].put(s.matrix, 0, s.brake, car.gear === 'R' ? 1 : 0, 1);
       if (level === 'A' || level === 'B') this.wheels(car, s, level, moving);
     }
     for (const k in F) F[k].end();
@@ -228,9 +224,8 @@ export class Garage {
     for (let k = 0; k < 4; k++) {
       const { at, right } = this.places[k], axle = k < 2 ? 'F' : 'R', w = car.wheels?.[k];
       const angle = k > 1 || !R ? 0 : Math.sign(steer) * Math.atan(BASE / (R + (right === steer > 0 ? -1 : 1) * TRACK / 2));      // the inner wheel turns further
-      const buckle = Math.max(0, (car.damage[k] + car.damage[4 + (k % 2)] * 0.6) - 0.57);
-      Q.setFromEuler(E.set(buckle * 0.34, (right ? Math.PI : 0) - angle, s.turn[k] * (right ? -1 : 1), 'YXZ'));
-      W.compose(P.set(at.x - Math.sign(at.x) * buckle * 0.23, at.y + clamp(w?.travel ?? 0, -0.09, 0.09), at.z), Q, ONE).premultiply(s.matrix);
+      Q.setFromEuler(E.set(0, (right ? Math.PI : 0) - angle, s.turn[k] * (right ? -1 : 1), 'YXZ'));
+      W.compose(P.set(at.x, at.y + clamp(w?.travel ?? 0, -0.09, 0.09), at.z), Q, ONE).premultiply(s.matrix);
       this.fleets[level + axle].put(W, 1);
       if (blur > 0.01) this.fleets['blur' + axle]?.put(W, 1, blur);
     }

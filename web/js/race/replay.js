@@ -5,7 +5,7 @@ const fields = 'speed rpm vx vz s lateral accel latAccel throttle brake steer of
 const switches = 'gear shifting limiter hold tumbling resets scrapeMaterial'.split(' ');
 const pose = ['x', 'y', 'z', 'yaw', 'pitch', 'roll'];
 const tyre = ['x', 'y', 'z', 'travel', 'slip', 'load'];
-const car = () => ({ pose: {}, hit: {}, scrapePoint: {}, damage: new Float32Array(8), wheels: [{}, {}, {}, {}] });
+const car = () => ({ pose: {}, hit: {}, scrapePoint: {}, wheels: [{}, {}, {}, {}] });
 
 function interpolate(out, a, b, keys, t) {
   for (const k of keys) out[k] = a[k] + (b[k] - a[k]) * t;
@@ -19,7 +19,7 @@ function read(out, a, b, t) {
   interpolate(out.pose, a.pose, b.pose, pose, t);
   if (Math.abs(b.pose.roll - a.pose.roll) > Math.PI) out.pose.roll = a.pose.roll;
   for (const k of switches) out[k] = a[k];
-  out.damage.set(a.damage); Object.assign(out.scrapePoint, a.scrapePoint);
+  Object.assign(out.scrapePoint, a.scrapePoint);
   out.impact = 0;
   for (let i = 0; i < 4; i++) {
     const w = out.wheels[i], u = a.wheels[i];
@@ -53,7 +53,7 @@ export class Replay {
       const c = game.cars[i], d = frame.cars[i] ||= car();
       for (const k of fields) d[k] = c[k] ?? 0;
       for (const k of switches) d[k] = c[k];
-      Object.assign(d.pose, c.pose); d.damage.set(c.damage);
+      Object.assign(d.pose, c.pose);
       d.impact = c.impact;
       if (c.impact) { Object.assign(d.hit, c.hit); d.hit.car = null; }
       if (c.scrape) Object.assign(d.scrapePoint, c.scrapePoint);

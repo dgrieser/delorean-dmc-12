@@ -252,15 +252,16 @@ tests.crashes = () => {
   const tape = new Replay();
   for (let i = 0; i < 90; i++) { g.step(DT); tape.record(g); }
   ok(props.flights.length === 2 && props.flights.every(f => f.vy > 2), 'post and sign break free once and have momentum');
-  ok(c.damage[0] + c.damage[1] > 0.8 && props.dents.length > 0, 'the nose and the rail both crumple');
+  ok(props.dents.some(d => d.force > 0.5), 'a hard impact dents the guardrail');
+  ok(!('damage' in c), 'the car carries no damage after a hard impact');
   const end = g.clock, x = c.pose.x;
   tape.start(g); tape.seek(tape.from);
-  ok(tape.game.player.damage[0] < 0.1, 'seeking to before contact restores the undamaged car');
+  ok(tape.game.clock < props.flights[0].t && tape.game.player.pose.x < 103, 'replay starts before the first post is struck');
   let hits = 0;
   while (!tape.paused) { const frame = tape.advance(1 / 240); hits += frame.events.filter(e => e.type === 'impact').length; }
-  ok(hits && tape.game.player.damage[0] === c.damage[0] && g.clock === end && c.pose.x === x, 'slow motion replays impacts without advancing the live race');
+  ok(hits && !('damage' in tape.game.player) && g.clock === end && c.pose.x === x, 'slow motion replays impacts without advancing the live race');
   g.resetPlayer();
-  ok(!c.damage.some(Boolean) && props.removed.size === 2, 'recovery repairs only the car');
+  ok(props.removed.size === 2 && props.dents.length > 0, 'recovery leaves roadside damage in place');
   g.restart(); tape.record(g);
   ok(!props.removed.size && !props.dents.length && !tape.start(g), 'new race restores scenery and clears the replay');
 };
