@@ -14,10 +14,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, maximum_filter, zoom
 
-WORK = sys.argv[1]
+WORK = sys.argv[1] if __name__ == '__main__' else None
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = f'{ROOT}/web/assets/course/terrain'
-SUN = np.array([-0.7006, 0.5878, 0.4045]); SUN /= np.linalg.norm(SUN)      # as in light.js
+SUN = np.array([-0.82364, 0.30902, 0.47553]); SUN /= np.linalg.norm(SUN)      # as in light.js
 RNG = np.random.default_rng(3)
 
 
@@ -30,11 +30,11 @@ def bilinear(a, z, x):
     return (p[:, ix] * (1 - fx) + p[:, ix + 1] * fx) * (1 - fz) + (q[:, ix] * (1 - fx) + q[:, ix + 1] * fx) * fz
 
 
-def crowns(shape, x0, z0):
+def crowns(shape, x0, z0, work=WORK):
     """Top and underside of the crowns (world height) and how much light a metre of them takes away."""
     top, low, thick = np.full(shape, -1e3, np.float32), np.full(shape, 1e4, np.float32), np.zeros(shape, np.float32)
     try:
-        t = np.load(f'{WORK}/trees.npz')
+        t = np.load(f'{work}/trees.npz')
     except FileNotFoundError:
         return top, low, thick
     #        underside, density, shape (1 = cone, 0 = ball)
@@ -157,4 +157,5 @@ def main():
           {z: on[zone == i].mean(0).round(2).tolist() for i, z in enumerate(('mountain', 'viaduct', 'forest', 'village'))})
 
 
-main()
+if __name__ == '__main__':
+    main()

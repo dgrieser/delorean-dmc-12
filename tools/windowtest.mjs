@@ -9,7 +9,7 @@ try {
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   for(const model of ['donor','original']){
     await page.goto(`http://localhost:8123/web/?still=1&model=${model}`);
-    await page.waitForFunction(()=>document.title==='READY',null,{timeout:90000});
+    await page.waitForFunction(()=>window.app?.ready,null,{timeout:90000});
     const tick=()=>page.evaluate(()=>window.app.tick(180));
     const state=()=>page.evaluate(()=>{
       const a=window.app;return {ignition:a.sim.ignition,engine:a.sim.engine,

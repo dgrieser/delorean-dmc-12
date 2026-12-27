@@ -6,7 +6,7 @@ const page = await browser.newPage({ viewport: { width: +w, height: +h } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 page.on('console', m => { if (m.type() === 'error' || m.text().includes('context')) console.log('[console]', m.text().slice(0, 300)); });
 await page.goto('http://localhost:8123/web/index.html?still=1' + (process.env.QS || ''));
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 300000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
 await page.evaluate(() => { for (const id of ['rack', 'hud']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; } document.querySelector('.fab').style.display = 'none'; document.querySelector('.brand').style.display = 'none'; });
 const [, c, t, f] = camSpec.split(':');
 await page.evaluate(() => { for (let i = 0; i < 4; i++) window.app.frame(); });

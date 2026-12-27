@@ -57,12 +57,23 @@ export class Solids {
   // The scenery supplies the exact post centres, including the delineators
   // which were never present in the static collision file.
   addProps(props) {
+    const stacks = new Map();
     for (const prop of props) {
       const { x, z, kind, bottom, top } = prop;
       const heavy = kind === 'hay' || kind === 'barrier';
-      const material = kind === 'hay' ? 'straw' : ['snowpole', 'post', 'barrier'].includes(kind) ? 'wood' : 'metal';
+      const material = kind === 'hay' || kind === 'bale' ? 'straw' : ['snowpole', 'post', 'barrier'].includes(kind) ? 'wood' : 'metal';
       const id = this.list.length / 5;
-      if (kind === 'barrier') {
+      if (kind === 'bale') {
+        const dx = Math.cos(prop.a) * 0.25, dz = Math.sin(prop.a) * 0.25;
+        this.add(x - dx, z - dz, x + dx, z + dz, 0.225, material, bottom, top);
+        const key = x + ',' + z, other = stacks.get(key);
+        if (other !== undefined) {
+          const lower = this.props.get(other);
+          if (lower.bottom < bottom) lower.above = id;
+          else prop.above = other;
+        }
+        stacks.set(key, id);
+      } else if (kind === 'barrier') {
         const dx = Math.sin(prop.a), dz = -Math.cos(prop.a);
         this.add(x - dx, z - dz, x + dx, z + dz, 0.1, material, bottom, top);
       } else this.add(x, z, x, z, heavy ? 0.65 : 0.08, material, bottom, top);
@@ -70,17 +81,23 @@ export class Solids {
     }
   }
 
-  strike(id, car) {
+  strike(id, car, lifted = false) {
     const prop = this.props.get(id), v = Math.hypot(car.vx, car.vz);
     const heavy = prop.kind === 'hay' || prop.kind === 'barrier';
-    if (v < (heavy ? 4 : 1.4)) return false;
+    if (this.removed.has(id) || (!lifted && v < (heavy ? 3 : 1.4))) return false;
     this.removed.add(id);
     const nx = car.vx / v, nz = car.vz / v;
     const rx = prop.x - car._x, rz = prop.z - car._z, side = Math.sign(rz * nx - rx * nz) || 1;
-    const throwSpeed = Math.min(21, v * (heavy ? 0.48 : 0.76));
-    this.flights.push({ prop, t: this.clock, vx: (nx - nz * side * 0.31) * throwSpeed,
-      vz: (nz + nx * side * 0.31) * throwSpeed, vy: Math.min(8, 1 + v * (heavy ? 0.16 : 0.26)), spin: side * (4 + throwSpeed * 0.64) });
-    const kick = (heavy ? 86 : 13) * throwSpeed;
+    // A row of bales separates in flight. Deterministic variation keeps
+    // the same throw when replaying a hit or restarting the race.
+    const scatter = prop.kind === 'bale' ? Math.sin(id * 17.73) : 0;
+    const spread = side * (0.31 + scatter * 0.17);
+    const throwSpeed = Math.min(21, v * (heavy ? 0.48 : lifted ? 0.55 : 0.76)) * (1 + scatter * 0.15);
+    this.flights.push({ prop, t: this.clock, vx: (nx - nz * spread) * throwSpeed,
+      vz: (nz + nx * spread) * throwSpeed, vy: Math.min(lifted ? 10 : 8, (lifted ? 3 : 1) + v * (heavy ? 0.16 : 0.26) - scatter * 1.4), spin: side * (4 + throwSpeed * 0.64 + scatter * 3) });
+    // Release the upper bale too, even if the bumper went below it.
+    if (prop.above !== undefined) this.strike(prop.above, car, true);
+    const kick = (heavy ? 86 : prop.kind === 'bale' ? 18 : 13) * throwSpeed;
     car.push(rx, rz, -nx * kick, -nz * kick);
     car._mark(rx, rz, -nx, -nz, Math.min(heavy ? 0.48 : 0.33, v / 55), 0, this.materials[id]);
     return true;
@@ -127,7 +144,7 @@ export class Solids {
         }
         if (source === 'roadside/solids.json') {
           if (this.course?.props && ((key === 'circles' && [0.05, 0.06, 0.7].includes(e[2])) ||
-              (key === 'segments' && e[4] === 0.1))) continue;
+              (key === 'segments' && (e[4] === 0.1 || e[4] === 0.24)))) continue;
         }
         const material = materialOf(e, key, source, this.course, stones);
         if (source === 'village/solids.json' && e.s0 !== undefined) this.addAlong(e, material, true);

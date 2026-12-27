@@ -7,7 +7,7 @@ const errors = [];
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 page.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errors.push('console: ' + m.text().slice(0, 200)); });
 await page.goto('http://localhost:8123/web/index.html?lite&still=1');
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 300000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
 const snap = async (label) => {
   const s = await page.evaluate(() => {
     const a = window.app, c = a.car, s = a.sim, L = a.lamps;

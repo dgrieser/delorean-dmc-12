@@ -11,7 +11,7 @@ try {
     const url = new URL(process.env.URL || 'http://localhost:8123/web/');
     url.searchParams.set('model', model); url.searchParams.set('still', '1');
     await page.goto(url.href);
-    await page.waitForFunction(() => document.title === 'READY' && window.app.cluster.fontsReady, null, { timeout: 90000 });
+    await page.waitForFunction(() => window.app?.ready && window.app.cluster.fontsReady, null, { timeout: 90000 });
     const result = await page.evaluate(async () => {
       const a = window.app, c = a.cluster, d = a.displays;
       const checksum = canvas => {

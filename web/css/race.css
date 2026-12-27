@@ -133,12 +133,19 @@
   .rt-track { width: 184px; height: 66px; border-radius: 33px; } .rt-knob { width: 54px; height: 54px; margin: -27px; }
   .rt-arrow { width: 88px; height: 100px; } .rt-gas { width: 84px; height: 146px; } .rt-brake { right: calc(var(--r) + 94px); width: 90px; height: 100px; }
 }
-@media (max-height: 350px) and (orientation: landscape) {
-  [data-device="touch"] .rh-buttons { gap: 4px; }
-  #race-ui[data-device="touch"] .rh-buttons button:not([hidden]) { width: 40px; height: 40px; }
+/* Keep the driving view clear. The visible controls are smaller than
+   their touch targets, tucked against the safe edge outside the dial. */
+[data-device="touch"] .rh-buttons { gap: 7px; }
+#race-ui[data-device="touch"] .rh-buttons button:not([hidden]) { position: relative; width: 36px; height: 36px; border-radius: 7px; }
+[data-device="touch"] .rh-buttons button::after { content: ""; position: absolute; inset: -4px; }
+[data-device="touch"] .rh-buttons svg { width: 20px; height: 20px; }
+@media (orientation: landscape) {
+  [data-device="touch"] .rh-dial { right: calc(var(--r) + 46px); }
+  [data-device="touch"] .rh-buttons { right: var(--r); }
 }
-@media (max-height: 350px) and (min-width: 720px) and (orientation: landscape) {
-  [data-device="touch"] .rh-buttons { display: grid; grid-template-columns: repeat(2, 40px); }
+@media (max-height: 350px) and (orientation: landscape) {
+  [data-device="touch"] .rh-buttons { display: grid; grid-template-columns: repeat(2, 36px); }
+  [data-device="touch"] .rh-dial { right: calc(var(--r) + 89px); }
 }
 /* upright phone: the messages go below the instruments */
 @media (max-width: 560px) and (orientation: portrait) {
@@ -228,21 +235,35 @@
 /* Instant replay */
 .replaying :is(.rh, #race-touch) { visibility: hidden; }
 .rr {
-  position: absolute; bottom: var(--b); left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-sizing: border-box;
-  width: min(810px, 96%); pointer-events: auto; background: rgba(12,14,15,.93);
+  position: absolute; bottom: var(--b); left: var(--l); right: var(--r); margin: auto;
+  max-width: 720px; padding: 0 10px 10px; box-sizing: border-box;
+  pointer-events: auto; background: rgba(12,14,15,.93);
   border: 1px solid var(--hair); border-radius: 10px; font-size: 16px;
 }
+.rr-time { display: flex; align-items: center; gap: 10px; }
 .rr strong { color: var(--sign); letter-spacing: .08em; }
-.rr output { width: 58px; text-align: right; }
-.rr input { flex: 1; min-width: 46px; accent-color: var(--sign); cursor: pointer; }
-#race-ui .rr :is(button,select) {
-  padding: 0 10px; height: 40px; font: inherit; color: var(--print); background: #272a2c;
+.rr output { width: 54px; text-align: right; }
+.rr input {
+  flex: 1; min-width: 0; height: 46px; margin: 0; padding: 0;
+  touch-action: none; cursor: grab; appearance: none; background: transparent;
+}
+.rr input:active { cursor: grabbing; }
+.rr input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #636a70; }
+.rr input::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 50%; background: var(--sign); margin-top: -9px; }
+.rr input::-moz-range-track { height: 6px; border-radius: 3px; background: #636a70; }
+.rr input::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--sign); }
+.rr-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr 1fr 1.65fr 1fr; gap: 6px; }
+#race-ui .rr-row button {
+  padding: 0; height: 44px; min-width: 0; font: inherit; color: var(--print); background: #272a2c;
   border: 1px solid var(--hair); border-radius: 6px; cursor: pointer;
 }
-#race-ui .rr button:first-of-type { width: 66px; color: var(--ink); background: var(--sign); }
-@media (max-width: 680px) {
-  .rr { flex-wrap: wrap; gap: 6px; justify-content: center; padding: 8px; font-size: 15px; }
-  .rr input { flex: 1 1 48%; }
-  #race-ui .rr :is(button,select) { padding: 0 5px; }
+#race-ui .rr-row .rr-play { color: var(--ink); background: var(--sign); }
+#race-ui .rr-row button:active { background: var(--print); color: var(--ink); }
+@media (max-width: 480px) {
+  .rr { font-size: 14px; padding: 0 6px 6px; }
+  .rr-time { gap: 5px; }
+  .rr-row { gap: 4px; }
+}
+@media (max-width: 365px) {
+  .rr-row { grid-template-columns: 1fr 1.3fr 1fr; }
 }

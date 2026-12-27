@@ -9,7 +9,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('response', r => { if (r.status() >= 400 && r.url().includes('/assets/')) errors.push(`${r.status()} ${r.url()}`); });
-  const ready = () => page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  const ready = () => page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
   const click = selector => page.evaluate(s => document.querySelector(s).click(), selector);
   const tick = seconds => page.evaluate(n => window.app.tick(n), Math.round(seconds * 60));
   const hold = async (selector, seconds) => {

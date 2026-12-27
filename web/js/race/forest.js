@@ -2,7 +2,7 @@ import { Wildlife } from './wildlife.js';
 // The forests of the course: 90,000 real trees, found in the surface model of the state survey
 // (tools/course/forest.py), and what grows on the ground between them (forest-ground.js).
 //
-// Within 80 m a tree is built from photographed branches, in two levels of detail (forest-models.js);
+// Within 100 m a tree is built from photographed branches, in two levels of detail (forest-models.js);
 // further away it is a picture of the same tree, taken from 24 directions when the race loads, with its
 // slopes, so that sun and sky light it like the real one; a painted tile of leaves and needles adds what the
 // pictures are too coarse for, and no two trees bulge alike. Which tree is drawn how is decided per frame for
@@ -10,7 +10,7 @@ import { Wildlife } from './wildlife.js';
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { fetchBinary, fetchPicture } from '../fetchbin.js';
-import { SUN } from './light.js';
+import { SUN, shadowRange } from './light.js';
 import { KINDS, model, SAPLING, BEECH, MAPLE, HAZEL } from './forest-models.js';
 import { treeMaterial, treeShadow, captureMaterial, farMaterial, foliage, WIND, VIEWS, HIGH, LOW } from './forest-shade.js';
 import { buildGround } from './forest-ground.js';
@@ -128,10 +128,13 @@ export async function build(ctx) {
   const atlases = { conifer: { map: cm, normals: cn, bark: barks(rects.conifer.bark, rects.conifer.bark) }, broad: { map: bm, normals: bn, bark: barks(rects.broad.bark, rects.broad.bark2) } }, gain = { conifer: [0.48, 0.61, 0.64], broad: [0.70, 0.73, 0.75] }, grain = foliage();
 
   // metres at which the levels take over from each other
-  const SPAN = lite ? [[0, 0, 14, 16.5], [14, 16.5, 50, 55], [50, 55, 1500, 1700]] : [[0, 0, 24, 27], [24, 27, 73, 82], [73, 82, 2600, 3000]];
-  const LEAFY = lite ? [[0, 0, 19, 22], [19, 22, 58, 64], [58, 64, 1500, 1700]] : [[0, 0, 31, 35], [31, 35, 73, 82], SPAN[2]], span = {};                 // leaves are bigger than needles
+  // Overlap the two branch meshes and the distant atlas well ahead of
+  // the chase camera. Both sides of each fade share the same endpoints.
+  const ranges = (a, b, c, d) => [[0, 0, a, b], [a, b, c, d], [c, d, lite ? 1500 : 2600, lite ? 1700 : 3000]];
+  const SPAN = lite ? ranges(29, 36, 82, 98) : ranges(46, 56, 114, 136);
+  const LEAFY = lite ? ranges(34, 41, 90, 106) : ranges(52, 62, 120, 144), span = {};
   for (const [a, S] of [['conifer', SPAN], ['broad', LEAFY]]) span[a] = S.map(s => new THREE.Vector4(s[0] - 1, s[1] - 0.999, s[2], s[3]));
-  const CAP = lite ? [12, 160] : [100, 700], RICH = a => lite ? { fine: 0.6, dense: a === 'broad' ? 1.35 : 1 } : { dense: 1.45 };
+  const CAP = lite ? [100, 480] : [320, 1250], RICH = a => lite ? { fine: 0.6, dense: a === 'broad' ? 1.35 : 1 } : { dense: 1.45 };
   // In the cockpit the mirrors draw the scene again. They only get the trees behind the car, all in the coarser
   // level, and the picture ahead does without those.
   const flocks = [], shades = [], near = [], behind = [], eye = { main: null, open: false, lens: 1 }, rear = {};
@@ -143,7 +146,7 @@ export async function build(ctx) {
     for (let l = 0; l < 3; l++) {
       const shape = model(k, l, rects[K.atlas], l === 1 && !lite ? { dense: 1.15 } : RICH(K.atlas)); if (l === 0) near.push(shape);
       if (l === 2) {
-        const f = new Flock(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), lite ? 160 : 400, STRIDE, TREE_LAYOUT), g = f.geometry;
+        const f = new Flock(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), lite ? 460 : 920, STRIDE, TREE_LAYOUT), g = f.geometry;
         // only for the sun: the list is empty again when the camera's turn comes
         f.mesh.castShadow = true; f.mesh.customDepthMaterial = treeShadow({ map: A.map, tall: K.h });
         f.mesh.onBeforeRender = () => { g.instanceCount = 0; };
@@ -184,9 +187,18 @@ export async function build(ctx) {
   });
   const ground = await buildGround({ ...ctx, grain, rects: rects.plants, map: pm, normals: pn, base: BASE, floor: rects.floor }); group.add(ground.group); step();
 
+  // Test a tree and its projected shadow against each plane as a swept
+  // sphere. A single sphere around the pair grows huge at low sun angles.
+  const extent = new Float32Array(6);
+  function casts(center, h) {
+    for (let i = 0; i < 6; i++) {
+      if (frustum.planes[i].distanceToPoint(center) < -extent[i] * h) return false;
+    }
+    return true;
+  }
   const frustum = new THREE.Frustum(), M = new THREE.Matrix4(), ball = new THREE.Sphere(), focus = new THREE.Vector3();
   const sx = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN).normalize(), sy = new THREE.Vector3().crossVectors(SUN, sx);
-  const throwOut = 0.5 / SUN.y, MOST = 4000, far2 = new Float32Array(MOST), which = new Int32Array(MOST), REACH1 = LEAFY[1][3] + 4, live = lite ? 34 : 60, SPARSE = lite ? 260 : 1100;
+  const MOST = 4000, far2 = new Float32Array(MOST), which = new Int32Array(MOST), REACH1 = LEAFY[1][3] + 4, live = shadowRange(lite), SPARSE = lite ? 260 : 1100;
   return {
     group, trees: all, flocks, behind, shades, wide, shots, ground,
     mirror(cam) {
@@ -215,6 +227,7 @@ export async function build(ctx) {
       const cam = view.camera, ex = cam.position.x, ez = cam.position.z, open = eye.open = !!view.inside;         // the mirrors look back
       eye.main = cam;
       frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      for (let i = 0; i < 6; i++) extent[i] = 0.6 + Math.max(0, -frustum.planes[i].normal.dot(SUN) / SUN.y);
       // the middle of the ground with live shadows
       focus.copy(ctx.env.sunTarget.position);
       // a long lens brings the trees nearer: every level reaches as much further, but the finest on a phone,
@@ -244,8 +257,7 @@ export async function build(ctx) {
           const k = all[o + 9], h = all[o + 3] * KINDS[k].h, y = all[o + 1] + h / 2; ball.center.set(x, y, z);
           const px = ball.center.dot(sx) - fx, py = ball.center.dot(sy) - fy, r = h * 0.55;
           if (Math.abs(px) < live + h * 0.25 && Math.abs(py) < live + r * 0.9) {
-            // only trees whose shadow can lie in the picture: a ball round tree and shadow
-            ball.center.set(x - SUN.x * h * throwOut, y, z - SUN.z * h * throwOut); ball.radius = h * 0.9; if (open || frustum.intersectsSphere(ball)) shades[k].take(all, i); ball.center.set(x, y, z);
+            if (open || casts(ball.center, h)) shades[k].take(all, i);
           }
           ball.radius = r + 0.5;
           if (!frustum.intersectsSphere(ball)) continue;

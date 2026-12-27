@@ -22,7 +22,8 @@ async function open(options, live = false) {
   for (const [name, body] of Object.entries(process.env.STUB ? JSON.parse(fs.readFileSync(process.env.STUB, 'utf8')) : {})) await page.route(`**/js/race/${name}.js`, r => r.fulfill({ contentType: 'text/javascript', body }));
   const to = new URL(url); if (live) to.searchParams.delete('still');                             // the page draws by itself, as for a visitor
   await page.goto(to.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
+  assert.match(await page.title(), /DeLorean DMC-12/);
   const P = { page, context,
     tick: (n = 1) => page.evaluate(n => window.app.tick(n), n),
     state: () => page.evaluate(() => {
@@ -80,18 +81,24 @@ try {
     // Slow motion has its own presentation clock. Both the race and the car's instruments wait.
     await K.down('f'); await P.tick(2); assert((await P.state()).input.drift); await K.up('f');
     const frozen = () => page.evaluate(() => [app.race.game.clock, app.sim.odometer, app.sim.fuel, app.race.game.player.pose.x]);
+    assert.match(await page.title(), /Jochpass Race/);
     const liveBefore = await frozen(), viewBefore = (await P.state()).view;
     await K.press('v'); await P.tick(2);
     assert(await shown(P, '.rr'), 'No instant replay');
-    await page.getByLabel('Replay speed').selectOption('0.25');
-    await page.getByLabel('Replay camera').selectOption('far');
+    await page.getByLabel('Replay speed').click(); await page.getByLabel('Replay speed').click();
+    await page.getByLabel('Replay camera').click(); await page.getByLabel('Replay camera').click();
+    assert.equal((await P.state()).view, 'far');
     const playhead = () => page.evaluate(() => app.race.replay.time);
     const startReplay = await playhead(); await P.tick(24);
     near(await playhead() - startReplay, 0.1, 'Quarter speed');
-    await page.locator('.rr button').first().click(); await P.tick(2);
+    await page.locator('.rr-play').click(); await P.tick(2);
     const stopped = await playhead(); await P.tick(5); assert.equal(await playhead(), stopped);
     await page.getByLabel('Replay position').press('Home'); await P.tick(1);
     assert(await playhead() < stopped);
+    const from = await playhead();
+    await page.getByLabel('Fast forward 5 seconds').click(); await P.tick(1);
+    near(await playhead(), Math.min(from + 5, await page.evaluate(() => app.race.replay.end)), 'Replay skip forward');
+    await page.getByLabel('Rewind 5 seconds').click(); await P.tick(1); near(await playhead(), from, 'Replay skip back');
     assert.deepEqual(await frozen(), liveBefore);
     await K.press('Escape'); await P.tick(1);
     assert(!(await shown(P, '.rr')) && (await P.state()).view === viewBefore);
@@ -174,6 +181,7 @@ try {
 
     // and out
     await K.press('Escape'); await P.tick(2); await page.locator('.rm [data-act="quit"]').click(); await page.waitForFunction(() => !window.app.race.active); await P.tick(3);
+    assert.match(await page.title(), /Garage/);
     assert(await shown(P, '.rack') && await shown(P, '.hud') && !await shown(P, '#race-ui') && !await shown(P, '#race-touch'), 'The panel does not come back');
     await K.press('h'); assert(await page.evaluate(() => !window.app.car.hood.latched), 'The garage keys stay asleep');
     await K.press('Escape'); await page.locator('#race').click(); await entered(P); assert.equal((await P.state()).menu, 'start', 'A second race does not start');
@@ -257,6 +265,21 @@ try {
       }, roll); await P.tick(40);
     };
     await tilt(6); assert(Math.abs((await P.state()).input.steer) < 0.02, 'Tilt is not zeroed to how the phone is held'); await tilt(18); S = await P.state(); assert(S.input.steer > 0.15 && S.input.steer < 0.7, `Tilt right: ${S.input.steer}`); await tilt(-30); assert((await P.state()).input.steer < -0.95, 'Tilt left'); await P.shot('tilt');
+    await page.locator('[data-act="pause"]').tap(); await P.tick(2);
+    await page.locator('[data-act="replay"]').tap(); await P.tick(1);
+    const track = await page.getByLabel('Replay position').boundingBox();
+    assert(track.height >= 44 && track.width > 400, 'Replay track too small');
+    const drag = f => [track.x + track.width * f, track.y + 22, 1];
+    const tape = () => page.evaluate(() => { const r = app.race.replay; return { paused: r.paused, f: (r.time - r.from) / (r.end - r.from) }; });
+    await touch('touchStart', [drag(0.8)]); await P.tick(2);
+    assert((await tape()).paused, 'Scrubbing should hold the frame');
+    await touch('touchMove', [drag(0.2)]); await P.tick(2);
+    assert(Math.abs((await tape()).f - 0.2) < 0.04, 'Scrubbing lost the touch');
+    await touch('touchEnd', []); await P.tick(2);
+    assert(!(await tape()).paused, 'Replay did not resume');
+    await page.locator('.rr-play').tap(); await P.tick(1);
+    await touch('touchStart', [drag(0.6)]); await touch('touchEnd', []); await P.tick(1);
+    assert((await tape()).paused, 'Paused replay started after seeking');
     console.log('Touch: slide pad, pedals, buttons, tilt and automatic acceleration passed.');
     await P.context.close();
     // without a sensor tilt falls back to the pad
@@ -376,7 +399,7 @@ try {
     // the graphics memory is taken away beside the car, on the page that had to start again: it comes back beside the car
     assert(new URL(page.url()).searchParams.has('race'), 'Code that failed to load did not start the page again');
     await page.evaluate(async () => { await window.app.setDrive(false); window.app.renderer.forceContextLoss(); });
-    await page.locator('#lost button').click(); await page.waitForFunction(() => document.title === 'READY' && !document.getElementById('lost'), null, { timeout: 60000 });
+    await page.locator('#lost button').click(); await page.waitForFunction(() => window.app?.ready && !document.getElementById('lost'), null, { timeout: 60000 });
     assert(!new URL(page.url()).searchParams.has('race') && !await page.evaluate(() => window.app.race.active), 'Loading the car again starts the race');
     await P.context.close();
     // into the race and out of it while the page draws by itself: the show car must be as it was

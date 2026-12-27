@@ -11,7 +11,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && /shader|webgl|program/i.test(m.text())) errors.push(m.text()); });
   await page.goto(url.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
   const r = await page.evaluate(async () => {
     const a = window.app, P = a.pipeline, gl = a.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, out = {};
     const read = () => { const b = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
@@ -114,7 +114,7 @@ try {
   phone.on('pageerror', e => errors.push(e.message));
   phone.on('console', m => { if (m.type() === 'error' && /shader|webgl|program/i.test(m.text())) errors.push(m.text()); });
   await phone.goto(url.href);
-  await phone.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  await phone.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
   const parity = await phone.evaluate(async () => {
     const a = window.app, P = a.pipeline, gl = a.renderer.getContext(), material = P.combine.material;
     window.THREE.Clock.prototype.getDelta = () => 1 / 60;

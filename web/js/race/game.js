@@ -24,7 +24,6 @@ import { Driver, LEVELS, RIVALS, dice, raceLine } from './rivals.js';
 import { loadSolids } from './solids.js';
 
 const KEY = 'dmc12.race.stock.best', MARK = 25, wrap = (v, n) => ((v % n) + n) % n, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
-export const RECOVERY_DISTANCE = 32; // metres beyond the asphalt
 const COUNTDOWN = 3.8, ROLL = 7;                               // seconds; m/s after a reset
 
 export class RaceGame {
@@ -61,7 +60,7 @@ export class RaceGame {
     this.phase = menu ? 'grid' : 'countdown'; this.countdown = COUNTDOWN; this.lights = 0;
     this.clock = this.time = this.lapTime = 0; this.lap = 1; this.sector = 0; this.lastLap = null; this.splits = [];
     this.position = this.order.length; this._was = this.position; this._pos = 0;
-    this.wrongWay = this.stuck = this.cut = false; this._wrong = this._still = this._cut = this._bump = this._hard = 0;
+    this.wrongWay = this.stuck = this.cut = false; this._wrong = this._still = this._bump = this._hard = 0;
     this.player.ai = false; this.events.length = 0;
     this.form = { easy: 0.48, medium: 0.55, hard: 0.70 }[o.level];     // the player's pace, a guess until he has shown it (_help)
     const L = this.course.length, marks = Math.ceil(o.laps * L / MARK) + 2;
@@ -85,7 +84,7 @@ export class RaceGame {
     const e = this.entries[0];
     if (this.phase === 'finished') return;
     if (this.phase !== 'race') { this._put(e, -10 - 8 * e.slot, e.slot % 2 ? 1.6 : -1.6, 0); return; }
-    this._back(e); this.stuck = this.cut = this.wrongWay = false; this._still = this._wrong = this._cut = 0;
+    this._back(e); this.stuck = this.cut = this.wrongWay = false; this._still = this._wrong = 0;
     this.events.push({ type: 'reset' });
   }
   _back(e) {
@@ -117,7 +116,7 @@ export class RaceGame {
     for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) collide(cars[i], cars[j]);
     this._bump -= dt;
     if (player.impact > 0.02 && (this._bump <= 0 || player.impact > this._hard * 1.5)) {
-      const h = player.hit; this._bump = 0.2; this._hard = player.impact;
+      const h = player.hit; this._bump = 0.085; this._hard = player.impact;
       this.events.push({ type: 'impact', strength: player.impact, x: h.x, y: h.y, z: h.z, material: h.material, car: h.car });
     }
     for (const e of entries) this._progress(e, dt);
@@ -141,7 +140,7 @@ export class RaceGame {
       while (e.passed < 3 * laps && this._line(e.passed) < e.dist) e.passed++;
     }
     const ds = wrap(car.s - e.s + L / 2, L) - L / 2; e.s = car.s; e.at += ds;
-    if (ds > 25 && !e.cut) { e.cut = true; if (e.player && this.phase === 'race') { this.cut = true; this._cut = 0; this.events.push({ type: 'cut' }); } }
+    if (ds > 25 && !e.cut) { e.cut = true; if (e.player && this.phase === 'race') { this.cut = true; this.events.push({ type: 'cut' }); } }
     if (e.cut && e.at <= e.dist + 2) { e.cut = false; if (e.player) this.cut = false; }
     if (!e.cut) {
       e.dist = e.at;
@@ -229,19 +228,20 @@ export class RaceGame {
     }
   }
 
+  // Recovery is the driver's choice, including after a jump or rollover.
+  get offerReturn() {
+    return this.phase === 'race' && (this.stuck || this.cut || this.player.tumbling || this.player.offroad > 0.6);
+  }
+
   // The player's troubles: the wrong direction, stuck, on a shortcut.
   _watch(dt, input) {
-    const e = this.entries[0], car = this.player, p = this.course.at(car.s, this._p), yaw = car.pose.yaw;
+    const car = this.player, p = this.course.at(car.s, this._p), yaw = car.pose.yaw;
     const ahead = Math.cos(yaw) * p.tx - Math.sin(yaw) * p.tz, v = Math.abs(car.speed), off = Math.abs(car.lateral) - p.half;
-    this._wrong = ahead < -0.3 && car.speed > 2 ? this._wrong + dt : ahead > 0 || this._wrong < 1 ? 0 : this._wrong;
+    this._wrong = this.offerReturn ? 0 : ahead < -0.3 && car.speed > 2 ? this._wrong + dt : ahead > 0 || this._wrong < 1 ? 0 : this._wrong;
     if (this.wrongWay !== this._wrong > 1) { this.wrongWay = this._wrong > 1; this.events.push({ type: 'wrongway', on: this.wrongWay }); }
     const trying = input.throttle > 0.3 || input.brake > 0.3;
     if ((v < 1 && trying) || (off > 2.5 && v < 4)) this._still += dt; else if (v > 3 && off < 1.5) this._still = 0;
     if (this.stuck !== this._still > 3) { this.stuck = this._still > 3; this.events.push({ type: 'stuck', on: this.stuck }); }
-    // A cliff can put the car well below the road before it reaches the distance limit.
-    const fall = off > 1 && car.pose.y - this.course.surface(car.pose.x, car.pose.z, car.s, this._p).y > 7;
-    if (off > RECOVERY_DISTANCE || fall || car.overturned > 1.65 || (car._rollTime > 5 && car.tumbling) ||
-        (e.cut && (this._cut += dt) > 4)) this.resetPlayer();
   }
 }
 

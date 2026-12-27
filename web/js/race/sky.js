@@ -9,11 +9,11 @@ import { SUN, COURSE_GLSL } from './light.js';
 const BASE = 'assets/course/sky/';
 const SCALE = 0.8;                                               // tools/course/sky.py: x = radiance * SCALE
 export const SKY = {
-  gain: 0.75,                                                    // the photo's sky against our sun: shade on a clear day gets about a quarter of the light
-  sun: { color: [1, 0.87, 0.665], intensity: 6.7 },
+  gain: 0.81,                                                    // the photo's sky against our sun: shade on a clear day gets about a quarter of the light
+  sun: { color: [1, 0.795, 0.55], intensity: 11.6 },
   // what goes well with it: air (light.js) and tone (post.js, Pipeline.grade)
-  look: { haze: [1 / 13000, 1 / 2600, 0, 1], hazeCol: [0.40, 0.50, 0.68], hazeSun: [0.86, 0.78, 0.66],
-    grade: { exposure: 1.89, contrast: 1.34, sat: 1.10, tint: [1.035, 1.005, 0.975], bloom: 0.042, vignette: 0.17 } },
+  look: { haze: [1 / 10700, 1 / 2600, 0, 1], hazeCol: [0.40, 0.50, 0.68], hazeSun: [1.22, 0.91, 0.62],
+    grade: { exposure: 1.82, contrast: 1.39, sat: 1.08, tint: [1.015, 1.0, 1.025], bloom: 0.052, vignette: 0.21 } },
 };
 
 const RAY = /* glsl */`
@@ -30,6 +30,8 @@ ${COURSE_GLSL}
 void main() {
   vec3 d = normalize( vRay );
   float el = asin( clamp( d.y, 0.0, 1.0 ) ) / 1.5707963, az = atan( d.z, d.x ) / 6.2831853 + 0.5;
+  // Remap the high cirrus in the photograph to the lower afternoon sun.
+  el = el * sqrt( 5.0 / ( 1.0 + 4.0 * el * el ) );
   vec3 c = textureLod( tSky, vec2( az, el ), 0.0 ).rgb;
   c = c / max( 1.0 - c, 0.02 ) * uGain;
   // a camera's blue tends to violet; the eye sees it a little greener and paler
@@ -37,9 +39,9 @@ void main() {
   c = mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.12 * blue * uDisc ) * ( 1.0 + 0.55 * blue * blue * uDisc );   // only what is seen, not what gives light
   float s = max( dot( d, uSunDir ), 0.0 );
   // the lowest degrees are as thick as the haze in front of the mountains
-  c = mix( c, mix( uHazeCol, uHazeSun, pow( s, 6.0 ) * 0.75 ), 0.85 * smoothstep( 0.13, 0.0, d.y ) );
+  c = mix( c, mix( uHazeCol, uHazeSun, pow( s, 6.0 ) * 0.75 ), 0.85 * ( 1.0 - smoothstep( 0.0, 0.13, d.y ) ) );
   float a = acos( min( s, 1.0 ) );
-  c += uDisc * uSunCol * ( 260.0 * smoothstep( 0.0052, 0.0042, a ) + 1.6 * exp( - a * 26.0 ) + 0.35 * exp( - a * 7.0 ) );
+  c += uDisc * uSunCol * ( 260.0 * ( 1.0 - smoothstep( 0.0042, 0.0052, a ) ) + 1.6 * exp( - a * 26.0 ) + 0.35 * exp( - a * 7.0 ) );
   gl_FragColor = vec4( c, 1.0 );
 }`;
 // The nearer surroundings as the car's paint sees them: asphalt underfoot, verge, meadow, and a line of trees
@@ -69,17 +71,19 @@ void main() {
   gl_FragColor = vec4( courseHaze( col / 3.14159265, vec3( 0.0 ), d * min( r * 1.0, 900.0 ) ), 1.0 );
 }`;
 const MOUNTAIN_VERT = /* glsl */`
-varying vec2 vUvM; varying vec3 vAt;
+attribute vec3 relight;
+varying vec2 vUvM; varying vec3 vAt, vRelight;
 void main() {
-  vUvM = uv; vAt = position;
+  vUvM = uv; vAt = position; vRelight = relight / 128.0;
   gl_Position = projectionMatrix * viewMatrix * vec4( position, 1.0 );
   gl_Position.z = min( gl_Position.z, gl_Position.w * 0.999998 );         // peaks behind the far plane stay in the picture
 }`;
 const MOUNTAIN_FRAG = /* glsl */`
-varying vec2 vUvM; varying vec3 vAt; uniform sampler2D tLit;
+varying vec2 vUvM; varying vec3 vAt, vRelight; uniform sampler2D tLit;
 ${COURSE_GLSL}
 void main() {
   vec3 c = texture2D( tLit, vUvM ).rgb; c = c / max( 1.0 - c, 0.02 ) * 0.5;
+  c *= vRelight;
   gl_FragColor = vec4( courseHaze( c, cameraPosition, vAt ), 1.0 );
 }`;
 
@@ -95,6 +99,11 @@ async function mountains(size) {
     uv[i * 2] = u; uv[i * 2 + 1] = 1 - (1 - t) ** 1.5;
   }
   const g = new THREE.BufferGeometry();
+  // Full survey builds have the final sun baked into the atlas. A
+  // relit mesh has an extra irradiance correction after the indices.
+  const tail = idx.byteOffset + idx.byteLength;
+  const relight = buf.byteLength === tail + n * 3 ? new Uint8Array(buf, tail, n * 3) : new Uint8Array(n * 3).fill(128);
+  g.setAttribute('relight', new THREE.BufferAttribute(relight, 3));
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }

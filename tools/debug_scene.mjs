@@ -4,7 +4,7 @@ const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[console]', m.text().slice(0, 300)); });
 await page.goto('http://localhost:8123/web/index.html?still=1' + (process.env.QS || ''));
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 300000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
 const r = await page.evaluate(new Function(process.argv[2] || 'return 1'));
 console.log(JSON.stringify(r, null, 1));
 await browser.close();

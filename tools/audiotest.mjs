@@ -50,7 +50,7 @@ try {
   const url = new URL(process.env.URL || 'http://localhost:8123/web/');
   url.searchParams.set('still', '1'); url.searchParams.set('lite', '1');
   await page.goto(url.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 60000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 60000 });
   const fallback = await page.evaluate(async () => {
     const { createEngines } = await import('./js/prv.js');
     const c = new OfflineAudioContext(7, 24000, 48000);
@@ -157,13 +157,23 @@ try {
     // the cabin. Render the output, including the final bus connection.
     const [{ Foley }, { RoadAudio }] = await Promise.all([import('./js/foley.js'), import('./js/race/road-audio.js')]);
     const ctx = new OfflineAudioContext(1, 9600, 48000), noise = ctx.createBuffer(1, 96000, ctx.sampleRate);
-    const road = new RoadAudio({ ctx, noise, foley: new Foley(ctx, noise) }, ctx.destination, ctx.createGain(), ctx.createGain());
+    const road = new RoadAudio({ ctx, noise, foley: new Foley(ctx, noise) }, ctx.destination, ctx.createGain(), ctx.createGain(), ctx.destination, ctx.createGain());
     const car = { speed: 0, gear: '1', resets: 1, brake: 0, scrape: 0, wheels: Array(4).fill({ kind: 'road', load: 3200, slip: 0, travel: 0, s: 50 }) };
     const step = () => road.update(car, { d: 1, pan: 0, doppler: 1 }, 1 / 60, 1, true, 0);
     step(); car.gear = 'R'; step();
     return (await ctx.startRendering()).getChannelData(0).some(v => Math.abs(v) > 0.02);
   });
   assert(selector, 'Selecting reverse in the cockpit is audible');
+  // Check decoded attacks independently of the continuous engine. A
+  // delayed material recording can hide behind a prompt chassis thump.
+  const attacks = await page.evaluate(() => {
+    const s = app.race.garage.sound, samples = s.audio.foley.samples;
+    return Object.fromEntries(['chassis', 'bump', 'metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge', 'crush'].map(name => {
+      const buf = samples[name], i = buf.getChannelData(0).findIndex(v => Math.abs(v) > 0.1);
+      return [name, i / buf.sampleRate];
+    }));
+  });
+  for (const [name, t] of Object.entries(attacks)) assert(t >= 0 && t < 0.018, name + ' attack at ' + t);
   const race = await page.evaluate(async () => {
     const a = window.app, r = a.race, s = r.garage.sound, c = s.ctx, meter = c.createAnalyser();
     s.out.connect(meter);

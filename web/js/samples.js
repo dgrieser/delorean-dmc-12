@@ -84,6 +84,10 @@ export async function decode(ctx, file) {
   return ctx.decodeAudioData(await response.arrayBuffer());
 }
 
+// Offsets in ms to the main strike, past any room tone or precursor.
+// Trim once at decode time, keeping the absolute FLAC cue boundaries.
+const LEAD = { bump: 12, car: 271, metal: 27, stone: 53, wood: 6, earth: 18, straw: 184, hedge: 17, crush: 368 };
+
 export async function loadSamples(ctx, cues) {
   try {
     const data = await decode(ctx, cues === CAR ? 'car.flac' : 'race.flac');
@@ -94,8 +98,13 @@ export async function loadSamples(ctx, cues) {
     for (const [name, frame] of Object.entries(cues)) {
       const end = Math.round(frame * ctx.sampleRate / 32000);
       if (end > source.length + 1) throw Error('Truncated audio at ' + name);
+      if (cues === RACE && LEAD[name]) start += Math.round(LEAD[name] * ctx.sampleRate / 1000);
       const buffer = ctx.createBuffer(1, end - start, ctx.sampleRate);
       buffer.copyToChannel(source.subarray(start, end), 0);
+      if (cues === RACE && LEAD[name]) {
+        const d = buffer.getChannelData(0), fade = Math.round(ctx.sampleRate * 0.001);
+        for (let i = 0; i < fade; i++) d[i] *= i / fade;
+      }
       samples[name] = buffer;
       start = end;
     }

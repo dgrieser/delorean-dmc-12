@@ -10,7 +10,7 @@ import { courseLit } from './light.js';
 
 const BASE = 'assets/course/village/', LAYERS = 14, RELIEFS = 11;
 // distance (m, from the item's outline) up to which level 0 and level 1 are drawn: desktop, phone
-const REACH = { house: [[36, 150], [13, 62]], bridge: [[150, 1e9], [60, 1e9]], wall: [[70, 1e9], [30, 1e9]], street: [[40, 240], [16, 90]] };
+const REACH = { house: [[76, 240], [44, 140]], bridge: [[150, 1e9], [60, 1e9]], wall: [[112, 1e9], [70, 1e9]], street: [[86, 310], [50, 165]] };
 
 async function unpack(url) {
   const raw = await fetchBinary(url), head = new Uint8Array(raw, 0, 2);

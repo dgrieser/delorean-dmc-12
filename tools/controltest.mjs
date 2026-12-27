@@ -9,7 +9,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 await page.goto(URL + '?still');
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 60000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 60000 });
 
 const result = await page.evaluate(() => {
   const a = window.app, C = a.controls, A = a.ui.actions, S = a.sim, L = a.lamps.state, W = a.car.wipers;

@@ -348,6 +348,8 @@ export async function build({ course, lite, light, renderer, progress }) {
     get(picture('near.webp', { srgb: true, scaled: lite ? { resizeWidth: 1024, resizeHeight: 1024 } : undefined })), get(picture('far.webp', { srgb: true, scaled: lite ? { resizeWidth: 512, resizeHeight: 512 } : undefined })),
     get(picture('cover.webp', { scaled: lite ? { resizeWidth: 512, resizeHeight: 512 } : undefined })), get(strip(`layers${tag}.webp`, { srgb: true, aniso })), get(strip(`relief${tag}.jpg`, { aniso }))]);
   const land = await heights(course, far, lite); tick();
+  // Continue driving on the rendered four-metre grid outside the survey strip.
+  course.outer = { ...land.level[2], x0: WIDE, z0: WIDE, step: 4 };
   const G = course.grid, rect = new THREE.Vector4(G.x0 - 0.5, G.z0 - 0.5, 1 / G.nx, 1 / G.nz);
   await fetch(BASE + 'light.json').then(r => r.ok ? r.json() : null).then(async j => {
     if (!j) return;

@@ -9,7 +9,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   await page.goto(url);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 100000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 100000 });
   const seen = await page.evaluate(() => {
     const A = window.app, T = window.THREE, r = A.renderer, car = A.car, render = r.render, first = o => [].concat(o.material)[0];
     A.rig.setMode('driver', true); for (let i = 0; i < 20; i++) A.frame();

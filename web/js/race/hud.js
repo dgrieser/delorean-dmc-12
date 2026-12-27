@@ -96,7 +96,7 @@ export class RaceHud {
     el.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
     // a tap on a button must not leave it focused: Space would press it again instead of braking
     el.addEventListener('pointerup', e => { if (!this.open) e.target.closest?.('button')?.blur(); });
-    el.addEventListener('touchmove', e => { if (!e.target.closest?.('.rm')) e.preventDefault(); }, { passive: false });
+    el.addEventListener('touchmove', e => { if (!e.target.closest?.('.rm, .rr')) e.preventDefault(); }, { passive: false });
     live.say = (text, ms) => this.say(text, ms);
     live.onDevice = () => this.device();
     onOption(() => this.syncRows());
@@ -198,7 +198,7 @@ export class RaceHud {
       this.put('place', game.position); this.put('field', '/' + game.cars.length); this.put('lap', Math.min(Math.max(1, game.lap), laps) + '/' + laps);
       this.put('time', clock(Math.max(0, game.time), 1)); this.put('best', clock(game.bestLap));
       this.gap(game); this.bend(game, car);
-      const back = game.stuck && !this.open; if (back !== S.back) { S.back = back; this.dom.back.hidden = !back; }
+      const back = game.offerReturn && !this.open; if (back !== S.back) { S.back = back; this.dom.back.hidden = !back; }
       if (this.open === 'finish') this.results();
     }
     this.dots(game);
@@ -221,7 +221,7 @@ export class RaceHud {
   // The next sharp bend, in time to brake for it; the plate changes colour when it is time to.
   bend(game, car) {
     const S = this.shown, v = Math.max(0, car.speed), n = game.course.n; let show = null, late = false;
-    if (game.phase === 'race' && !game.wrongWay && v > 5) for (const b of this.bends) {
+    if (game.phase === 'race' && !game.offerReturn && !game.wrongWay && v > 5) for (const b of this.bends) {
       const inside = (car.s - b.from + n) % n < Math.min(12, b.to - b.from), d = inside ? 0 : (b.from - car.s + n) % n;
       if (d > 220) continue;
       const stop = Math.max(0, v * v - b.v * b.v) / 13;        // metres it takes to get down to that speed, not at the limit
@@ -254,7 +254,7 @@ export class RaceHud {
       else if (e.type === 'lap' && game.phase === 'race') this.sign(e.last ? 'Last lap' : `Lap ${e.lap + 1}`, clock(e.time) + (e.best ? ', best lap' : ''), 4000);
       else if (e.type === 'finish') this.sign('Finish', clock(e.time), 4000);
       else if (e.type === 'wrongway') { if (e.on) this.wrong(); else this.until = 1; }
-      else if (e.type === 'cut') this.say('A shortcut does not count. You will be put back on the road.', 4000);
+      else if (e.type === 'cut') this.say('Shortcut. Return to the course to resume the lap.', 4000);
       else if (e.type === 'impact') live.rumble(e.strength * 1.3, e.strength, 90 + e.strength * 220);
     }
     // gravel and kerbs through the light motor, a slide barely
@@ -352,20 +352,51 @@ export class RaceHud {
   openReplay(r) {
     const bar = this.bar = document.createElement('section'), A = this.actions;
     bar.className = 'rr'; bar.setAttribute('aria-label', 'Instant replay');
-    bar.innerHTML = `<strong>REPLAY</strong><output></output>
+    bar.innerHTML = `<div class="rr-time"><strong>REPLAY</strong>
       <input type="range" min="${r.from}" max="${r.end}" step="any" aria-label="Replay position">
-      <button type="button">Pause</button>
-      <select aria-label="Replay speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
-      <select aria-label="Replay camera">${VIEWS.map(v => `<option value="${v}">${VIEW_NAMES[v]}</option>`).join('')}</select>
-      <button type="button">Exit</button>`;
+      <output></output></div>
+      <div class="rr-row">
+        <button type="button" aria-label="Rewind 5 seconds">« 5s</button>
+        <button type="button" class="rr-play">Pause</button>
+        <button type="button" aria-label="Fast forward 5 seconds">5s »</button>
+        <button type="button" aria-label="Replay speed" title="Change playback speed"></button>
+        <button type="button" aria-label="Replay camera" title="Change camera"></button>
+        <button type="button" class="rr-exit">Exit</button>
+      </div>`;
     this.el.append(bar);
     document.body.classList.add('replaying');
-    this.slider = bar.querySelector('input'); this.counter = bar.querySelector('output');
-    const [play, exit] = bar.querySelectorAll('button'), [rate, angle] = bar.querySelectorAll('select');
-    this.play = play; this.angle = angle;
+    const slider = this.slider = bar.querySelector('input');
+    this.counter = bar.querySelector('output');
+    const [rewind, play, forward, rate, angle, exit] = bar.querySelectorAll('button');
+    this.play = play; this.angle = angle; this.rate = rate;
     play.onclick = A.play; exit.onclick = A.exit;
-    rate.onchange = () => A.rate(+rate.value); angle.onchange = () => A.angle(angle.value);
-    this.slider.oninput = () => A.seek(+this.slider.value);
+    rewind.onclick = () => A.seek(r.time - 5);
+    forward.onclick = () => A.seek(r.time + 5);
+    rate.onclick = A.slow; angle.onclick = A.nextAngle;
+
+    // Capture the finger even if it strays outside the track. Native range
+    // input still handles keyboard and assistive technology adjustments.
+    let pointer = null, resume = false;
+    const drag = e => {
+      if (e.pointerId !== pointer) return;
+      const rect = slider.getBoundingClientRect();
+      const f = Math.max(0, Math.min(1, (e.clientX - rect.left - 12) / (rect.width - 24)));
+      A.seek(r.from + f * (r.end - r.from));
+      this.progress(r);
+    };
+    slider.onpointerdown = e => {
+      if (pointer !== null || e.button !== 0) return;
+      e.preventDefault(); pointer = e.pointerId; slider.setPointerCapture(pointer);
+      resume = !r.paused; r.scrubbing = r.paused = true;
+      drag(e);
+    };
+    slider.onpointermove = drag;
+    slider.onlostpointercapture = e => {
+      if (e.pointerId !== pointer) return;
+      pointer = null; r.scrubbing = false;
+      r.paused = !resume || r.time >= r.end || document.hidden;
+    };
+    slider.oninput = () => { if (pointer === null) A.seek(+slider.value); };
     this.progress(r);
   }
 
@@ -375,7 +406,11 @@ export class RaceHud {
     if (this.counter.textContent !== text) this.counter.textContent = text;
     const label = r.paused ? 'Play' : 'Pause';
     if (this.play.textContent !== label) this.play.textContent = label;
+    const speed = r.rate === 1 ? '1×' : r.rate === 0.5 ? '½×' : '¼×';
+    if (this.rate.textContent !== speed) this.rate.textContent = speed;
   }
+
+  replayAngle(view) { this.angle.textContent = VIEW_NAMES[view]; }
 
   closeReplay() { this.bar.remove(); document.body.classList.remove('replaying'); }
 

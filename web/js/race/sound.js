@@ -24,9 +24,21 @@ export class RaceSound {
     const A = this.audio, ctx = this.ctx = A.ctx;
     const [race] = await Promise.all([loadSamples(ctx, RACE), A.ready]);
     const samples = Object.assign(A.foley.samples, race);
-    // keeps a pack of six cars, squeal and a knock from clipping
+    // A hard blow flexes the body, then rings out at a lower pitch. Keep
+    // a pair of upper modes so the thud survives small phone speakers.
+    samples.thud = seconds(ctx, 0.39, (data, sr) => {
+      for (let i = 0; i < data.length; i++) {
+        const t = i / sr, phase = 2 * Math.PI * (59 * t + 2.45 * (1 - Math.exp(-32 * t)));
+        const ring = Math.sin(phase) + 0.47 * Math.sin(phase * 2.71) + 0.24 * Math.sin(phase * 4.25);
+        data[i] = ring * Math.min(1, t * 225) * Math.exp(-16 * t) * 0.67;
+      }
+    });
+    // Leave headroom for contact transients. The impact bus goes directly
+    // to the common limiter, avoiding the pack compressor's extra lookahead.
     const press = ctx.createDynamicsCompressor(); press.threshold.value = -15; press.ratio.value = 4; press.knee.value = 12; press.attack.value = 0.004; press.release.value = 0.18;
-    this.out = gate(ctx, press); press.connect(A.master);
+    this.out = gate(ctx, press);
+    this.impacts = gate(ctx, A.master);
+    const bed = gain(ctx, 0.66, A.master); press.connect(bed);
     this.shell = filter(ctx, 'lowpass', 17000); this.shell.connect(this.out);
     this.world = gain(ctx, 0.9, this.shell);
     this.send = gain(ctx, 1);                                   // what the surroundings throw back
@@ -50,7 +62,7 @@ export class RaceSound {
     const bulkhead = filter(ctx, 'lowpass', 320, 0.8);
     split.connect(bulkhead, 0); bulkhead.connect(this.boom);
     this.voices = msg.slice(1).map((_, i) => this.voice(i + 2));
-    this.road = new RoadAudio(A, this.out, this.shell, this.send);
+    this.road = new RoadAudio(A, this.out, this.shell, this.send, this.impacts, bed);
 
     // --- places
     this.waterPan = pan(ctx, this.shell);
@@ -89,7 +101,7 @@ export class RaceSound {
 
   leave() {
     if (!this.ready || this.muted) return;
-    this.muted = true; this.set(this.out.gain, 0, 0);
+    this.muted = true; this.set(this.out.gain, 0, 0); this.set(this.impacts.gain, 0, 0);
     for (const m of this.engines.msg) m.on = 0;
     this.engines.post();
     this.road.resets = null;
@@ -102,6 +114,7 @@ export class RaceSound {
     if (!this.ready) { this.building ||= this.build().catch(e => { console.warn('Race sound:', e); }); return; }
     this.muted = false;
     this.set(this.out.gain, paused ? 0 : 1.15, 0.06);
+    this.set(this.impacts.gain, paused ? 0 : 1, 0.006);
     if (paused) return;
     this.tell(game, view.camera);
     const cam = view.camera, me = game.player, q = me.pose, inside = view.inside ? 1 : 0, v = Math.abs(me.speed), own = this.hear(this.rel[0], q.x, q.y + 0.4, q.z, cam, dt), away = step01(9, 26, own.d), near = 1 - away;

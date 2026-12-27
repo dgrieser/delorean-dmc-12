@@ -18,9 +18,10 @@ const CONTACT = {
 };
 
 export class RoadAudio {
-  constructor(audio, out, shell, send) {
+  constructor(audio, out, shell, send, impacts, bed) {
     const { ctx, noise, foley } = audio;
-    Object.assign(this, { ctx, out, shell, send, foley });
+    Object.assign(this, { ctx, out, shell, send, foley, impacts, bed });
+    this.driveLevel = bed.gain.value;
     const samples = foley.samples;
     this.wheels = Array.from({ length: 4 }, () => ({ cooldown: 0 }));
     this.sides = [-1, 1].map(side => {
@@ -136,29 +137,39 @@ export class RoadAudio {
     const abrasion = car.scrape * rise(v, 0.4, 7) * audible;
     target(this.rub.frequency, contact.hz * (2.1 + 1.3 * fast), t);
     target(this.scrape.rate, (0.54 + 0.71 * fast) * own.doppler, t);
-    target(this.scrape.level, contact.hard > 0.5 ? abrasion * contact.hard * 0.73 : 0, t, 0.025);
-    target(this.brush.level, contact.hard <= 0.5 ? abrasion * 0.54 : 0, t, 0.025);
+    target(this.scrape.level, contact.hard > 0.5 ? abrasion * contact.hard * 1.22 : 0, t, 0.025);
+    target(this.brush.level, contact.hard <= 0.5 ? abrasion * 0.89 : 0, t, 0.025);
   }
 
   crash(event, camera) {
     const { strength, material } = event, m = CONTACT[material] || CONTACT.stone;
     const e = camera.matrixWorld.elements, x = event.x - e[12], z = event.z - e[14];
     const d = Math.max(1, Math.hypot(x, event.y - e[13], z));
-    const at = pan(this.ctx, this.shell, (x * e[0] + z * e[2]) / d);
+    const at = pan(this.ctx, this.impacts, (x * e[0] + z * e[2]) / d);
     at.connect(this.send);
-    const v = (0.14 + Math.sqrt(strength)) / (1 + Math.max(0, d - 6) / 11);
-    // A hard contact loads the chassis first. The falling body resonance
-    // and the higher-frequency material strike reach the cabin together.
-    this.foley.hit(at, 'chassis', v * (0.25 + m.hard * 0.76) * Math.sqrt(strength), 1.26 - 0.38 * strength);
-    this.foley.hit(at, 'bump', v * (0.29 + m.hard * 0.45), 1.12 - strength * 0.39);
-    this.foley.hit(at, CONTACT[material] ? material : 'stone', v * (0.46 + m.hard * 0.51), 1.05 - strength * 0.13, 0.008);
-    this.foley.burst(at, v * 0.33, m.hz, m.q, m.decay, 0.014);
-    this.foley.burst(at, v * 0.73, 107, 0.78, 0.52, 0.01);
+    const near = 1 / (1 + Math.max(0, d - 6) / 11);
+    const v = (0.18 + Math.sqrt(strength)) * near;
+    // A short dip keeps the engine from masking the first few cycles. Hold
+    // the current gain on repeated hits to avoid clicks in a pile-up.
+    const t = this.ctx.currentTime, g = this.bed.gain;
+    const depth = Math.min(0.73, v * (0.35 + m.hard * 0.45));
+    const level = g.value;
+    g.cancelScheduledValues(t); g.setValueAtTime(level, t);
+    g.linearRampToValueAtTime(this.driveLevel * (1 - depth), t + 0.006);
+    g.setTargetAtTime(this.driveLevel, t + 0.045, 0.08 + strength * 0.085);
+
+    // The attacks start on contact. Only the rebound and debris lag.
+    this.foley.hit(at, 'chassis', v * (0.34 + m.hard * 0.48), 1.24 - 0.46 * strength);
+    this.foley.hit(at, 'thud', v * (0.24 + 0.62 * strength), 1.18 - strength * 0.24);
+    this.foley.hit(at, 'bump', v * (0.42 + m.hard * 0.39), 1.12 - strength * 0.39);
+    this.foley.hit(at, CONTACT[material] ? material : 'stone', v * (0.79 + m.hard * 0.49), 1.05 - strength * 0.13);
+    this.foley.burst(at, v * 0.49, m.hz, m.q, m.decay);
+    this.foley.burst(at, v * 0.92, 107, 0.78, 0.52);
     // Successive folds of the bodywork, then the rebound and loose pieces
     // settling. A glancing scrape or contact with a bale won't buckle a panel.
     const crush = strength * m.hard;
     if (crush > 0.17 && m.hard > 0.5) {
-      this.foley.hit(at, 'crush', v * crush * 0.91, 0.95 - 0.18 * strength, 0.038);
+      this.foley.hit(at, 'crush', v * crush * 1.11, 0.95 - 0.18 * strength, 0.016);
       this.foley.hit(at, 'shell', v * crush * 0.49, 0.68, 0.16);
       this.foley.hit(at, 'bump', v * crush * 0.41, 0.74, 0.23 + Math.random() * 0.1);
       this.foley.hit(at, 'latch', v * crush * 0.13, 0.8, 0.21);

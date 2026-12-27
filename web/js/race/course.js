@@ -79,23 +79,34 @@ export class Course {
     } else {
       const visit = i => { const d = (L[i * k] - x) ** 2 + (L[i * k + 2] - z) ** 2; if (d < best) { best = d; at = i; } };
       const cx = Math.floor(x / 32) + 512, cz = Math.floor(z / 32) + 512;
-      for (let r = 0; r < 40 && best === Infinity; r++) for (let a = -r - 1; a <= r + 1; a++) for (let b = -r - 1; b <= r + 1; b++)
+      for (let r = 0; r < 4 && best === Infinity; r++) for (let a = -r - 1; a <= r + 1; a++) for (let b = -r - 1; b <= r + 1; b++)
         for (const i of this.cells.get((cx + a) * 4096 + cz + b) || []) visit(i);
+      // Beyond the road corridor, an expanding grid search can take
+      // hundreds of thousands of probes. Bound it by one coarse lap.
+      if (best === Infinity) for (let i = 0; i < n; i += 4) visit(i);
       const c = at; for (let i = -4; i <= 4; i++) visit(wrap(c + i, n));
     }
     const p = this.at(at, this._l || (this._l = {})), dx = x - p.x, dz = z - p.z;
     const along = dx * p.tx + dz * p.tz;
-    const q = this.at(at + along / Math.max(0.3, 1 - p.kappa * (dz * p.tx - dx * p.tz)), this._l);
+    const ds = along / Math.max(0.3, 1 - p.kappa * (dz * p.tx - dx * p.tz));
+    const q = this.at(at + Math.max(-2, Math.min(2, ds)), this._l);
     out.s = q.s; out.lateral = (z - q.z) * q.tx - (x - q.x) * q.tz; out.d = Math.sqrt((x - q.x) * (x - q.x) + (z - q.z) * (z - q.z));
+    // Far from the hinted bend the tangent alone can put a car back on
+    // imaginary asphalt. Keep the actual distance until we find a closer leg.
+    if (out.d > 10) out.lateral = out.lateral < 0 ? -out.d : out.d;
     return out;
   }
 
   // Height of the land beside the road, exactly as it is drawn: every cell is two triangles, split from its
   // lower to its upper corner. Below the road it lies 5 cm deeper than the asphalt.
   ground(x, z) {
-    const g = this.grid, u = Math.min(g.nx - 1.001, Math.max(0, (x - g.x0) / g.step)), v = Math.min(g.nz - 1.001, Math.max(0, (z - g.z0) / g.step));
-    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, H = this.heights, k = j * g.nx + i, h = H[k], d = H[k + g.nx + 1] - h;
-    return (h + (a > b ? (H[k + 1] - h) * (a - b) + d * b : (H[k + g.nx] - h) * (b - a) + d * a)) / 100 + g.base;
+    let g = this.grid, H = this.heights, unit = 0.01;
+    if (this.outer && (x < g.x0 || x > g.x0 + (g.nx - 1) * g.step || z < g.z0 || z > g.z0 + (g.nz - 1) * g.step)) {
+      g = this.outer; H = g.d; unit = g.unit;
+    }
+    const u = Math.min(g.nx - 1.001, Math.max(0, (x - g.x0) / g.step)), v = Math.min(g.nz - 1.001, Math.max(0, (z - g.z0) / g.step));
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * g.nx + i, h = H[k], d = H[k + g.nx + 1] - h;
+    return (h + (a > b ? (H[k + 1] - h) * (a - b) + d * b : (H[k + g.nx] - h) * (b - a) + d * a)) * unit + g.base;
   }
 
   // What a wheel stands on at (x, z): { y, kind: 'road' | 'verge' | 'ground', s, lateral }.

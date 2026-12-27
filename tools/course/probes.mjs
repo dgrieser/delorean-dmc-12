@@ -12,7 +12,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   page.on('pageerror', e => console.log(e.message));
-  await page.goto(url); await page.waitForFunction(() => document.title === 'READY', null, { timeout: 100000 });
+  await page.goto(url); await page.waitForFunction(() => window.app?.ready, null, { timeout: 100000 });
   const count = await page.evaluate(({ SIZE, STEP, COLUMNS, RANGE }) => {
     const A = window.app, T = window.THREE, R = A.race, r = A.renderer, course = R.course, count = Math.round(course.length / STEP), big = SIZE * 2;
     const rt = new T.WebGLCubeRenderTarget(big, { type: T.HalfFloatType, samples: 0 }), cube = new T.CubeCamera(0.2, 12000, rt);

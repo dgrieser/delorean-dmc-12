@@ -13,7 +13,7 @@ try {
   const url = new URL(process.env.URL || 'http://localhost:8123/web/index.html');
   url.searchParams.set('still', '1'); url.searchParams.set('model', 'original');
   await page.goto(url.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 300000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
   const result = await page.evaluate(() => {
     const a = window.app, root = a.car.root;
     const parts = [

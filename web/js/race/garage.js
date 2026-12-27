@@ -207,7 +207,6 @@ export class Garage {
     for (const k in F) F[k].end();
     this.reflections.update(game.player.s);
     this.effects.update(game, view, view.paused ? 0 : dt, this.states);
-    this.sound?.update(game, view, dt, view.paused);
   }
 
   // turn the wheels; returns how much of a turn the shutter sees

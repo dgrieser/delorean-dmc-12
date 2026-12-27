@@ -20,7 +20,7 @@ url.searchParams.set('still', '1');
 for (const [key, value] of new URLSearchParams((process.env.QS || '').replace(/^&/, ''))) url.searchParams.set(key, value);
 if (!url.searchParams.has('model')) url.searchParams.set('model', 'original');
 await page.goto(url.href);
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 300000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
 await page.evaluate(() => {
   window.app.rig.update = () => {};
   for (const s of ['.rack', '.hud', '.fab', '.brand', '#loader']) document.querySelectorAll(s).forEach(e => { e.style.display = 'none'; });

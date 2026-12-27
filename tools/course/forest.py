@@ -240,7 +240,7 @@ def trees():
 # geometry variants, as in web/js/race/forest.js, with the crown radius per metre of height they are built with
 EDGE, MIDDLE, TALL, SAPLING, BEECH, BEECH_TALL, MAPLE, HAZEL = range(8)
 SHAPE = np.array([0.155, 0.125, 0.105, 0.24, 0.27, 0.185, 0.22, 0.55])
-SUN = np.array([-0.7006, 0.5878, 0.4045])                             # as in web/js/race/light.js
+SUN = np.array([-0.82364, 0.30902, 0.47553])                             # as in web/js/race/light.js
 
 
 def plant():

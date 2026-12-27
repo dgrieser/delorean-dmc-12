@@ -9,4 +9,8 @@
 Copernicus DEM: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 
+The race remaps the sky to an 18° sun. The shipped meshes include a per-vertex lighting
+correction for the original mountain photographs, computed by `tools/course/relight.py`.
+A full survey build uses `mountains.py` to bake the new light directly into the textures.
+
 Downloads for the mountains: `tools/course/fetch_far.py`.

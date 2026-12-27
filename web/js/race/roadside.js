@@ -169,9 +169,15 @@ const THINGS = {
   },
   post(q, fine) {                                                      // delineator: q = [right side?, on a rail?]
     const [side, rail] = q, hex = fine ? [[-0.045, 0.058], [0.045, 0.058], [0.062, 0], [0.045, -0.058], [-0.045, -0.058], [-0.062, 0]].reverse() : [[-0.055, 0.05], [0.055, 0.05], [0.055, -0.05], [-0.055, -0.05]].reverse();
-    const y0 = rail ? 0.42 : -0.25, lean = x => x * side * 0.42, rows = [[y0, 0], [0.70, 1], [0.94, 1], [1.02, 1]], shade = [white, black, white], m = hex.length;
+    const y0 = rail ? 0.42 : -0.25, lean = x => x * side * 0.42, rows = [[y0, 0], [0.70, 1], [0.94, 1], [1.02, 1]], m = hex.length;
+    // Closed injection-moulded foot and a dark mounting shoe. The buried
+    // end becomes visible as soon as the delineator is knocked over.
+    skin(PAINT, [0.24, 0.25, 0.26], 1);
+    const base = hex.map(([x, z]) => put(x, y0, z, 0, -1, 0, x, z));
+    for (let i = 2; i < m; i++) M.tri(base[0], base[i - 1], base[i]);
+    if (fine) box(-0.068, y0 + 0.005, -0.064, 0.068, rail ? 0.52 : 0.065, 0.064);
     for (let r = 0; r < 3; r++) {
-      skin(PAINT, r === 1 ? black : [0.93, 0.93, 0.91], 0.9); const ids = [];
+      skin(PAINT, r === 1 ? black : [0.93, 0.93, 0.91], 0.9);
       for (let i = 0; i < m; i++) { const [xa, za] = hex[i], [xb, zb] = hex[(i + 1) % m], l = Math.hypot(xb - xa, zb - za), n = [-(zb - za) / l, 0, (xb - xa) / l];
         const h = (k, x) => rows[k][0] + lean(x) * rows[k][1];
         quad([[xb, h(r, xb), zb], [xa, h(r, xa), za], [xa, h(r + 1, xa), za], [xb, h(r + 1, xb), zb]], [-n[0], 0, -n[2]], [[xb * 3, h(r, xb)], [xa * 3, h(r, xa)], [xa * 3, h(r + 1, xa)], [xb * 3, h(r + 1, xb)]]); }
@@ -186,8 +192,8 @@ const THINGS = {
     }
   },
   snowpole(q, fine) {
-    const s = fine ? 6 : 3; skin(WOOD, [1.1, 0.95, 0.75]); bar([0, -0.3, 0], [0, 1.25, 0], 0.024, 0.022, s, false);
-    [red, white, red].forEach((c, i) => { skin(PAINT, c, 1.4); bar([0, 1.25 + i * 0.3, 0], [0, 1.55 + i * 0.3, 0], 0.0225, 0.021, s, i === 2 && fine); });
+    const s = fine ? 6 : 4; skin(WOOD, [1.1, 0.95, 0.75]); bar([0, -0.3, 0], [0, 1.25, 0], 0.024, 0.022, s);
+    [red, white, red].forEach((c, i) => { skin(PAINT, c, 1.4); bar([0, 1.25 + i * 0.3, 0], [0, 1.55 + i * 0.3, 0], 0.0225, 0.021, s, i === 2); });
   },
   stone([k], fine) {
     skin(ROCK, [1.15, 1.13, 1.08]); const w = 0.11, d = 0.09; box(-w, -0.3, -d, w, 0.5, d, '-y+y');
@@ -250,7 +256,7 @@ const THINGS = {
 // small straw bale, 0.95 x 0.46 x 0.36 m, long side along the reader's line of sight
 function bale(fine) {
   const L = 0.475, W = 0.225, H = 0.36, tone = rnd(0.86, 1.12); skin(STRAW, [tone * 1.05, tone, tone * 0.88], 1);
-  if (!fine) { box(-W, 0.012, -L + 0.012, W, H - 0.012, L - 0.012, '-y'); return; }
+  if (!fine) { box(-W, 0.012, -L + 0.012, W, H - 0.012, L - 0.012); return; }
   const e = 0.035, j = () => rnd(-0.012, 0.012), t = TILE[STRAW], o = rnd(), q = rnd();
   // rings round the bale: end face, bevel, middle, bevel, end face
   const ring = (z, k) => [[-W + k, 0.0], [W - k, 0.0], [W, k + 0.01], [W, H - e], [W - e, H], [-W + e, H], [-W, H - e], [-W, k + 0.01]].map(([x, y]) => [x * (1 - k), y * (1 - k * 0.6) + k * 0.1, z]);
@@ -341,18 +347,23 @@ class Yard {
         for (let j = 1; j < prof.length; j++) {
           const [d0, y0] = prof[j - 1], [d1, y1] = prof[j], l = Math.hypot(d1 - d0, y1 - y0), out = (y0 - y1) / l, up = (d1 - d0) / l; let a0, b0;
           stops.forEach(([q, tone], i) => {
-            skin(STEEL, [1.12 * tone, 1.13 * tone, 1.14 * tone], 1.05, 0.22);   // zinc gone dull: more grey paint than mirror
-            const f = at(q, d0, 0.595 + y0), g = at(q, d1, 0.595 + y1), a = M.vertex(...f, nx * out, up, nz * out, q / 1.2, (y0 + 0.2) / 1.2 + j * 0.13, 0), b = M.vertex(...g, nx * out, up, nz * out, q / 1.2, (y1 + 0.2) / 1.2 + j * 0.13, 0);
+            skin(STEEL, [1.12 * tone, 1.13 * tone, 1.14 * tone], 0.86, 0.64);
+            const f = at(q, d0, 0.595 + y0), g = at(q, d1, 0.595 + y1), a = M.vertex(...f, nx * out, up, nz * out, (q - s) / 1.72, y0 + 0.48, 0), b = M.vertex(...g, nx * out, up, nz * out, (q - s) / 1.72, y1 + 0.48, 0);
             if (i) { if (side > 0) { M.tri(a0, a, b0); M.tri(b0, a, b); } else { M.tri(a0, b0, a); M.tri(b0, b, a); } } a0 = a; b0 = b;
           });
         }
         for (let q = s + 0.4; q < e; q += k > 1 / 55 ? 2 : 4) {
           const b = at(q, -0.12, 0), h = at(q, 0, 0.73), T = C.at(q, _p); if (h[1] - b[1] < 0.35) continue;
           frame(b[0], b[1], b[2], Math.atan2(-T.tx * side, T.tz * side)); skin(STEEL, [0.98, 0.99, 1.0], 1.1, 0.2);
-          const top = h[1] - b[1] - 0.02; box(-0.028, -0.4, -0.05, 0.028, top, 0.05, fine ? '-y' : '-y+y-z');
-          if (fine) { box(-0.05, top - 0.24, 0.05, 0.05, top - 0.04, 0.13, '-z'); skin(STEEL, [0.45, 0.45, 0.46], 1, 0.7); for (const y of [0, -0.10]) box(-0.014, top - 0.13 + y * 0, 0.131, 0.014, top - 0.10, 0.142, '-z'); }
+          const top = h[1] - b[1] - 0.02; box(-0.028, -0.4, -0.05, 0.028, top, 0.05);
+          if (fine) {
+            box(-0.05, top - 0.24, 0.05, 0.05, top - 0.04, 0.13);
+            skin(STEEL, [0.74, 0.75, 0.76], 0.9, 0.65);
+            // Galvanised carriage bolt through the valley of the W-beam.
+            bar([0, top - 0.115, 0.128], [0, top - 0.115, 0.15], 0.023, 0.019, 6);
+          }
         }
-      }, true, this.detail, { x: mid[0], z: mid[2] });
+      }, true, true, { x: mid[0], z: mid[2] });
     }
   }
 
@@ -437,7 +448,15 @@ function material(tSkin, tRelief, uWind) {
         transformed += normal * w * gust * 0.26 * ( sin( uWind * 5.3 - q * 2.1 ) + 0.5 * sin( uWind * 8.9 - q * 3.7 ) ) * ( normal.x + normal.z > 0.0 ? 1.0 : -1.0 );
         transformed.y += w * 0.05 * sin( uWind * 4.1 - q ); }`);
     sh.fragmentShader = 'varying vec2 vSkinUv; varying vec3 vTint; flat varying vec3 vSkin; uniform sampler2DArray tSkin; uniform sampler2DArray tRelief;\n' + sh.fragmentShader
-      .replace('#include <color_fragment>', 'vec4 relief = texture( tRelief, vec3( vSkinUv, vSkin.x ) ); diffuseColor.rgb *= texture( tSkin, vec3( vSkinUv, vSkin.x ) ).rgb * vTint;')
+      .replace('#include <color_fragment>', `vec4 relief = texture( tRelief, vec3( vSkinUv, vSkin.x ) );
+        vec3 base = texture( tSkin, vec3( vSkinUv, vSkin.x ) ).rgb;
+        if ( vSkin.x < 0.5 ) {
+          // Rolled zinc has fine mottling but a nearly continuous reflection.
+          base = mix( vec3( 0.51, 0.54, 0.57 ), base, 0.28 );
+          relief.rg = mix( vec2( 0.5 ), relief.rg, 0.23 );
+          relief.b = 0.38 + 0.24 * relief.b;
+        }
+        diffuseColor.rgb *= base * vTint;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( relief.b * vSkin.y, 0.08, 1.0 );')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.z;')
       .replace('#include <normal_fragment_maps>', `{ vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 u0 = dFdx( vSkinUv ), u1 = dFdy( vSkinUv );
@@ -467,11 +486,7 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
     if (kind === 'logs') { const c = Math.cos(a), s = Math.sin(a); for (const [u, v] of [[-2.4, -0.95], [2.4, -0.95], [-2.4, 0.95], [2.4, 0.95]]) y = Math.min(y, yard.ground(x + c * u - s * v, z + s * u + c * v) + 0.02); }     // the lowest corner lies on the ground
     if (kind === 'barrier') { const g = u => yard.ground(x + u * Math.sin(a), z - u * Math.cos(a)), g0 = g(-0.8), g1 = g(0.8); y = (g0 + g1) / 2; more.push(Math.max(-0.7, g0 - y), Math.min(0.7, g1 - y)); }
     const lean = kind === 'snowpole' ? more : [rnd(-0.012, 0.012), rnd(-0.012, 0.012)];
-    // Rows of straw have gaps at turnoffs and trees, and an uneven second layer.
-    if (kind === 'bale') {
-      const dx = Math.cos(a) * 0.25, dz = Math.sin(a) * 0.25, base = y + more[0] * 0.355;
-      yard.edges.push([x - dx, z - dz, x + dx, z + dz, 0.225, 'straw', base, base + 0.36]);
-    } else if (kind === 'logs') {
+    if (kind === 'logs') {
       const dx = Math.cos(a) * 1.65, dz = Math.sin(a) * 1.65;
       yard.edges.push([x - dx, z - dz, x + dx, z + dz, 0.95, 'wood', y, y + 1.4]);
     } else if (kind === 'bench') {
@@ -482,14 +497,14 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
     else if (kind === 'cross') yard.edges.push([x, z, x, z, 0.08, 'wood', y, y + 3.28]);
     else if (kind === 'marshal') yard.edges.push([x, z, x, z, 0.05, 'wood', y, y + 1.7]);
     yard.into(x, z, fine => { frame(x, y, z, a, ...(['bale', 'hay', 'rock', 'logs', 'barrier'].includes(kind) ? [] : lean)); THINGS[kind](more, fine); }, kind !== 'rock' || more[0] > 0.3, !lite || kind === 'sign' || kind === 'hike',
-      ['sign', 'chevron', 'hike', 'snowpole', 'barrier', 'hay'].includes(kind) ? { x, z, a, kind } : null);
+      ['sign', 'chevron', 'hike', 'snowpole', 'barrier', 'hay', 'bale'].includes(kind) ? { x, z, a, kind } : null);
   }
   course.props = yard.props;
   course.roadEdges = yard.edges;
   const wreckage = new Wreckage(course, yard.rails);
   progress(0.9);
   const group = new THREE.Group(), uWind = { value: 0 }, mat = material(tSkin, tRelief, uWind), cells = [];
-  const NEAR = lite ? 26 : 62, FAR = lite ? 330 : 800, CAST = lite ? 20 : 40;
+  const NEAR = lite ? 60 : 100, FAR = lite ? 330 : 800, CAST = lite ? 56 : 90;
   for (const pair of yard.cells.values()) {
     const m = pair.map(q => { if (!q.m) return null; const o = new THREE.Mesh(q.geometry(), mat); o.receiveShadow = true; o.visible = false; o.matrixAutoUpdate = false; group.add(o); return o; }), s = (m[0] || m[1]).geometry.boundingSphere;
     cells.push({ near: m[0], far: m[1], x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius });

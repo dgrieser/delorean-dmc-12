@@ -41,7 +41,7 @@ export class RaceCams {
     this.first = true;                                     // nothing to be springy about yet
     this.focus = null;                                     // { s, position } while the camera is far from the player's car
     this.time = 0; this.flight = { shot: 0, t: 0 }; this.round = 0; this.station = null;
-    this.yaw = 0; this.dist = 5; this.lift = 0; this.lean = 0; this.nod = 0; this.pitch = 0; this.roll = 0; this.bend = 0; this.rough = 0; this.jolt = 0;
+    this.yaw = 0; this.dist = 5; this.lift = 0; this.lean = 0; this.nod = 0; this.pitch = 0; this.roll = 0; this.rollAway = 0; this.bend = 0; this.rough = 0; this.jolt = 0;
     this.behind = this.away = this.done = false; this.push = 0;
     this.blend = 0; this.from = { p: new V3(), q: new THREE.Quaternion(), fov: 50 };
     this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._q = new THREE.Quaternion(); this._p = {}; this._l = {}; this._u = {};
@@ -86,7 +86,10 @@ export class RaceCams {
 
   update(dt, { car, root, input, game }) {
     const c = this.camera, q = car.pose; this.root = root; this.time += dt;
-    if (!!car.tumbling !== !!this.tumbling) { this.tumbling = car.tumbling; this.cut(); this.pipeline?.cut(); }
+    if (!!car.tumbling !== !!this.tumbling) {
+      this.tumbling = car.tumbling;
+      if (!FOLLOW[this.view]) { this.cut(); this.pipeline?.cut(); }
+    }
     const away = game.phase === 'grid', done = game.phase === 'finished';
     if (away !== this.away || done !== this.done) { this.away = away; this.done = done; this.first = true; this.blend = 0; this.round = 0; this.pipeline?.cut(); }
     this.focus = null; live.veil = 0;
@@ -107,7 +110,7 @@ export class RaceCams {
       if (behind !== this.behind) { this.behind = behind; this.first = true; this.blend = 0; this.pipeline?.cut(); }
       if (behind) this.back(root, car);
       else if (this.view === 'tv') this.trackside(dt, root, car, game);
-      else if (car.tumbling) this.follow(dt, root, car, FOLLOW.far, game);
+      else if (car.tumbling && !FOLLOW[this.view]) this.follow(dt, root, car, FOLLOW.far, game);
       else if (this.view === 'cockpit') this.seat(dt, root, car);
       else if (FIXED[this.view]) this.fixed(dt, root, car, FIXED[this.view]);
       else this.follow(dt, root, car, FOLLOW[this.view] || FOLLOW.chase, game);
@@ -121,14 +124,18 @@ export class RaceCams {
   follow(dt, root, car, F, game) {
     const c = this.camera, q = car.pose, speed = Math.abs(car.speed), fast = Math.min(1, speed / 58);
     // On touch screens look over the roof, with more height for the wider portrait lens.
-    const mobile = coarse.matches && !car.tumbling;
+    const mobile = coarse.matches;
+    if (this.first) this.rollAway = car.tumbling ? 1 : 0;
+    this.rollAway += ((car.tumbling ? 1 : 0) - this.rollAway) * ease(dt, 5);
     const narrow = mobile ? smooth(clamp((1.6 - c.aspect) / 1.1, 0, 1)) : 0;
     // between where the car points and where it goes, so that a slide shows its flank
     const drift = car.speed > 4 ? wrapAngle(Math.atan2(-car.vz, car.vx) - q.yaw) : 0, want = q.yaw + clamp(drift, -0.9, 0.9) * 0.45;
-    this.yaw += wrapAngle(want - this.yaw) * ease(dt, F.stiff + speed * 0.06);
-    const back = F.back + (mobile && F === FOLLOW.chase ? 0.85 : 0) + fast * 0.9 + clamp(this.push * 0.055, -0.45, 0.4);
+    const travel = Math.hypot(car.vx, car.vz) > 3 ? Math.atan2(-car.vz, car.vx) : this.yaw;
+    const delta = wrapAngle((car.tumbling ? travel : want) - this.yaw);
+    this.yaw += clamp(delta * ease(dt, car.tumbling ? 3 : F.stiff + speed * 0.06), -dt * 3, dt * 3);
+    const back = F.back + 1.9 * this.rollAway + (mobile && F === FOLLOW.chase ? 0.85 : 0) + fast * 0.9 + clamp(this.push * 0.055, -0.45, 0.4);
     this.dist = this.dist ? this.dist + (back - this.dist) * ease(dt, 5) : back;
-    this.pitch += (q.pitch - this.pitch) * ease(dt, 5);
+    this.pitch += ((car.tumbling ? 0 : q.pitch) - this.pitch) * ease(dt, 5);
     // a car close behind would fill the lens: look over it
     let over = 0;
     for (let i = 1; i < game.cars.length; i++) {
@@ -137,7 +144,7 @@ export class RaceCams {
     }
     this.lift += (over * 1.05 - this.lift) * ease(dt, 4);
     const height = mobile ? F.back * (0.13 + narrow * 0.22) + fast * 0.5 : 0;
-    const p = this._a, up = F.up + height + fast * 0.12 + this.lift, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
+    const p = this._a, up = F.up + this.rollAway * 0.8 + height + fast * 0.12 + this.lift, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
     p.set(q.x - cos * this.dist, q.y + up - Math.sin(this.pitch) * this.dist * 0.9, q.z + sin * this.dist);
     if (Math.abs(car.lateral) < this.course.at(car.s, this._u).half + 1) this.keepToRoad(p, car, 0.55);
     this.clear(p, car.s, 0.55);
@@ -148,7 +155,9 @@ export class RaceCams {
     c.position.copy(p);
     c.fov = this.lens(calm.matches ? F.fov + 5 : F.fov + F.wide * Math.pow(fast, 1.2)); c.near = 0.25;
     // into the bend: the aim goes ahead of the car and to the side the road takes
-    const aim = car.tumbling ? this.yaw : q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14)), reach = car.tumbling ? 0.5 : 4 + speed * 0.10;
+    const look = q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14));
+    const aim = this.yaw + clamp(wrapAngle(look - this.yaw), -0.75, 0.75) * (1 - this.rollAway);
+    const reach = (4 + speed * 0.10) * (1 - 0.88 * this.rollAway);
     this._aim.set(q.x + Math.cos(aim) * reach, 0, q.z - Math.sin(aim) * reach);
     if (mobile) {
       // Frame the car two thirds down the screen. In portrait leave room for the

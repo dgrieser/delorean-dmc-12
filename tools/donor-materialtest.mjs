@@ -12,7 +12,7 @@ try {
   const url = new URL(process.env.URL || 'http://localhost:8123/web/');
   url.searchParams.set('model', 'donor'); url.searchParams.set('still', '1');
   await page.goto(url.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
   const results = await page.evaluate(() => {
     const { THREE: T, app } = window;
     const maps = new Map();

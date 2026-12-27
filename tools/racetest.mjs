@@ -2,10 +2,10 @@
 //   node tools/racetest.mjs [name ...]      exit code 1 on failure
 import fs from 'node:fs';
 import { Course, VERGE } from '../web/js/race/course.js';
-import { RaceCar, engineTorque } from '../web/js/race/physics.js';
+import { RaceCar, engineTorque, collide } from '../web/js/race/physics.js';
 import { Driver, dice, raceLine } from '../web/js/race/rivals.js';
 import { Replay } from '../web/js/race/replay.js';
-import { RaceGame, RECOVERY_DISTANCE } from '../web/js/race/game.js';
+import { RaceGame } from '../web/js/race/game.js';
 import { Solids, SOLID_FILES, loadSolids } from '../web/js/race/solids.js';
 import { VehicleSim } from '../web/js/sim.js';
 
@@ -200,7 +200,8 @@ tests.rules = () => {
   between(most, -1, 6, `${tried} attempts to cut a hairpin, ${crossed} got across: most metres won in a step`);
   // carried over to the next leg by hand
   g.restart(); go(4, {}); g.player.reset(500); go(0.2, {}); const q = course.at(712); Object.assign(g.player, { _x: q.x, _z: q.z }); g.player.s = 712; ev = go(1, {}); ok(ev.some(e => e.type === 'cut') && g.entries[0].dist < 510 && g.cut, 'a jump ahead does not count');
-  ev = go(4, {}); ok(ev.some(e => e.type === 'reset') && !g.cut && Math.abs(g.player.s - 500) < 20, `and is taken back to ${g.player.s.toFixed(0)} m`);
+  ev = go(5, {}); ok(!ev.some(e => e.type === 'reset') && g.offerReturn && g.cut, 'a shortcut offers a return without forcing it');
+  g.resetPlayer(); ok(!g.cut && Math.abs(g.player.s - 500) < 20, 'manual return uses the last safe stretch');
   // over the line backwards and forwards again is no lap
   g.restart(); go(4, {}); g.player.reset(20); go(0.1, {}); g.player._yaw += Math.PI; go(5, { throttle: 0.6 }); g.player._yaw += Math.PI; ev = go(6, { throttle: 1 }); ok(!ev.some(e => e.type === 'lap' || e.type === 'sector') && g.phase === 'race', 'crossing the line there and back is no lap');
 };
@@ -231,6 +232,19 @@ tests.crashes = async () => {
     }
   }
   const m = new Meadow(), props = new Solids(m);
+  const a = new RaceCar(m), b = new RaceCar(m);
+  a.reset(100, 0, 25); b.reset(104.25, 0, 9);
+  collide(a, b);
+  ok(Math.abs(a.vx + b.vx - 34) < 1e-6 && a.vx < b.vx && !a.yawRate && !b.yawRate, 'centred rear hit conserves momentum without introducing spin');
+  a.reset(100, 0, 23); b.reset(100, 1.85, 23); a.vz = 1;
+  collide(a, b);
+  ok(Math.abs(a.yawRate) < 0.12 && Math.abs(b.yawRate) < 0.12 && !a.tumbling && !b.tumbling, 'parallel contact shares the impulse along the flank');
+  const scrape = new Solids(m);
+  scrape.add(60, 2, 140, 2, 0.08, 'metal');
+  const glance = new RaceCar(m, { solids: scrape });
+  glance.reset(100, 0.98, 25); glance.vz = 2;
+  for (let i = 0; i < 10; i++) glance.step(DT, {});
+  ok(glance.vx > 22 && !glance.tumbling, 'a glancing scrape carries speed along the rail');
   const g = new RaceGame(m, { rivals: 0, seed: 1, solids: props }), c = g.player;
   g.phase = 'race';
   c.reset(90, 0, 18); g.step(DT);
@@ -251,22 +265,29 @@ tests.crashes = async () => {
   ok(jump.lateral > 4.6, 'a jump clears the top of a low fence');
   jump.reset(90, 4.7); jump.step(DT, {});
   ok(jump.lateral < 4.2, 'the same fence stops a grounded car');
-  m.roadEdges = [[103, -6, 103, -1.5, 0.225, 'straw', 0, 0.36], [103, 1.5, 103, 6, 0.225, 'straw', 0, 0.36]];
-  const gap = new RaceCar(m, { solids: await loadSolids(m, '', []) });
+  const bales = new Solids(m);
+  bales.addProps([-2, 2].flatMap(z => [0, 0.355].map(bottom =>
+    ({ x: 103, z, a: Math.PI / 2, kind: 'bale', bottom, top: bottom + 0.36 }))));
+  const gap = new RaceCar(m, { solids: bales });
   gap.reset(100, 0, 15);
   for (let i = 0; i < 30; i++) gap.step(DT, {});
-  ok(gap.s > 106, 'a gap in a row of bales stays open');
+  ok(gap.s > 106 && !bales.flights.length, 'a gap in a row of bales stays open');
   gap.reset(100, 2, 15);
   for (let i = 0; i < 30; i++) gap.step(DT, {});
-  ok(gap.s < 103, 'the bales beside the gap stop the car');
-  c.reset(100, 4 + RECOVERY_DISTANCE + 1, 16); g.step(DT);
-  ok(g.events.some(e => e.type === 'reset') && Math.abs(c.lateral) < 3, 'returns to a safe position after leaving the course');
+  ok(gap.s > 106 && bales.flights.length === 2 && bales.flights[0].vy !== bales.flights[1].vy, 'impact throws both layers of a stack independently');
+  bales.reset();
+  ok(!bales.removed.size && !bales.flights.length, 'restarting restores the stack');
+  c.reset(100, 85, 16);
+  const away = c.resets;
+  for (let i = 0; i < 360; i++) g.step(DT, { throttle: 0.6 });
+  ok(g.offerReturn && c.resets === away && c.lateral > 80 && c.s > 150, 'free driving beyond the old distance limit offers manual recovery');
+  g.resetPlayer(); ok(!g.offerReturn && Math.abs(c.lateral) < 3, 'manual return clears the prompt');
   m.ramp = true; c.reset(100, 6, 21);
   let roll = 0;
   for (let i = 0; i < 120; i++) { g.step(DT); roll = Math.max(roll, Math.abs(c.pose.roll)); }
   ok(roll > Math.PI / 2, 'one side climbing a bank can overturn the car');
   for (let i = 0; i < 240; i++) g.step(DT);
-  ok(!c.tumbling && finite(c), 'roll ends either on the wheels or by recovery');
+  ok(finite(c) && (!c.tumbling || g.offerReturn), 'an overturned car can be recovered manually');
   m.ramp = false;
   props.addProps([{ kind: 'post', x: 103, z: 0 }, { kind: 'sign', x: 108, z: 0.3 }]);
   props.add(120, -6, 120, 6, 0.08, 'metal');
@@ -289,18 +310,22 @@ tests.crashes = async () => {
 };
 
 tests.random = () => {
-  let bad = 0, far = 0, high = 0, spin = 0, where = '';
+  let bad = 0, far = 0, high = 0, drop = 0, spin = 0, where = '';
   for (let seed = 1; seed <= 12; seed++) {
     const r = dice(seed), g = new RaceGame(course, { laps: 1, rivals: seed % 3, solids, seed }), i = { steer: 0, throttle: 0, brake: 0 };
     for (let k = 0; k < 60 * 600; k++) {
       if (r() < 0.03) { i.steer = r() < 0.3 ? 0 : r() * 2 - 1; i.throttle = r() < 0.7 ? 1 : r(); i.brake = r() < 0.12 ? 1 : 0; }
       if (r() < 0.0005) g.resetPlayer(); if (r() < 0.0004) g.player.reset(r() * course.n, 0, r() * 40);
       const c = g.player; g.step(r() < 0.1 ? 0.034 : r() * 0.02 + 0.002, i); if (!finite(c)) { bad++; break; }
-      const o = course.surface(c.pose.x, c.pose.z, c.s, {}), up = Math.abs(c.pose.y - o.y); if (up > high) { high = up; where = `seed ${seed}, ${c.s.toFixed(0)} m`; }
+      const o = course.surface(c.pose.x, c.pose.z, c.s, {}), up = c.pose.y - o.y;
+      // The player can now fall the full height of a cliff. Keep the
+      // penetration and on-road bounds separate from off-road airtime.
+      if (up > 0 && o.kind !== 'road') drop = Math.max(drop, up);
+      else if (Math.abs(up) > high) { high = Math.abs(up); where = `seed ${seed}, ${c.s.toFixed(0)} m`; }
       far = Math.max(far, Math.abs(c.lateral) - course.at(c.s).half); spin = Math.max(spin, Math.abs(c.yawRate));
     }
   }
-  ok(!bad, '12 times 10 minutes of random input: no NaN'); between(far, 0, RECOVERY_DISTANCE, 'never further than m from the road'); between(high, 0, 8, `never far above or below the ground in m (${where})`); between(spin, 0, 4, 'yaw rate in rad/s');
+  ok(!bad, '12 times 10 minutes of random input: no NaN'); ok(Number.isFinite(far), 'distance from the road remains finite during free driving'); between(high, 0, 8, `on-road height or terrain penetration in m (${where})`); between(drop, 0, 30, 'maximum off-road fall in m'); between(spin, 0, 4, 'yaw rate in rad/s');
   const c = new RaceCar(course); for (const v of [undefined, NaN, null]) c.step(DT, { steer: v, throttle: v, brake: v }); ok(finite(c), 'missing input is no input');
 };
 

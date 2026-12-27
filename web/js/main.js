@@ -282,7 +282,7 @@ async function init() {
   setLoad(1, 'Ready');
   document.getElementById('loader').classList.add('done');
   if (q.has('race')) await setDrive(true).catch(e => console.error(e));          // the car can still be looked at, and the page says what is wrong
-  setTimeout(() => { document.title = 'READY'; }, 200);
+  setTimeout(() => { window.app.ready = true; }, 200);
 }
 
 // Trim inside the passenger cell is lit through the windows (CABIN in shading.js).
@@ -357,6 +357,7 @@ function readyCar(on) {
     parked = null;
   }
 }
+const garageTitle = document.title;
 async function setDrive(on) {
   if (on === state.drive) return;
   state.drive = on;
@@ -370,10 +371,12 @@ async function setDrive(on) {
       if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, mirrors, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
       await race.enter(p => ui?.raceProgress(p * 0.98));
     } catch (e) { state.drive = false; ui?.raceProgress(0, e); ui?.refresh(); throw e; }
+    document.title = 'DeLorean DMC-12 · Jochpass Race';
     readyCar(true); KEY.spec.value = 1;                         // the course's reflections hold no sun, so the highlights come from its light
     if (LITE) await lighten(true).catch(e => console.warn('Pictures stay large:', e.message));
     await race.warm(rehearse).catch(e => console.warn('Not everything is ready:', e.message));
   } else {
+    document.title = garageTitle;
     rain.dry(); race.leave?.(); readyCar(false); rest(false);
     await setEnv(state.env);
     rig.setMode(seen.mode, true);
@@ -628,7 +631,7 @@ window.view = (c, t, f, mode) => {
   frame();
 };
 window.THREE = THREE;
-window.app = { tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get race() { return race; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, pace, state, setTrimColor, setDrive, env, scene, camera, renderer };
+window.app = { ready: false, tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get race() { return race; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, pace, state, setTrimColor, setDrive, env, scene, camera, renderer };
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

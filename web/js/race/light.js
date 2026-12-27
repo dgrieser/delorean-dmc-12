@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { bindShade } from '../shading.js';
 
-// towards the sun: azimuth 240 degrees (WSW), 36 degrees high. tools/course bakes with the same direction.
-export const SUN = new THREE.Vector3(-0.7006, 0.5878, 0.4045).normalize();
+// towards the sun: azimuth 240 degrees (WSW), 18 degrees high. tools/course bakes with the same direction.
+export const SUN = new THREE.Vector3(-0.82364, 0.30902, 0.47553).normalize();
+export const shadowRange = lite => lite ? 50 : 78;
 export const LIGHT = {
   uSunDir: { value: SUN },
   tBake: { value: null },                                   // R: sun reaches the ground, G: share of open sky
@@ -49,7 +50,7 @@ export function courseLit(m, { sky = true, key = '' } = {}) {
         courseP = instanceMatrix * courseP;
       #endif
       vCourse = ( modelMatrix * courseP ).xyz;`);
-    sh.fragmentShader = 'varying vec3 vCourse;\n' + COURSE_GLSL + sh.fragmentShader
+    sh.fragmentShader = '#define COURSE_LIGHT\nvarying vec3 vCourse;\n' + COURSE_GLSL + sh.fragmentShader
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec2 courseVis = courseBake( vCourse );
         { float far = smoothstep( uLive * 0.72, uLive * 0.95, distance( vCourse, cameraPosition ) ), sun = mix( 1.0, courseVis.x, far );

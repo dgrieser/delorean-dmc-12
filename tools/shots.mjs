@@ -7,7 +7,7 @@ const page = await browser.newPage({ viewport: { width: +w, height: +h } });
 page.on("pageerror", e => console.log("[pageerror]", e.message, e.stack?.split("\n").slice(0,3).join(" | ")));
 page.on('console', m => { if (m.type() !== 'log' || process.env.LOG) console.log('[console]', m.text()); });
 await page.goto(url);
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 400000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 400000 });
 for (const v of views) {
   const [name, c, t, f] = v.split(':');
   await page.evaluate(([c, t, f]) => window.view(c, t, f), [c.split(',').map(Number), t.split(',').map(Number), +f]);

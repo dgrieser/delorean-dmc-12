@@ -5,7 +5,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
 try {
  const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const url=new URL(process.env.URL||'http://localhost:8123/web/');url.searchParams.set('still','1');url.searchParams.set('model','donor');
- await page.goto(url.href);await page.waitForFunction(()=>document.title==='READY',null,{timeout:90000});
+ await page.goto(url.href);await page.waitForFunction(()=>window.app?.ready,null,{timeout:90000});
  const checks=await page.evaluate(()=>{
   const a=window.app,T=window.THREE,results=[];
   let visors;a.car.root.traverse(o=>{if(o.isMesh&&o.name==='sunvisors')visors=o;});

@@ -200,6 +200,13 @@ vec3 getIBLRadiance( const in vec3 viewDir, const in vec3 normal, const in float
 // the ground, soft under the bumper overhang.
 const SHADOW = /* glsl */`
 float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+  #ifdef COURSE_LIGHT
+    // courseLit multiplies by the baked term after lighting. Normalize
+    // the live weight so matching shadows stay dark through the crossfade.
+    float fade = smoothstep( uLive * 0.72, uLive * 0.95, distance( vCourse, cameraPosition ) );
+    if ( fade >= 1.0 ) return 1.0;
+    shadowIntensity *= ( 1.0 - fade ) / max( 0.0001, mix( 1.0, courseBake( vCourse ).x, fade ) );
+  #endif
   shadowCoord.xyz /= shadowCoord.w;
   shadowCoord.z += shadowBias;
   vec2 uv = shadowCoord.xy; float z = shadowCoord.z;

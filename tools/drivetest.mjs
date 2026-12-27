@@ -8,7 +8,7 @@ const page = await browser.newPage({ viewport: { width: 800, height: 450 } }), e
 page.on('pageerror', e => errors.push('pageerror: ' + e.message));
 page.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errors.push('console: ' + m.text().slice(0, 200)); });
 await page.goto(process.env.URL || 'http://localhost:8123/web/index.html?lite&still=1');
-await page.waitForFunction(() => document.title === 'READY', null, { timeout: 60000 });
+await page.waitForFunction(() => window.app?.ready, null, { timeout: 60000 });
 
 const state = () => page.evaluate(() => {
   const a = window.app, S = a.scene, L = a.env.sun, C = L.shadow.camera, R = v => +v.toFixed(3), V = v => v.toArray().filter(Number.isFinite).map(R);

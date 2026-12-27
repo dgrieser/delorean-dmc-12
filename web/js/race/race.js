@@ -2,7 +2,7 @@
 // Parts: world (scenery), game (rules, physics, rivals), input, cams, hud, garage (looks of the cars).
 import * as THREE from 'three';
 import { World } from './world.js';
-import { SUN, LIGHT } from './light.js';
+import { SUN, LIGHT, shadowRange } from './light.js';
 import { RaceGame } from './game.js';
 import { RaceInput } from './input.js';
 import { Replay } from './replay.js';
@@ -21,9 +21,9 @@ export class Race {
     if (this.active) return;
     const { env, scene, renderer, lite, camera } = this.ctx;
     if (!this.world) await this.load(onProgress);
-    const sky = this.world.parts.sky, live = lite ? 34 : 60;
+    const sky = this.world.parts.sky, live = shadowRange(lite);
     env.enterCourse({ environment: sky.environment, background: sky.background, sun: sky.sun, dir: SUN, live });
-    LIGHT.uLive.value = live;
+    LIGHT.uLive.value = live; this.ctx.pipeline.sun = SUN;
     this.grade = { ...this.ctx.pipeline.grade }; Object.assign(this.ctx.pipeline.grade, sky.look?.grade);
     scene.add(this.world.group, this.garage.group);
     this.ctx.mirrors.onDraw = cam => {
@@ -59,7 +59,7 @@ export class Race {
         if (this.replay.time >= this.replay.end) this.seek(this.replay.from);
         this.replay.paused = !this.replay.paused;
       },
-      rate: rate => { this.replay.rate = rate; }, angle: v => this.angle(v), exit: () => this.closeReplay(),
+      slow: () => this.slow(), nextAngle: () => this.nextAngle(), exit: () => this.closeReplay(),
       resume: () => this.pause(false), pause: () => this.pause(true), quit: () => this.ctx.leave(), reset: () => this.reset(), sound: this.ctx.toggleSound,
       camera: () => { this.cams.next(); this.ctx.pipeline.cut(); }, view: v => { this.cams.set(v); this.ctx.pipeline.cut(); } });
     this.world = world; this.draft = null;
@@ -98,7 +98,7 @@ export class Race {
     this.ctx.mirrors.onDraw = null;
     scene.remove(this.world.group, this.garage.group); env.leaveCourse();
     carRoot.position.set(0, 0, 0); carRoot.quaternion.identity();
-    Object.assign(this.ctx.pipeline.grade, this.grade);
+    this.ctx.pipeline.sun = null; Object.assign(this.ctx.pipeline.grade, this.grade);
     Object.assign(camera, this.lens); camera.position.copy(this.stood.position); camera.quaternion.copy(this.stood.quaternion); camera.updateProjectionMatrix();
   }
 
@@ -117,7 +117,15 @@ export class Race {
 
   angle(view) {
     this.cams.view = view; this.cams.cut(); this.ctx.pipeline.cut();
-    this.hud.angle.value = view;
+    this.hud.replayAngle(view);
+  }
+
+  nextAngle() { this.angle(VIEWS[(VIEWS.indexOf(this.cams.view) + 1) % VIEWS.length]); }
+
+  slow() {
+    const r = this.replay;
+    r.rate = r.rate === 1 ? 0.5 : r.rate === 0.5 ? 0.25 : 1;
+    this.hud.progress(r);
   }
 
   seek(time) { this.replay.seek(time); this.cut(); }
@@ -154,13 +162,9 @@ export class Race {
     if (r.active) {
       if (input.play) this.hud.play.click();
       if (input.skip) this.seek(r.time + input.skip);
-      if (input.slow) {
-        const rate = this.hud.bar.querySelector('select');
-        r.rate = r.rate === 1 ? 0.5 : r.rate === 0.5 ? 0.25 : 1;
-        rate.value = r.rate;
-      }
-      if (input.camera) this.angle(VIEWS[(VIEWS.indexOf(this.cams.view) + 1) % VIEWS.length]);
-      dt = r.paused ? 0 : dt * r.rate;
+      if (input.slow) this.slow();
+      if (input.camera) this.nextAngle();
+      dt = r.paused || r.scrubbing ? 0 : dt * r.rate;
       game = r.advance(dt); this.hud.progress(r);
     } else if (!exiting) {
       if (input.away) this.pause(true); else if (input.pause) this.pause(!this.paused);
@@ -179,9 +183,12 @@ export class Race {
     const away = this.free ? null : this.cams.focus;                 // the menu's flight is far from the car
     env.focusSun(this.free || this.cams.view === 'tv' ? camera.position : away ? away.position : carRoot.position, camera);
     const view = { camera, game, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused || r.active && !dt };
+    // Dispatch hits in the contact frame, before scenery streaming or
+    // generating flight paths for the objects that were just struck.
+    this.garage.sound?.update(game, view, dt, view.paused);
     this.due = (this.due || 0) + dt;
     if (seen) { this.world.update(view, this.due); this.due = 0; }
-    if (r.active && r.restore) {
+    if (r.active && r.restore && !r.scrubbing) {
       this.garage.effects.restore(r, view); r.restore = false;
       for (const c of game.cars) c.impact = 0;
     }

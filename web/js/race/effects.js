@@ -26,14 +26,14 @@ class Marks {
     this.uniforms = { uHead: { value: 0 }, uMax: { value: max } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ ...DARKEN, side: THREE.DoubleSide, uniforms: this.uniforms,
       vertexShader: /* glsl */`attribute vec3 data; varying vec3 vData; varying vec3 vP; uniform float uHead, uMax;
-        void main() { vData = data; vData.y *= smoothstep( uMax, uMax * 0.75, uHead - data.z ); vP = position;
+        void main() { vData = data; vData.y *= 1.0 - smoothstep( uMax * 0.75, uMax, uHead - data.z ); vP = position;
           gl_Position = projectionMatrix * viewMatrix * vec4( position, 1.0 ); }`,
       fragmentShader: /* glsl */`varying vec3 vData; varying vec3 vP;
         float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
         void main() {
           // the tread's ribs, denser at the shoulders, broken up by the grain of the asphalt
-          float x = abs( vData.x ), rib = 0.72 + 0.28 * smoothstep( 0.2, 0.5, abs( fract( vData.x * 2.5 ) - 0.5 ) * 2.0 );
-          float a = smoothstep( 1.0, 0.86, x ) * ( 0.62 + 0.38 * smoothstep( 0.35, 0.85, x ) ) * mix( rib, 1.0, smoothstep( 0.002, 0.02, fwidth( vData.x ) * 0.02 ) );
+          float x = abs( vData.x ), rib = 0.49 + 0.51 * smoothstep( 0.2, 0.5, abs( fract( vData.x * 2.5 ) - 0.5 ) * 2.0 );
+          float a = ( 1.0 - smoothstep( 0.83, 1.0, x ) ) * ( 0.62 + 0.38 * smoothstep( 0.35, 0.85, x ) ) * mix( rib, 1.0, smoothstep( 0.002, 0.02, fwidth( vData.x ) * 0.02 ) );
           a *= 0.78 + 0.22 * hash( floor( vP.xz * 160.0 ) );
           a *= vData.y;
           if ( a < 0.004 ) discard;
@@ -50,7 +50,7 @@ class Marks {
     if (q.on && d < 0.25) return;
     const jump = !q.on || d > 3, l = jump ? Math.hypot(vx, vz) : d;
     if (l < 1e-3) return;
-    const nx = -(jump ? vz : dz) / l * half, nz = (jump ? vx : dx) / l * half, y = w.y + 0.012;
+    const nx = -(jump ? vz : dz) / l * half, nz = (jump ? vx : dx) / l * half, y = w.y + 0.017;
     if (!jump) {
       const i = this.next % this.max, P = this.pos.array, D = this.data.array, n = this.next++;
       P[i * 12] = q.l.x; P[i * 12 + 1] = q.l.y; P[i * 12 + 2] = q.l.z; P[i * 12 + 3] = q.r.x; P[i * 12 + 4] = q.r.y; P[i * 12 + 5] = q.r.z;
@@ -155,7 +155,7 @@ function bitMaterial(light) {
         vUv = position.xy; vHue = hue; vKind = form.x; vec3 p;
         if ( form.x > 2.5 ) {                                    // spark
           vec3 d = normalize( way.xyz + 1e-4 ), s = normalize( cross( d, cameraPosition - at.xyz ) );
-          p = at.xyz + d * position.y * at.w * ( 1.0 + length( way.xyz ) * 0.8 ) + s * position.x * at.w * 0.34;
+          p = at.xyz + d * position.y * at.w * ( 1.0 + length( way.xyz ) * 0.8 ) + s * position.x * at.w * 0.72;
           vLight = vec3( 1.0 );
         } else {
           vec3 k = normalize( vec3( sin( form.z * 7.0 ), 0.35 + sin( form.z * 11.0 ) * 0.4, cos( form.z * 7.0 ) ) );
@@ -172,7 +172,14 @@ function bitMaterial(light) {
     fragmentShader: /* glsl */`varying vec2 vUv; varying vec4 vHue; varying float vKind; varying vec3 vLight; varying vec3 vPos; ${LIT}
       void main() {
         float a = vHue.a; vec3 c = vHue.rgb * vLight;
-        if ( vKind > 2.5 ) { a = 0.0; c *= ( 1.0 - smoothstep( 0.1, 1.0, abs( vUv.x ) ) ) * smoothstep( -1.0, 0.6, vUv.y ) * ( 1.0 - smoothstep( 0.8, 1.0, vUv.y ) ) * vHue.a; gl_FragColor = vec4( c, a ); return; }
+        if ( vKind > 2.5 ) {
+          float head = smoothstep( -1.0, 0.66, vUv.y ) * ( 1.0 - smoothstep( 0.76, 1.0, vUv.y ) );
+          float x = abs( vUv.x );
+          float core = 1.0 - smoothstep( 0.0, 0.18 + 0.22 * head, x );
+          float glow = 0.15 * ( 1.0 - smoothstep( 0.0, 1.0, x ) );
+          c.gb *= vec2( 0.17, 0.02 ) + vHue.a;
+          gl_FragColor = vec4( c * head * ( core + glow ) * vHue.a, 0.0 ); return;
+        }
         float w = fwidth( vUv.y ) + 0.02, d;
         if ( vKind < 0.5 ) d = ( 1.0 - vUv.y ) * 0.5 - abs( vUv.x ) + 0.15;                        // blade, pointed
         else if ( vKind < 1.5 ) d = 0.92 - length( vUv ) - 0.12 * sin( atan( vUv.y, vUv.x ) * 3.0 + 1.0 );
@@ -231,9 +238,9 @@ export class Effects {
     // sun and sky as they fall on the course
     const light = this.light = { uSunCol: { value: new V3(1.4, 1.26, 1.05) }, uSkyCol: { value: new V3(0.34, 0.40, 0.55) } };
     this.env = env;
-    this.marks = new Marks(lite ? 360 : 1100);
+    this.marks = new Marks(lite ? 1800 : 4800);
     this.puffs = new Cloud(lite ? 70 : 170, { at: 4, hue: 4, form: 4 }, quad(), puffMaterial(light)); this.puffs.mesh.renderOrder = 8; this.puffs.mesh.name = 'Puffs';
-    this.bits = new Cloud(lite ? 144 : 440, { at: 4, hue: 4, form: 4, way: 4 }, quad(), bitMaterial(light)); this.bits.mesh.renderOrder = 7; this.bits.mesh.name = 'Bits';
+    this.bits = new Cloud(lite ? 420 : 960, { at: 4, hue: 4, form: 4, way: 4 }, quad(), bitMaterial(light)); this.bits.mesh.renderOrder = 7; this.bits.mesh.name = 'Bits';
     this.under = under(8);
     this.group.add(this.marks.mesh, this.under, this.puffs.mesh, this.bits.mesh);
     this.told = []; this.due = new Float32Array(8 * 10); this.at = {}; this.wind = new V3(0.9, 0, -0.5);
@@ -270,7 +277,7 @@ export class Effects {
     C.attr.at.array[i * 4 + 3] = size;
   }
   // how many to emit now at `rate` per second; k numbers the sources
-  many(k, rate, dt) { this.due[k] += rate * dt; const n = Math.floor(this.due[k]); this.due[k] -= n; return Math.min(n, 6); }
+  many(k, rate, dt, max = 6) { this.due[k] += rate * dt; const n = Math.floor(this.due[k]); this.due[k] -= n; return Math.min(n, max); }
 
   // Rebuild just the recent trails on a seek, including the sparks when
   // stopped on a collision. Do not send the old events to the audio graph.
@@ -306,8 +313,14 @@ export class Effects {
       for (let k = 0; k < 4; k++) {
         const w = car.wheels[k], id = c * 10 + k;
         if (w.air) { this.marks.lay(c * 4 + k, w, 0, 0, 0, 0); continue; }
-        const road = w.kind === 'road' || w.paved, wet = this.state?.rain || 0, heat = road && !wet ? clamp((w.slip - 0.55) / 0.45, 0, 1) * clamp(v / 3, 0.35, 1) : 0;
-        this.marks.lay(c * 4 + k, w, car.vx, car.vz, ROLL[k], road ? heat * 0.62 : v > 2 ? (w.kind === 'verge' ? 0.16 : 0.26) : 0);
+        const road = w.kind === 'road' || w.paved, wet = this.state?.rain || 0;
+        // ABS caps longitudinal slip at 0.45. Scuff the road well before
+        // smoke starts, varying the deposit with load on each contact patch.
+        const rubber = road && !wet ? clamp((w.slip - 0.14) / 0.58, 0, 1) * clamp(w.load / 2600, 0, 1) * clamp(v / 5, 0, 1) : 0;
+        const heat = clamp((rubber - 0.42) / 0.58, 0, 1);
+        this.marks.lay(c * 4 + k, w, car.vx, car.vz, ROLL[k], road ? rubber * 0.88 : v > 2 ? (w.kind === 'verge' ? 0.16 : 0.26) : 0);
+        if (rubber > 0.4) for (let n = this.many(id + 4, 17 * rubber * near, dt); n > 0; n--)
+          this.bit(1, w.x, w.y + 0.045, w.z, about(1) - dirX, 0.5 + rnd() * 1.2, about(1) - dirZ, 0.012 + rnd() * 0.019, 0.85, 0.024, 0.021, 0.019, w.y);
         if (heat > 0.12) for (let n = this.many(id, 34 * heat * near, dt); n > 0; n--)
           this.puff(w.x + about(0.12) - dirX * rnd() * v * dt, w.y + 0.10, w.z + about(0.12) - dirZ * rnd() * v * dt, car.vx * 0.22 + about(0.7), 0.35 + rnd() * 0.5, car.vz * 0.22 + about(0.7), 0.16, 1.0 + rnd() * 0.9, 0.42 * heat, 1.3 + heat, COLORS.smoke, w.y);
         else if (road && wet && v > 5) {
@@ -334,17 +347,34 @@ export class Effects {
             0.026 + rnd() * 0.028, 2.6, L[0], L[1], L[2], y);
         }
       }
-      // Only hard surfaces throw sparks.
-      const hard = car.impact || 0, hit = hard > 0.12 ? car.hit : car.scrapePoint, rub = (car.scrape || 0) * clamp(v / 9, 0, 1);
-      if (hit && (hard > 0.12 || rub > 0.12)) {
-        const material = hard > 0.12 ? hit.material : car.scrapeMaterial;
-        const sparks = material === 'metal' || material === 'car' || material === 'stone';
-        const n = sparks ? Math.min(36, Math.round((hard * 36 + this.many(c * 10 + 9, rub * 186, dt)) * few)) : 0;
+      // Hot metal streams back along the barrier. A hard blow throws a
+      // wider fan than a scrape. Soft props shed fragments instead.
+      const hard = car.impact > 0.075 ? car.impact : 0, hit = hard ? car.hit : car.scrapePoint;
+      const rub = (car.scrape || 0) * clamp(v / 9, 0, 1);
+      if (hit && (hard || rub > 0.075)) {
+        const material = hard ? hit.material : car.scrapeMaterial;
+        const metal = material === 'metal' || material === 'car', straw = material === 'straw';
+        const scale = (metal ? 1 : material === 'stone' ? 0.23 : 0) * (this.lite ? 0.74 : 1);
+        const n = Math.round((hard * 146 + this.many(c * 10 + 9, rub * 520, dt, 28)) * scale);
+        const floor = Math.min(q.y, hit.y - 0.08);
         for (let i = 0; i < n; i++) {
-          const f = 0.35 + rnd() * 0.65, h = 1.5 + rnd() * 2.5;
-          this.bit(3, hit.x + about(0.12), hit.y + about(0.18), hit.z + about(0.12), car.vx * f + hit.nx * h + about(1.8), rnd() * 3.0, car.vz * f + hit.nz * h + about(1.8), 0.018 + rnd() * 0.021, 0.52, 48, 12 + rnd() * 11, 1.9, q.y);
+          const trail = rnd() * v * 0.44 - rnd() * 7, spread = 1.4 + hard * 5, h = rnd() * 3;
+          this.bit(3, hit.x + about(0.09), hit.y + about(0.12), hit.z + about(0.09),
+            dirX * trail + hit.nx * h + about(spread), rnd() * (3.3 + hard * 3) - 0.85,
+            dirZ * trail + hit.nz * h + about(spread), 0.021 + rnd() * 0.032, 0.45 + rnd() * 0.43, 46, 11 + rnd() * 18, 2.6, floor);
         }
-        if (hard > 0.12) for (let i = 0; i < 3 * few + hard * 5; i++) this.puff(hit.x, hit.y - 0.15, hit.z, car.vx * 0.2 + about(1), 0.4 + rnd() * 0.6, car.vz * 0.2 + about(1), 0.2, 0.9 + hard, 0.22, 1.2, COLORS.scrape, q.y);
+        if (hard && !metal) {
+          const fiber = straw || material === 'wood' || material === 'hedge';
+          const color = straw ? [0.85, 0.56, 0.13] : material === 'hedge' ? [0.12, 0.28, 0.04] : [0.32, 0.21, 0.11];
+          for (let i = 0; i < (straw ? 96 : 34) * hard * few; i++) {
+            const f = rnd() * 0.54, tone = 0.6 + rnd();
+            this.bit(fiber ? 0 : 1, hit.x, hit.y, hit.z, car.vx * f + about(4), rnd() * 5, car.vz * f + about(4),
+              (fiber ? 0.055 : 0.019) * (0.6 + rnd()), 1.6, color[0] * tone, color[1] * tone, color[2] * tone, floor);
+          }
+        }
+        if (hard) for (let i = 0; i < 2 * few + hard * 6; i++)
+          this.puff(hit.x, hit.y - 0.1, hit.z, car.vx * 0.2 + about(2), 0.4 + rnd(), car.vz * 0.2 + about(2),
+            0.17, 0.7 + hard, metal ? 0.23 : 0.37, 1.2, metal ? COLORS.scrape : COLORS.gravel, floor);
       }
     }
     this.under.count = shades;

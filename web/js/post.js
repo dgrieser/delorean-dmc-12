@@ -270,7 +270,26 @@ void main() {
   gl_FragColor = vec4( mix( texture2D( tBase, vUv ).rgb, mix( lo, hi, right.y * 0.25 ), uMix ), 1.0 );
 }`;
 
+// All three vertices see the same solar disc. Check depth here so partial
+// occlusion by branches costs a few samples per frame, not per pixel.
+const SUN_VERT = /* glsl */`
+varying vec2 vUv; varying float vGlare;
+uniform vec3 uSunScreen; uniform float uAspect; uniform highp sampler2D tDepth;
+void main() {
+  vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); vGlare = 0.0;
+  if ( uSunScreen.z <= 0.0 ) return;
+  vec2 radius = uSunScreen.z / vec2( uAspect, 1.0 );
+  for ( int i = 0; i < 17; i ++ ) {
+    float a = float( i ) * 2.4;
+    vec2 p = uSunScreen.xy + vec2( cos( a ), sin( a ) ) * sqrt( float( i ) / 17.0 ) * radius;
+    if ( textureLod( tDepth, p, 0.0 ).r == 1.0 ) vGlare += 1.0 / 17.0;
+  }
+  vec2 edge = min( uSunScreen.xy, 1.0 - uSunScreen.xy ) / radius;
+  vGlare *= smoothstep( -0.5, 1.5, min( edge.x, edge.y ) );
+}`;
+
 const FINAL = /* glsl */`
+varying float vGlare; uniform vec3 uSunScreen;
 varying vec2 vUv; uniform sampler2D tColor; uniform sampler2D tBloom;
 uniform vec2 uTexel; uniform float uExposure; uniform float uBloom; uniform float uSharp; uniform float uGrain; uniform float uVignette;
 uniform vec3 uTint; uniform float uSat; uniform float uContrast; uniform float uAspect; uniform float uToe;
@@ -336,6 +355,15 @@ void main() {
     }
   }
   c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
+  if ( vGlare > 0.0 ) {
+    vec2 axis = vec2( uAspect, 1.0 ), p = ( vUv - uSunScreen.xy ) * axis;
+    float r = length( p ), a = atan( p.y, p.x + 1e-6 );
+    float star = pow( abs( cos( a * 5.0 + 0.38 ) ), 50.0 ) * exp( -r * 18.0 );
+    vec2 ghost = p + ( uSunScreen.xy - 0.5 ) * axis * 1.54;
+    float ring = 1.0 - smoothstep( 0.0, 0.034, abs( length( ghost ) - 0.064 ) );
+    c += vGlare * ( vec3( 1.0, 0.68, 0.33 ) * ( 0.29 / ( 1.0 + 30.0 * r * r ) + star * 1.7 )
+                   + vec3( 0.005, 0.017, 0.014 ) * ring );
+  }
   vec2 v = ( vUv - 0.5 ) * vec2( uAspect, 1.0 ) / max( uAspect, 1.0 );
   float r2 = dot( v, v );
   c *= uExposure * uTint / pow( 1.0 + uVignette * r2 * 2.2, 2.0 );
@@ -387,9 +415,10 @@ export class Pipeline {
     }
     this.down = pass(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = pass(UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uMix: { value: 0.6 } });
-    this.final = pass(FINAL, { tColor: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uBloom: { value: 0 },
+    this.final = pass(FINAL, { uSunScreen: { value: new THREE.Vector3() }, tColor: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uBloom: { value: 0 },
       uSharp: { value: 0 }, uGrain: { value: 0 }, uVignette: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1 }, uContrast: { value: 1 },
       uAspect: { value: 1 }, uToe: { value: 0 }, tDepth: { value: null }, tFast: { value: null }, uNearFar: { value: new THREE.Vector2() }, uToPrev: { value: new THREE.Matrix4() }, uShutter: { value: 0 }, uSmear: { value: 0 } }, { TAPS: lite ? 6 : 8 });
+    this.final.material.vertexShader = SUN_VERT;
   }
 
   // Where is car i now? In the race the cars are instances and say so themselves; no matrix stands for the rider.
@@ -594,6 +623,16 @@ export class Pipeline {
     f.uSmear.value = Math.min(this.final.material.defines.TAPS, this.OH * 0.009);
     f.tFast.value = this.mips[Math.min(1, this.mips.length - 1)]?.[0].texture ?? null; f.uNearFar.value.set(near, far);
     f.tDepth.value = this.scenePass.depthTexture; f.uToPrev.value.copy(c.uToPrev.value);
+    const sun = f.uSunScreen.value;
+    sun.set(0, 0, 0);
+    if (this.sun) {
+      sun.copy(this.sun).transformDirection(cam.matrixWorldInverse);
+      if (sun.z < 0) {
+        sun.applyMatrix4(cam.projectionMatrix);
+        sun.set(0.5 * (1 + sun.x), 0.5 * (1 + sun.y), 0.00234 * cam.projectionMatrix.elements[5]);
+        if (sun.x < 0 || sun.x > 1 || sun.y < 0 || sun.y > 1) sun.z = 0;
+      } else sun.z = 0;
+    }
     f.uAspect.value = this.OW / this.OH; f.uToe.value = G.toe;
     this.draw(this.final, null);
     this.count = n + 1;

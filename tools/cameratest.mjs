@@ -9,7 +9,7 @@ try {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url.href);
-  await page.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
   assert.equal(await page.locator('[data-model]').count(), 0);
   const tick = (n=120) => page.evaluate(n => window.app.tick(n), n);
   const mode = async name => { await page.locator(`[data-cam="${name}"]`).tap(); await tick(); };
@@ -100,7 +100,7 @@ try {
 
   const desktop=await browser.newPage({viewport:{width:1280,height:900}});
   desktop.on('pageerror',e=>errors.push(e.message));await desktop.goto(url.href);
-  await desktop.waitForFunction(()=>document.title==='READY',null,{timeout:90000});
+  await desktop.waitForFunction(()=>window.app?.ready,null,{timeout:90000});
   await desktop.locator('[data-cam="free"]').click();await desktop.evaluate(()=>window.app.tick(120));
   const desktopState=()=>desktop.evaluate(()=>({yaw:window.app.rig.yaw,fov:window.app.camera.fov,p:window.app.camera.position.toArray()}));
   before=await desktopState();await desktop.mouse.move(300,200);await desktop.mouse.down();await desktop.mouse.move(360,230);await desktop.mouse.up();

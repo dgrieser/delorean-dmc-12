@@ -73,7 +73,7 @@ export class Replay {
     for (let i = 0; i < g.cars.length; i++) g.cars[i] ||= car();
     g.player = g.cars[0]; g.round = live.round; g.solids = live.solids; g.course = live.course;
     this.from = this.at(0).time; this.end = this.at(this.count - 1).time;
-    this.rate = 1; this.active = true; this.paused = false;
+    this.rate = 1; this.scrubbing = false; this.active = true; this.paused = false;
     this.seek(Math.max(this.from, this.end - 9));
     return true;
   }

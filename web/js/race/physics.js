@@ -6,7 +6,6 @@
 // Everything the driver sees is positive to the right: steer, lateral, roll (right side down).
 import { IDLE_HOT as IDLE, LIMIT } from '../sim.js';
 
-const RUB = 0.4, COST = 1.2;                                 // friction along walls; share of the speed a hit at 50 km/h takes off
 const G = 9.81, wrap = (v, n) => ((v % n) + n) % n;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const step01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -20,26 +19,38 @@ const PX = [A, A, -B, -B], PZ = [-0.795, 0.795, -0.794, 0.794];                 
 const REST = [B, B, A, A].map(l => MASS * G * l / BASE / 2);                     // their loads at rest
 const SPRING = [30e3, 30e3, 49e3, 49e3], DAMP = [2500, 2500, 4200, 4200], ROLLBAR = [14e3, 8e3];
 const DROOP = 0.09, BUMP = 0.075;                           // spring travel until a wheel hangs free, until the stop
-export const BODY = { half: 0.93, circles: [1.2, 0, -1.2], length: 4.27, width: 1.86 };   // outline for contacts: three circles
+export const BODY = { half: 0.93, circles: [0, 1.2, -1.2], length: 4.27, width: 1.86 };   // outline for contacts: three circles
 
 // Two cars touching. Returns how hard (as `impact`), 0 if they do not.
 export function collide(a, b) {
-  if (a.ghost > 0 || b.ghost > 0 || (a._x - b._x) ** 2 + (a._z - b._z) ** 2 > 21 || Math.abs(a._y - b._y) > 2) return 0;
+  if (a.ghost > 0 || b.ghost > 0 || (a._x - b._x) ** 2 + (a._z - b._z) ** 2 > 21 || Math.abs(a._y - b._y) > 1.28) return 0;
   const ac = Math.cos(a._yaw), as = Math.sin(a._yaw), bc = Math.cos(b._yaw), bs = Math.sin(b._yaw), R = BODY.half * 2;
-  let deep = 0, nx = 0, nz = 0, la = 0, lb = 0;
+  let deep = 0, nx = 0, nz = 0;
   for (const i of BODY.circles) for (const j of BODY.circles) {
     const dx = a._x + ac * (i + MID) - b._x - bc * (j + MID), dz = a._z - as * (i + MID) - b._z + bs * (j + MID), d = Math.hypot(dx, dz) || 1e-3;
-    if (R - d > deep) { deep = R - d; nx = dx / d; nz = dz / d; la = i + MID; lb = j + MID; }
+    if (R - d > deep) { deep = R - d; nx = dx / d; nz = dz / d; }
   }
   if (!deep) return 0;
+  // Share the load across a near-parallel contact patch. A tie between
+  // the nose and tail must not put the entire impulse on one bumper.
+  let weight = 0, sumA = 0, sumB = 0;
+  for (const i of BODY.circles) for (const j of BODY.circles) {
+    const dx = a._x + ac * (i + MID) - b._x - bc * (j + MID), dz = a._z - as * (i + MID) - b._z + bs * (j + MID);
+    const w = Math.max(0, 0.045 + R - deep - Math.hypot(dx, dz));
+    weight += w; sumA += (i + MID) * w; sumB += (j + MID) * w;
+  }
+  const la = sumA / weight, lb = sumB / weight;
   const ax = ac * la - nx * BODY.half, az = -as * la - nz * BODY.half, bx = bc * lb + nx * BODY.half, bz = -bs * lb + nz * BODY.half;
   a._x += nx * deep / 2; a._z += nz * deep / 2; b._x -= nx * deep / 2; b._z -= nz * deep / 2;
   const vx = a.vx + a.yawRate * az - b.vx - b.yawRate * bz, vz = a.vz - a.yawRate * ax - b.vz + b.yawRate * bx, vn = vx * nx + vz * nz;
   if (vn >= 0) return 0;
-  const ta = az * nx - ax * nz, tb = bz * nx - bx * nz, j = -1.15 * vn / (2 / MASS + (ta * ta + tb * tb) / IZ);
-  const vt = -vx * nz + vz * nx, f = -clamp(vt * MASS / 4, -0.15 * j, 0.15 * j), jx = nx * j - nz * f, jz = nz * j + nx * f;
-  // a nudge pushes sideways more than it spins, or every touch would end a race
-  a.push(ax * 0.55, az * 0.55, jx, jz); b.push(bx * 0.55, bz * 0.55, -jx, -jz);
+  const ta = az * nx - ax * nz, tb = bz * nx - bx * nz;
+  const j = -(1 + 0.12 * step01(0.5, 6, -vn)) * vn / (2 / MASS + (ta * ta + tb * tb) / IZ);
+  a.push(ax, az, nx * j, nz * j); b.push(bx, bz, -nx * j, -nz * j);
+  const sa = -az * nz - ax * nx, sb = -bz * nz - bx * nx;
+  const vt = -(a.vx - b.vx) * nz + (a.vz - b.vz) * nx + a.yawRate * sa - b.yawRate * sb;
+  const f = -clamp(vt / (2 / MASS + (sa * sa + sb * sb) / IZ), -0.18 * j, 0.18 * j);
+  a.push(ax, az, -nz * f, nx * f); b.push(bx, bz, nz * f, -nx * f);
   const hard = Math.min(1, -vn / 13.9), rub = clamp(Math.abs(vt) / 12, 0, 1);
   a._mark(ax, az, nx, nz, hard, rub, 'car', b);
   b._mark(bx, bz, -nx, -nz, hard, rub, 'car', a);
@@ -223,8 +234,10 @@ export class RaceCar {
     // A bank can lift just one side. Use the actual difference in wheel
     // heights and the unloading spring force, independent of steering input.
     const lift = (W[0].y + W[2].y - W[1].y - W[3].y) * 0.5;
-    const rise = Math.max(W[0].y - W[0].py, W[1].y - W[1].py, W[2].y - W[2].py, W[3].y - W[3].py) / h;
-    if (!this.ai && this._off > 0.04 && au > 6 && Math.abs(lift) > 0.27 && rise > 3 && Math.abs(mr) > 12500) {
+    // A steady crossfall or climbing a hill on both sides is not a ramp.
+    const prevLift = (W[0].py + W[2].py - W[1].py - W[3].py) * 0.5;
+    const rise = (Math.abs(lift) - Math.abs(prevLift)) / h;
+    if (!this.ai && this._off > 0.04 && au > 6 && Math.abs(lift) > 0.38 && Math.abs(lift - 1.59 * this._roll) > 0.25 && rise > 3 && Math.abs(mr) > 12500) {
       this._tip(Math.sign(lift) * Math.min(8, 2.7 + rise * 0.38 + Math.abs(v) * 0.15));
       return;
     }
@@ -246,6 +259,7 @@ export class RaceCar {
       const du = fu / (push > 0 ? heavy : MASS) * h, dv = fv / MASS * h;
       this.vx += du * c + dv * sn; this.vz += -du * sn + dv * c; this.yawRate += mz / IZ * h;
     }
+    if (this._touch < 0.65) this.yawRate /= 1 + h * 3 * Math.max(0, Math.abs(this.yawRate) - 0.8);
     this._yaw += this.yawRate * h; this._x += this.vx * h; this._z += this.vz * h;
     this._bounds(h, c, sn, input);
     this._ground(false);
@@ -256,7 +270,7 @@ export class RaceCar {
     this.tumbling = true; this._rollTime = this.overturned = 0;
     this._roll = Math.atan(this._roll); this._vr = rate;
     this.shifting = this.limiter = false; this._side = 0;
-    this._vy = clamp(Math.max(this._vy, 0.58 * Math.abs(rate)), 1.5, 6);
+    this._vy = clamp(Math.max(this._vy, 0.37 * Math.abs(rate)), 0.8, 4);
     this._vp = clamp(this._vp, -1.2, 1.2);
   }
 
@@ -271,30 +285,33 @@ export class RaceCar {
     const c = Math.cos(this._yaw), sn = Math.sin(this._yaw);
     this._bounds(h, c, sn, {}); this._ground(false);
     const cr = Math.cos(this._roll), sr = Math.sin(this._roll);
-    let deep = 0, arm = 0, along = 0, paved = false;
+    let deep = 0, arm = 0, below = 0, along = 0, paved = false;
     // Find the lowest corner relative to its own patch of terrain.
     for (const [width, height] of HULL) for (let i = 0; i < 4; i++) {
       const w = i % 2 ? width : -width;
       const side = w * cr + height * sr, forward = PX[i];
       const y = this._y + HCG + forward * this._pitch + height * cr - w * sr;
       const floor = this.course.surface(this._x + c * forward + sn * side, this._z - sn * forward + c * side, this.s, this._o);
-      if (floor.y - y > deep) { deep = floor.y - y; arm = side; along = forward; paved = floor.kind === 'road' || floor.paved; }
+      if (floor.y - y > deep) { deep = floor.y - y; arm = side; below = w * sr - height * cr; along = forward; paved = floor.kind === 'road' || floor.paved; }
     }
     if (deep) {
       this._y += Math.min(0.23, deep);
       const vn = this._vy + along * this._vp - arm * this._vr;
       if (vn < 0) {
-        const impulse = -1.21 * vn / (1 / MASS + arm * arm / IX + along * along / IY);
+        const impulse = -(1 + 0.18 * step01(1, 6, -vn)) * vn / (1 / MASS + arm * arm / IX + along * along / IY);
         this._vy = Math.min(6, this._vy + impulse / MASS);
         this._vr = clamp(this._vr - arm * impulse / IX, -9, 9);
         this._vp = clamp(this._vp + along * impulse / IY, -2, 2);
-        // Friction at the contact patch also transfers lateral slide into spin.
-        const lateral = this.vx * sn + this.vz * c, slip = lateral - this._vr * 0.72;
-        const dv = clamp(slip * 0.22, -impulse * 0.48 / MASS, impulse * 0.48 / MASS);
-        this._vr += dv * 0.72 * MASS / IX;
-        this.vx -= sn * dv; this.vz -= c * dv;
-        const slow = Math.max(0, 1 - 0.51 * impulse / MASS / Math.max(1, Math.hypot(this.vx, this.vz)));
-        this.vx *= slow; this.vz *= slow; this.yawRate *= slow * 0.97;
+        // Slip at the actual corner, including rotation about the CG.
+        // Share one friction budget between lateral and forward impulses.
+        const lateral = this.vx * sn + this.vz * c - this._vr * below - this.yawRate * along;
+        const forward = this.vx * c - this.vz * sn + this.yawRate * arm;
+        const jt = -lateral / (1 / MASS + below ** 2 / IX + along ** 2 / IZ);
+        const jf = -forward / (1 / MASS + arm ** 2 / IZ);
+        const k = Math.min(1, impulse * (paved ? 0.57 : 0.74) / (Math.hypot(jt, jf) || 1));
+        this._vr -= k * jt * below / IX;
+        this.push(c * along + sn * arm, -sn * along + c * arm, k * (sn * jt + c * jf), k * (c * jt - sn * jf));
+        this.yawRate *= Math.exp(-1.6 * h);
         if (vn < -1.5) {
           this._mark(c * along + sn * arm, -sn * along + c * arm, 0, 0, Math.min(1, -vn / 10), 0, paved ? 'stone' : 'earth');
         }
@@ -337,13 +354,13 @@ export class RaceCar {
     }
   }
 
-  // Only scenery makes contact. RaceGame recovers excursions farther afield.
+  // Only the physical scenery makes contact.
   _bounds(h, c, sn, input) {
     const course = this.course, p = course.at(this.s, this._p), rel = -(c * p.tz) - sn * p.tx, side = this.lateral < 0 ? -1 : 1;
     this._touch += h;
     const cell = this.solids?.near(this._x, this._z), L = this.solids?.list;
     if (cell) for (const l of BODY.circles) {
-      let best = 0, nx = 0, nz = 0, end = -1, solid = -1;
+      let best = 0, nx = 0, nz = 0, solid = -1;
       const cx = this._x + c * (l + MID), cz = this._z - sn * (l + MID);
       const y = this._y + (l + MID) * this._pitch;
       for (const id of cell) {
@@ -358,21 +375,15 @@ export class RaceCar {
         if (bounds && (low > bounds.top + t * bounds.rise || y + 1.3 < bounds.base + t * bounds.rise)) continue;
         if (this.solids.props.has(id) && this.solids.strike(id, this)) continue;
         const d = Math.sqrt(d2) || 1e-3, q = r - d;
-        if (q > best) { best = q; solid = id; nx = dx / d; nz = dz / d; end = t === 0 ? k : t === 1 ? k + 2 : -1; }
+        if (q > best) { best = q; solid = id; nx = dx / d; nz = dz / d; }
       }
       if (!best) continue;
-      // Straight into a post or the end of a rail or wall beside the road: the car glances off to the side it is on,
-      // instead of standing dead in the middle of a race
-      if (end >= 0 && !this.solids.props.has(solid) && Math.abs(this.lateral) < p.half + 4 && nx * this.vx + nz * this.vz < -0.5 * Math.hypot(this.vx, this.vz)) {
-        const there = (L[end + 1] - p.z) * p.tx - (L[end] - p.x) * p.tz, way = this.lateral > there ? 1 : -1;      // its place across the road
-        nx = nx * 0.3 - way * p.tz; nz = nz * 0.3 + way * p.tx; const d = Math.hypot(nx, nz) || 1; nx /= d; nz /= d;
-      }
-      this._contact(l + MID, nx, nz, best, 0.15, RUB, this.solids.materials[solid]);
+      this._contact(l + MID, nx, nz, best, this.solids.materials[solid]);
     }
 
     // nose against a wall and the foot down: turn along the road, so that nobody has to give up
     if (this._touch < 0.25 && Math.abs(this.speed) < 2.5 && input.throttle > 0.2) this._stuck += h; else this._stuck = Math.max(0, this._stuck - h * 2);
-    if (this._stuck > 0.4) {
+    if (this.ai && this._stuck > 0.4) {
       const turn = Math.abs(rel) > 0.08 || c * p.tx - sn * p.tz < 0 ? Math.sign(rel) || 1 : 0;       // nose to the right of the road: turn left
       this._yaw += turn * 0.9 * h;
       this._x += side * p.tz * 0.5 * h; this._z -= side * p.tx * 0.5 * h;
@@ -380,23 +391,24 @@ export class RaceCar {
   }
 
   // A contact `at` metres ahead of the centre of gravity, normal (nx, nz) towards the car.
-  _contact(at, nx, nz, deep, bounce, rub, material) {
+  _contact(at, nx, nz, deep, material) {
     const c = Math.cos(this._yaw), sn = Math.sin(this._yaw), rx = c * at - nx * BODY.half, rz = -sn * at - nz * BODY.half;
     this._x += nx * deep; this._z += nz * deep;
     const vx = this.vx + this.yawRate * rz, vz = this.vz - this.yawRate * rx, vn = vx * nx + vz * nz;
     if (vn < 0) {
+      const bounce = 0.14 * step01(0.5, 6, -vn), rub = material === 'metal' ? 0.31 : 0.46;
       const arm = rz * nx - rx * nz, j = -(1 + bounce) * vn / (1 / MASS + arm * arm / IZ);
-      const tx = -nz, tz = nx, vt = vx * tx + vz * tz, tarm = rz * tx - rx * tz;
+      this.push(rx, rz, nx * j, nz * j);
+      const tx = -nz, tz = nx, tarm = rz * tx - rx * tz;
+      const vt = this.vx * tx + this.vz * tz + this.yawRate * tarm;
       const f = -clamp(vt / (1 / MASS + tarm * tarm / IZ), -rub * j, rub * j);
-      // sheet metal and rubber along a wall take off speed, but do not turn the nose into it
-      this.push(rx, rz, nx * j, nz * j); this.push(rx * 0.3, rz * 0.3, tx * f, tz * f);
+      this.push(rx, rz, tx * f, tz * f);
       const hard = -vn / 13.9;
-      if (hard > 0.06) { const k = 1 - Math.min(0.45, hard * COST); const a = this.vx * nx + this.vz * nz, b = (this.vx * tx + this.vz * tz) * k; this.vx = nx * a + tx * b; this.vz = nz * a + tz * b; }
       this._mark(rx, rz, nx, nz, hard > 0.03 ? Math.min(1, hard) : 0, Math.min(1, Math.abs(vt) / 12), material);
       if (material === 'metal' && hard > 0.12) this.solids?.dent(this._x + rx, this._z + rz, nx, nz, Math.min(1, hard));
       const side = nx * sn + nz * c;
-      if (!this.ai && !this.tumbling && Math.abs(side) > 0.73 && -vn > 11 && Math.abs(vt) > 4)
-        this._tip(-side * Math.min(8, -vn * 0.41));
+      if (!this.ai && !this.tumbling && Math.abs(side) > 0.75 && Math.abs(side) * j / MASS > 11.5 && (vx * sn + vz * c) * side < -6)
+        this._tip(clamp(-side * j / MASS * 0.42, -8, 8));
       this._vr += (nx * sn + nz * c) * Math.min(2, -vn) * 0.12; this._vp += (nx * c - nz * sn) * Math.min(3, -vn) * 0.06;
     }
     this._touch = 0;
@@ -431,7 +443,7 @@ export class RaceCar {
     else this._revT = 0;
     if (u < -1 && !this._rev && t > 0.05) b = Math.max(b, 0.5);      // rolling back while pulling away
     // running wide with the wheel turned in: ESP takes the foot off and brakes a little. It never steers
-    if (!this.ai && u > 6 && !this.hold) {
+    if (!this.ai && u > 6 && !this.hold && this.offroad < 0.9) {
       const p = this.course.at(this.s, this._p), out = this.vz * p.tx - this.vx * p.tz, st = input.steer || 0;
       let wide = st * out < 0 ? step01(0.45, 0.9, Math.abs(st)) * step01(0, 2, Math.abs(this.lateral + out * 0.7) - p.half + 1) * step01(0.4, 2, Math.abs(out)) : 0;
       // Light trail braking helps late turn-in on a keyboard. Handbrake bypasses it.

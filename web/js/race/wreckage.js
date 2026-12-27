@@ -11,20 +11,21 @@ function notify(buffer, start, count) {
 
 function trajectory(course, event) {
   const { prop, spin } = event, { bottom, top } = prop, path = [], surface = {};
-  const cy = (bottom + top) / 2, h = (top - bottom) / 2, r = prop.kind === 'hay' ? 0.62 : 0.07;
+  const bale = prop.kind === 'bale';
+  const cy = (bottom + top) / 2, h = (top - bottom) / 2, r = prop.kind === 'hay' ? 0.62 : bale ? 0.36 : 0.07;
   let { vx, vy, vz } = event, { x, z } = prop, y = cy, angle = 0, rate = Math.abs(spin);
   for (let i = 0; i <= 160; i++) {
     path.push({ x, y, z, angle });
     x += vx * STEP; z += vz * STEP; vy -= 9.81 * STEP; y += vy * STEP; angle += rate * STEP;
-    const floor = course.surface(x, z, undefined, surface).y;
+    const floor = course.surface(x, z, i % 16 ? surface.s : undefined, surface).y;
     const support = h * Math.abs(Math.cos(angle)) + r * Math.abs(Math.sin(angle));
     if (y < floor + support && vy < 0) {
       y = floor + support; vy *= -0.31; vx *= 0.72; vz *= 0.72; rate *= 0.72;
     }
     if (i > 120) {
       // Damp the last rocking motion into a flat resting pose.
-      angle += (Math.PI * (Math.floor(angle / Math.PI) + 0.5) - angle) * 0.24;
-      y += (floor + r - y) * 0.24;
+      angle += (Math.PI * (bale ? Math.round(angle / Math.PI) : Math.floor(angle / Math.PI) + 0.5) - angle) * 0.24;
+      y += (floor + (bale ? h : r) - y) * 0.24;
     }
   }
   return { path, cy };

@@ -8,7 +8,7 @@ try {
   const page=await browser.newPage(); const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://localhost:8123/web/?still=1');
-  await page.waitForFunction(()=>document.title==='READY',null,{timeout:90000});
+  await page.waitForFunction(()=>window.app?.ready,null,{timeout:90000});
   const result=await page.evaluate(()=>{
     const a=window.app,T=window.THREE,c=a.car,s=c.nodes.shifter;
     a.sim.gear='N';a.tick(180);

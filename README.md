@@ -107,17 +107,18 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 | Handbrake slide | F | X | both pedals |
 | Instant replay | V | pause menu | pause menu |
 | Camera, look back | C, B | Y, LB | camera button |
-| Back to the road, horn | R, H | View, RB | button when stuck |
+| Back to the road, horn | R, H | View, RB | button when off road or stuck |
 | Pause and settings | P, Esc | Menu | pause button |
 
 Tap the handbrake as you turn in, then release it and steer out of the slide.
-The meadows are open. Press R to return to the last safe stretch. Cars can roll over and stay intact.
-Recovery is automatic 32 metres beyond the asphalt, after falling off a cliff or if the car stays overturned.
-Signs, markers and guardrails retain damage until you restart the race.
+Drive off the road and explore the surrounding terrain. The car can roll over and stays intact.
+Recovery is manual. Press R or tap **Back to the road** to return to the last safe stretch.
+Shortcuts do not advance the lap. Bales, signs and markers can fly loose, and guardrails retain dents until you restart.
 
 Press V during a race or choose **Instant replay** from pause or results. The replay starts
-nine seconds back and keeps up to thirty seconds. Drag the timeline to scrub, select a camera,
-or slow playback to half or quarter speed. On a gamepad, press A to play or pause, Y to
+nine seconds back and keeps up to thirty seconds. Drag the timeline to scrub, tap the skip
+buttons to jump five seconds, or tap the camera and speed buttons to cycle views and playback rates.
+On a gamepad, press A to play or pause, Y to
 change camera, X for slow motion or left and right to skip two seconds.
 V, Esc, the B button or Exit returns to the race or menu.
 
@@ -141,6 +142,7 @@ forest.py                        finds the real trees in the surface model, tree
 village.py, village_*.py         houses from the 3D building model, viaduct, retaining walls
 roadside.py, roadside_tex.py     rails, posts, signs, straw bales, start gantry
 sky.py, light.py, probes.mjs     sky, baked sun and shade, reflections along the lap
+relight.py                       rebuild the afternoon lighting from the published meshes without the survey
 trackside.py, trunks.py          television cameras; tree trunks a car can hit
 ```
 

@@ -16,10 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = f'{ROOT}/web/assets/course/sky'
 CENTRE, BASE = (604500, 5262500), 820.0
-SUN = np.array([-0.7006, 0.5878, 0.4045]); SUN /= np.linalg.norm(SUN)
+SUN = np.array([-0.82364, 0.30902, 0.47553]); SUN /= np.linalg.norm(SUN)
 HOLE, REACH = 1450.0, 32000.0                    # inner square (half width) and outer radius
 GRIDS = {'near': (7000, 5.0), 'far': (34000, 25.0)}      # half width, metres per cell
-SUN_E = np.array([1.0, 0.90, 0.75]) * 4.7        # the same light as web/js/race/sky.js
+SUN_E = np.array([1.0, 0.795, 0.55]) * 8.15      # calibrated to the low sun in sky.js
 SKY_E = np.array([0.90, 1.08, 1.62])
 
 

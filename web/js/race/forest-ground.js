@@ -216,7 +216,7 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
   const tag = lite ? '_s' : '', [bin, fm, fn, forest, land, photo] = await Promise.all([fetchBinary(base + 'floor.bin'), picture(`floor${tag}.webp`, { srgb: true }), picture(`floor_n${tag}.webp`), chart(base + 'cover.webp', grid), chart('assets/course/terrain/cover.webp', grid), chart('assets/course/terrain/near.webp', grid)]);
   const linear = Float32Array.from({ length: 256 }, (_, i) => Math.pow(i / 255, 2.2));
 
-  const CELL = lite ? 6 : 8, REACH = lite ? 26 : 46, PER = lite ? 7 : 15, MANY = Math.round(CELL * CELL * PER), NEAR = lite ? 8 : 13, FAR = lite ? 16 : 28, LEFT = lite ? 0.30 : 0.30;
+  const CELL = lite ? 6 : 8, REACH = lite ? 46 : 68, PER = lite ? 7 : 15, MANY = Math.round(CELL * CELL * PER), NEAR = lite ? 13 : 19, FAR = lite ? 29 : 42, LEFT = 0.17;
   const R = Math.ceil(REACH / CELL) + 1, SLOTS = (2 * R + 1) ** 2, store = new Float32Array(SLOTS * MANY * STRIDE), box = new THREE.Box3();
   const cells = Array.from({ length: SLOTS }, (_, i) => ({ slot: i, key: null, i: 0, j: 0, n: 0, lo: 0, hi: 0 }));
 
@@ -287,7 +287,7 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
   const grass = new Flock(blades(lite ? 8 : 10), bladeMaterial, lite ? 1200 : 5500, STRIDE, LAYOUT);
   const tuftBounds = new THREE.Sphere(new THREE.Vector3(), 0.85);
   grass.mesh.name = 'grass blades'; group.add(grass.mesh);
-  const near = new Flock(tuft(3, 2, true), material, lite ? 2600 : 14000, STRIDE, LAYOUT), far = new Flock(tuft(2, 1, false), material, lite ? 3000 : 16000, STRIDE, LAYOUT);
+  const near = new Flock(tuft(3, 2, true), material, lite ? 5200 : 18500, STRIDE, LAYOUT), far = new Flock(tuft(2, 1, false), material, lite ? 7400 : 24000, STRIDE, LAYOUT);
   near.mesh.renderOrder = 1; far.mesh.renderOrder = 2; near.mesh.name = 'plants near'; far.mesh.name = 'plants far'; group.add(near.mesh, far.mesh);
 
   // rocks and dead wood lie in the forest on both sides of the road, rocks also below stony slopes
@@ -319,21 +319,32 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
         const C = cells[mod(j, W) * W + mod(i, W)]; if (C.key === null || C.i !== i || C.j !== j) { C.i = i; C.j = j; C.key = 0; C.n = 0; C.d = d; } if (C.key === 0) { C.d = d; list.push(C); }
       }
       // sow what is missing, nearest first; everything at once after a jump
-      let budget = jump ? 1e9 : 2;
+      let budget = jump ? 1e9 : Math.max(3, Math.ceil(list.length / 5));
       while (budget-- > 0 && list.length) { let b = 0; for (let k = 1; k < list.length; k++) if (list[k].d < list[b].d) b = k; const C = list[b]; list[b] = list[list.length - 1]; list.length--; fill(C); C.key = 1; sown++; }
       for (let r = 0; r <= R; r++) for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i += (abs(j - cj) === r || r === 0) ? 1 : 2 * r) {
         const C = cells[mod(j, W) * W + mod(i, W)]; if (C.i !== i || C.j !== j || !C.n) continue;
         const dx = max(0, abs((i + 0.5) * CELL - e.x) - CELL / 2), dz = max(0, abs((j + 0.5) * CELL - e.z) - CELL / 2), d = sqrt(dx * dx + dz * dz); if (d > REACH) continue;
         box.min.set(i * CELL - 1, C.lo - 0.5, j * CELL - 1); box.max.set((i + 1) * CELL + 1, C.hi + 1.2, (j + 1) * CELL + 1); if (!frustum.intersectsBox(box)) continue;
         const thin = 1 + (LEFT - 1) * smooth(NEAR, FAR, d), n = min(C.n, Math.ceil(C.n * min(1, thin + 0.12)));
-        (d < NEAR ? near : far).takeRun(store, C.slot * MANY, n);
-        // Test the individual tufts only in the closest cells. Usually the
-        // road occupies most of this patch and very few blades need drawing.
-        if (d < NEAR) for (let k = C.slot * MANY, end = k + n; k < end; k++) {
+        // Distant cells only need the low-poly mesh. The live plants
+        // form one contiguous run, in order of their fade thresholds.
+        if (d >= NEAR) {
+          let count = n;
+          while (count && store[(C.slot * MANY + count - 1) * STRIDE + 6] > thin + 0.1) count--;
+          far.takeRun(store, C.slot * MANY, count);
+          continue;
+        }
+        for (let k = C.slot * MANY, end = k + n; k < end; k++) {
           const o = k * STRIDE, x = store[o], z = store[o + 2];
-          if (store[o + 5] > ID.umbel || (x - e.x) ** 2 + (z - e.z) ** 2 >= NEAR * NEAR) continue;
+          if (store[o + 6] > thin + 0.1) break;
+          const dist = sqrt((x - e.x) ** 2 + (z - e.z) ** 2);
+          if (dist >= REACH || store[o + 6] > 1.1 + (LEFT - 1) * smooth(NEAR, FAR, dist)) continue;
           tuftBounds.center.set(x, store[o + 1] + 0.32, z);
-          if (frustum.intersectsSphere(tuftBounds)) grass.take(store, k);
+          if (!frustum.intersectsSphere(tuftBounds)) continue;
+          if (dist < NEAR) {
+            near.take(store, k);
+            if (store[o + 5] <= ID.umbel) grass.take(store, k);
+          } else far.take(store, k);
         }
       }
       near.done(); far.done(); grass.done();

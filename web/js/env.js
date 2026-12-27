@@ -260,7 +260,7 @@ export class Environment {
     this.renderer.toneMappingExposure = 1;
     L.color.setRGB(...sun.color, THREE.LinearSRGBColorSpace); L.intensity = sun.intensity;
     C.left = C.bottom = -live; C.right = C.top = live; C.far = 400; C.updateProjectionMatrix();
-    L.shadow.radius = 26 * 3.6 / live; L.shadow.normalBias = 0.03;
+    L.shadow.radius = 3.6; L.shadow.normalBias = 0.042;
   }
 
   leaveCourse() {
@@ -275,7 +275,7 @@ export class Environment {
   focusSun(at, camera) {
     const { live, dir } = this.onCourse, L = this.sun, texel = 2 * live / L.shadow.mapSize.x;
     const f = this._f ||= new THREE.Vector3(), M = this._m ||= new THREE.Matrix4(), O = this._o ||= new THREE.Vector3();
-    camera.getWorldDirection(f).setY(0).normalize().multiplyScalar(live * 0.62).add(at);
+    camera.getWorldDirection(f).setY(0).normalize().multiplyScalar(live * 0.38).add(at);
     M.lookAt(dir, O.set(0, 0, 0), THREE.Object3D.DEFAULT_UP);
     const inv = (this._i ||= new THREE.Matrix4()).copy(M).invert();
     f.applyMatrix4(inv); f.x = Math.round(f.x / texel) * texel; f.y = Math.round(f.y / texel) * texel; f.applyMatrix4(M);
