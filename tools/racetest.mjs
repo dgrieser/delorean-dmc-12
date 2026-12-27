@@ -1,12 +1,12 @@
 // Drives the race without a browser: physics against published figures, computer drivers, rules.
 //   node tools/racetest.mjs [name ...]      exit code 1 on failure
 import fs from 'node:fs';
-import { Course } from '../web/js/race/course.js';
+import { Course, VERGE } from '../web/js/race/course.js';
 import { RaceCar, engineTorque } from '../web/js/race/physics.js';
 import { Driver, dice, raceLine } from '../web/js/race/rivals.js';
 import { Replay } from '../web/js/race/replay.js';
 import { RaceGame, RECOVERY_DISTANCE } from '../web/js/race/game.js';
-import { Solids, SOLID_FILES } from '../web/js/race/solids.js';
+import { Solids, SOLID_FILES, loadSolids } from '../web/js/race/solids.js';
 import { VehicleSim } from '../web/js/sim.js';
 
 const base = new URL('../web/assets/course/', import.meta.url), G = 9.81, DT = 1 / 60;
@@ -220,7 +220,7 @@ tests.handbrake = () => {
   ok(slide.final < 1, 'release catches the slide');
 };
 
-tests.crashes = () => {
+tests.crashes = async () => {
   class Meadow extends Flat {
     at(s, o) { const p = super.at(s, o); p.half = 4; return p; }
     surface(x, z, hint, o) {
@@ -237,6 +237,28 @@ tests.crashes = () => {
   c.reset(100, 25, 16);
   for (let i = 0; i < 45; i++) g.step(DT);
   ok(c.lateral > 24 && c.impact === 0, 'open meadow has no invisible wall');
+  const bridge = new RaceCar(course, { solids }), s = 3850, edge = course.at(s).half + VERGE;
+  bridge.reset(s, edge + 4, 0); bridge.step(DT, {});
+  ok(bridge.lateral > edge + 3.9, 'the viaduct does not pull cars back from beyond the parapet');
+  const ground = course.surface(bridge.pose.x, bridge.pose.z, s);
+  ok(ground.kind === 'ground' && ground.y < bridge.pose.y - 1, 'no invisible extension of the viaduct deck');
+  bridge.reset(s, edge - 0.6, 0); bridge.step(DT, {});
+  ok(bridge.lateral < edge - 0.85, 'the visible viaduct rail still holds a car on the deck');
+  const fence = new Solids(m);
+  fence.addAlong({ s0: 80, s1: 110, lateral: 5, height: 1 }, 'wood');
+  const jump = new RaceCar(m, { solids: fence });
+  jump.reset(90, 4.7); jump._y = 1.2; jump.step(DT, {});
+  ok(jump.lateral > 4.6, 'a jump clears the top of a low fence');
+  jump.reset(90, 4.7); jump.step(DT, {});
+  ok(jump.lateral < 4.2, 'the same fence stops a grounded car');
+  m.roadEdges = [[103, -6, 103, -1.5, 0.225, 'straw', 0, 0.36], [103, 1.5, 103, 6, 0.225, 'straw', 0, 0.36]];
+  const gap = new RaceCar(m, { solids: await loadSolids(m, '', []) });
+  gap.reset(100, 0, 15);
+  for (let i = 0; i < 30; i++) gap.step(DT, {});
+  ok(gap.s > 106, 'a gap in a row of bales stays open');
+  gap.reset(100, 2, 15);
+  for (let i = 0; i < 30; i++) gap.step(DT, {});
+  ok(gap.s < 103, 'the bales beside the gap stop the car');
   c.reset(100, 4 + RECOVERY_DISTANCE + 1, 16); g.step(DT);
   ok(g.events.some(e => e.type === 'reset') && Math.abs(c.lateral) < 3, 'returns to a safe position after leaving the course');
   m.ramp = true; c.reset(100, 6, 21);
@@ -298,5 +320,5 @@ tests.sim = () => {
   s.external = false; s.throttle = 0; s.gear = 'N'; run(5); ok(s.speed === 0 && s.running && s.rpm < 1300, 'afterwards it stands and idles');
 };
 
-for (const [name, f] of Object.entries(tests)) if (!only.length || only.includes(name)) { const t = performance.now(); console.log(name); f(); console.log(`  (${((performance.now() - t) / 1000).toFixed(1)} s)`); }
+for (const [name, f] of Object.entries(tests)) if (!only.length || only.includes(name)) { const t = performance.now(); console.log(name); await f(); console.log(`  (${((performance.now() - t) / 1000).toFixed(1)} s)`); }
 console.log(failed ? `${failed} FAILED` : 'all passed'); process.exit(failed ? 1 : 0);

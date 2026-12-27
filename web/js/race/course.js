@@ -102,7 +102,9 @@ export class Course {
   surface(x, z, hint, out = {}) {
     const q = this.locate(x, z, hint, out), p = this.at(q.s, this._s || (this._s = {})), off = Math.abs(q.lateral) - p.half;
     out.paved = off <= VERGE && (p.zone === 1 || p.zone === 3);
-    if (off < VERGE + 2.5) {
+    // The bridge's outer beam ends 52 cm beyond the pavement. Beyond
+    // that edge the wheels have only the ground below the bridge.
+    if (off < VERGE + (p.zone === 1 ? 0.52 : 2.5)) {
       const road = p.y - p.bank * q.lateral;
       if (off <= 0 || p.zone === 1) { out.y = road; out.kind = off <= 0 ? 'road' : 'verge'; return out; }
       // beside the asphalt: down onto the gravel, in the village up onto the kerb

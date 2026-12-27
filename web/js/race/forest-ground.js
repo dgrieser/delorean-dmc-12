@@ -4,7 +4,7 @@
 // The land is divided into cells of a few metres. A cell is sown when the camera comes near: every plant gets
 // its place from the course's heights, its kind from the map of covers, its colour from the aerial photo
 // that also colours the ground, so that grass and ground are one meadow. A few cells are sown per frame, the
-// nearest first; the plants in sight are gathered into two lists (near: three bent cards, far: two flat ones).
+// nearest first. Close to the eye individual blades rise out of the lower, denser cover.
 // Within a cell plants come in random order, so any first part of it is the same cover, only thinner.
 import * as THREE from 'three';
 import { SHADE } from '../shading.js';
@@ -48,12 +48,78 @@ function tuft(cards, bends, flat) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 
-const VERT = /* glsl */`
+// Each seed makes a little group of blades with a shared root and splayed
+// tips. The three triangles per blade bend independently of the view.
+function blades(count) {
+  const p = [], uv = [], idx = [];
+  let seed = 0;
+  const rand = () => hash(++seed, 33) / 4294967296;
+  for (let i = 0; i < count; i++) {
+    const r = Math.sqrt(rand()) * 0.41, angle = i * 2.4, x = r * Math.cos(angle), z = r * Math.sin(angle);
+    for (let j = 0; j < 3; j++) {
+      const base = p.length / 3, a = angle + rand() * 3.8 - 1.9, c = Math.cos(a), s = Math.sin(a);
+      const width = 0.007 + 0.008 * rand(), bend = 0.05 + rand() * 0.16, tone = 0.72 + 0.55 * rand();
+      const height = (0.52 + rand() * 0.65) * (1.1 - r * 0.65);
+      for (const t of [0, 0.57, 1]) for (const side of t === 1 ? [0] : [-1, 1]) {
+        const w = width * side * (1 - 0.55 * t), lean = bend * t * t;
+        p.push(x + lean * c - w * s, height * t, z + lean * s + w * c);
+        uv.push(t, tone);
+      }
+      idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base + 2, base + 3, base + 4);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+}
+
+const PLANT = /* glsl */`
 attribute vec4 aSpot;                                       // foot, size
 attribute vec4 aLook;                                       // turn, picture, order within the cell, height
 attribute vec3 aTone; attribute vec3 aLie;                  // colour of the ground; its slope, how much of the colour the plant takes over
-uniform vec4 uRects[ ${NAMES.length + 1} ]; uniform vec2 uSizes[ ${NAMES.length + 1} ]; uniform vec3 uMeans[ ${NAMES.length + 1} ]; uniform vec4 uReach; uniform vec3 uFrom; uniform float uTime, uGust;
-varying vec2 vUv; varying vec3 vWorld, vN, vA, vUp, vTone; varying vec3 vLeaf; varying vec4 vRect; varying vec3 vMean; varying vec2 vFlat;
+uniform vec2 uSizes[ ${NAMES.length + 1} ]; uniform vec4 uReach; uniform vec3 uFrom; uniform float uTime, uGust;
+varying vec3 vWorld, vUp, vTone;
+vec2 breeze() {
+  vec2 w = vec2( 0.86, -0.5 ); float along = dot( aSpot.xz, w );
+  float wave = sin( along * 0.35 - uTime * 2.1 + aLook.x ) * 0.6 + sin( along * 0.11 - uTime * 0.9 ) * 0.7 + 0.35 * sin( uTime * 6.0 + aLook.x * 7.0 );
+  return w * ( 0.10 + 0.09 * wave ) * uGust;
+}
+float detail( float d ) { return 1.0 - smoothstep( uReach.x * 0.5, uReach.x, d ); }
+`;
+
+const BLADE_VERT = PLANT + /* glsl */`
+varying float vHeight;
+void main() {
+  float close = detail( distance( aSpot.xz, uFrom.xz ) );
+  float a = aLook.x + aLook.z * 6.28, c = cos( a ), s = sin( a );
+  vec2 size = uSizes[ int( aLook.y + 0.5 ) ] * aSpot.w;
+  vec2 root = mat2( c, s, -s, c ) * position.xz * size.x;
+  float h = size.y * aLook.w * close;
+  vec2 q = root + breeze() * ( uv.x * uv.x * h );
+  vWorld = aSpot.xyz + vec3( q.x, dot( root, aLie.xy ) + position.y * h - 0.025, q.y );
+  vUp = normalize( vec3( -aLie.x, 1.0, -aLie.y ) );
+  vHeight = uv.x;
+  vTone = mix( vec3( 0.052, 0.067, 0.012 ), aTone, aLie.z ) * uv.y
+        * mix( vec3( 0.46, 0.57, 0.4 ), vec3( 1.32, 1.18, 0.91 ), uv.x );
+  plantAir( vWorld, vUp );
+  gl_Position = projectionMatrix * viewMatrix * vec4( vWorld, 1.0 );
+}
+`;
+const BLADE_FRAG = /* glsl */`
+varying vec3 vWorld, vUp, vTone;
+varying float vHeight;
+${PLANT_LIGHT}
+void main() {
+  vec3 eye = normalize( cameraPosition - vWorld );
+  float sun = liveSun( vWorld, vUp, grain( gl_FragCoord.xy ), 2 );
+  vec3 col = plantLight( vTone, vUp, vUp, eye, 0.85, 0.45 + vHeight * 0.55, courseBake( vWorld ).g, sun );
+  gl_FragColor = vec4( col * vClear + vAirGlow, 1.0 );
+}
+`;
+
+const VERT = PLANT + /* glsl */`
+uniform vec4 uRects[ ${NAMES.length + 1} ]; uniform vec3 uMeans[ ${NAMES.length + 1} ];
+varying vec2 vUv; varying vec3 vN, vA; varying vec3 vLeaf; varying vec4 vRect; varying vec3 vMean; varying vec2 vFlat;
 void main() {
   float d = distance( aSpot.xz, uFrom.xz ), card = position.z;
   // fewer and wider plants further out, none at the end
@@ -62,6 +128,11 @@ void main() {
   if ( grow < 0.02 || card > 2.5 && ! fern ) { gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 ); return; }
   if ( card > 1.5 && card < 2.5 ) grow *= 1.0 - smoothstep( uReach.x * 0.75, uReach.x, d );
   vec2 size = uSizes[ k ] * aSpot.w * grow * vec2( 1.0 + 0.45 * smoothstep( uReach.x, uReach.y, d ), aLook.w );
+  // Keep the flowers above the blades. Plain grass supplies just the undergrowth up close.
+  if ( k <= ${ID.umbel} ) {
+    bool flowers = k == ${ID.mixed} || k == ${ID.yellow} || k == ${ID.umbel};
+    size *= mix( vec2( 1.0 ), flowers ? vec2( 0.80, 0.96 ) : vec2( 0.76, 0.48 ), detail( d ) );
+  }
   float a = aLook.x + card * 1.0472 * ( 1.0 - 0.72 * smoothstep( 0.30, 0.75, length( aLie.xy ) ) ), c = cos( a ), s = sin( a ); vec3 along = vec3( c, 0.0, s ), out3 = vec3( - s, 0.0, c );
   float h = position.y, lean = ( card - 1.0 ) * 0.22 + 0.10; vec4 rect = uRects[ k ]; vec3 q;
   if ( card > 2.5 ) {
@@ -73,8 +144,7 @@ void main() {
     vN = normalize( out3 - vec3( 0.0, lean, 0.0 ) ); vA = along;
   }
   // wind runs over the meadow in waves, and the grass gives way
-  vec2 w = vec2( 0.86, -0.5 ); float wave = sin( dot( aSpot.xz, w ) * 0.35 - uTime * 2.1 + aLook.x ) * 0.6 + sin( dot( aSpot.xz, w ) * 0.11 - uTime * 0.9 ) * 0.7 + 0.35 * sin( uTime * 6.0 + aLook.x * 7.0 );
-  q.xz += w * ( 0.10 + 0.09 * wave ) * uGust * h * h * size.y;
+  q.xz += breeze() * h * h * size.y;
   q.y += dot( q.xz, aLie.xy ) - 0.03 * size.y;
   vWorld = aSpot.xyz + q; vUp = normalize( vec3( - aLie.x, 1.0, - aLie.y ) ); vTone = aTone; plantAir( vWorld, vUp );
   vUv = rect.xy + uv * rect.zw; vRect = rect; vMean = uMeans[ k ]; vFlat = vec2( step( 2.5, card ), k == ${ID.herb} ? 0.50 : fern ? 0.66 : k == ${ID.nettle} ? 0.80 : 1.1 ); vLeaf = vec3( h, aLie.z, d );
@@ -91,7 +161,12 @@ void main() {
   float lod = max( 0.0, log2( max( px.x, px.y ) ) - 0.5 );
   if ( at.y < 0.0 ) discard;
   vec2 uv = vRect.xy + at * vRect.zw; vec4 t = textureLod( tPlant, uv, lod );
-  float a = clamp( ( t.a * ( 1.0 + 0.30 * lod ) - 0.42 ) / 0.34 + 0.5, 0.0, 1.0 );
+  // Mip compensation used to turn thin grass into solid wedges, especially
+  // on phones. Feather the sides and roots before the coverage test.
+  float edgeFade = 1.0 - smoothstep( 0.30, 0.49, abs( at.x - 0.5 ) );
+  float coverage = t.a * ( 1.0 + min( 0.68, 0.17 * lod ) ) * edgeFade;
+  coverage *= mix( smoothstep( 0.0, 0.18, vLeaf.x ), 1.0, vFlat.x );
+  float a = smoothstep( 0.25, 0.74, coverage );
   float g = grain( gl_FragCoord.xy ); vec3 toEye = cameraPosition - vWorld; float far = length( toEye ); toEye /= far;
   // from the side a fern's top would be a line
   a *= mix( 1.0, smoothstep( 0.10, 0.30, abs( toEye.y ) ), vFlat.x );
@@ -196,11 +271,22 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
 
   const uRects = [...NAMES, 'ferntop'].map(n => new THREE.Vector4(...rects[n])), uSizes = NAMES.map(n => new THREE.Vector2(...CARDS[n])), uMeans = NAMES.map(n => new THREE.Vector3(...MEAN[n])); uSizes.push(new THREE.Vector2(1, 1)); uMeans.push(uMeans[ID.fern]);
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: true }), uReach = { value: new THREE.Vector4(NEAR, FAR, LEFT, REACH) }, from = new THREE.Vector3();
+  const meadow = { ...LIGHT, ...WIND, uFrom: { value: from }, uNoiseFrame: SHADE.uNoiseFrame, uSizes: { value: uSizes }, uReach };
+  const shade = `#define SHADOW_SPAN ${lite ? '2.0' : '2.6'}\n#define THIN 0.7\n`;
   material.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LIGHT, WIND, { uFrom: { value: from }, uNoiseFrame: SHADE.uNoiseFrame, tPlant: { value: map }, tPlantN: { value: normals }, uRects: { value: uRects }, uSizes: { value: uSizes }, uMeans: { value: uMeans }, uReach });
-    sh.vertexShader = airy(sh, VERT); sh.fragmentShader = `${normals ? '#define BUMP\n' : ''}#define SHADOW_SPAN ${lite ? '2.0' : '2.6'}\n#define THIN 0.7\n` + FRAG;
+    Object.assign(sh.uniforms, meadow, { tPlant: { value: map }, tPlantN: { value: normals }, uRects: { value: uRects }, uMeans: { value: uMeans } });
+    sh.vertexShader = airy(sh, VERT); sh.fragmentShader = (normals ? '#define BUMP\n' : '') + shade + FRAG;
   };
   material.customProgramCacheKey = () => `meadow${lite}`;
+  const bladeMaterial = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
+  bladeMaterial.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, meadow);
+    sh.vertexShader = airy(sh, BLADE_VERT); sh.fragmentShader = shade + BLADE_FRAG;
+  };
+  bladeMaterial.customProgramCacheKey = () => `blades${lite}`;
+  const grass = new Flock(blades(lite ? 8 : 10), bladeMaterial, lite ? 1200 : 5500, STRIDE, LAYOUT);
+  const tuftBounds = new THREE.Sphere(new THREE.Vector3(), 0.85);
+  grass.mesh.name = 'grass blades'; group.add(grass.mesh);
   const near = new Flock(tuft(3, 2, true), material, lite ? 2600 : 14000, STRIDE, LAYOUT), far = new Flock(tuft(2, 1, false), material, lite ? 3000 : 16000, STRIDE, LAYOUT);
   near.mesh.renderOrder = 1; far.mesh.renderOrder = 2; near.mesh.name = 'plants near'; far.mesh.name = 'plants far'; group.add(near.mesh, far.mesh);
 
@@ -226,7 +312,7 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
     update(view, dt, frustum) {
       // around the camera; from the trackside, which looks at the car through a long lens, around the car
       const e = view.view === 'tv' && !view.free ? course.point(view.s, 0, 0, from) : from.copy(view.camera.position), ci = floor_(e.x / CELL), cj = floor_(e.z / CELL), jump = hypot(e.x - last.x, e.z - last.z) > 25; last.copy(e);
-      list.length = 0; near.clear(); far.clear();
+      list.length = 0; near.clear(); far.clear(); grass.clear();
       for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
         const dx = max(0, abs((i + 0.5) * CELL - e.x) - CELL / 2), dz = max(0, abs((j + 0.5) * CELL - e.z) - CELL / 2), d = sqrt(dx * dx + dz * dz); if (d > REACH) continue;
         // a cell's slot follows from its place, as in a torus: walking on overwrites what fell behind
@@ -241,12 +327,20 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
         box.min.set(i * CELL - 1, C.lo - 0.5, j * CELL - 1); box.max.set((i + 1) * CELL + 1, C.hi + 1.2, (j + 1) * CELL + 1); if (!frustum.intersectsBox(box)) continue;
         const thin = 1 + (LEFT - 1) * smooth(NEAR, FAR, d), n = min(C.n, Math.ceil(C.n * min(1, thin + 0.12)));
         (d < NEAR ? near : far).takeRun(store, C.slot * MANY, n);
+        // Test the individual tufts only in the closest cells. Usually the
+        // road occupies most of this patch and very few blades need drawing.
+        if (d < NEAR) for (let k = C.slot * MANY, end = k + n; k < end; k++) {
+          const o = k * STRIDE, x = store[o], z = store[o + 2];
+          if (store[o + 5] > ID.umbel || (x - e.x) ** 2 + (z - e.z) ** 2 >= NEAR * NEAR) continue;
+          tuftBounds.center.set(x, store[o + 1] + 0.32, z);
+          if (frustum.intersectsSphere(tuftBounds)) grass.take(store, k);
+        }
       }
-      near.done(); far.done();
+      near.done(); far.done(); grass.done();
       for (const f of kinds) f.clear();
       for (let i = 0; i < stones.length; i += STEP) { const x = stones[i] - e.x, z = stones[i + 2] - e.z; if (x * x + z * z < far0 * far0) kinds[stones[i + 9]].take(stones, i / STEP); }
       for (const f of kinds) f.done();
     },
-    dispose() { near.geometry.dispose(); far.geometry.dispose(); material.dispose(); litterMaterial.dispose(); for (const f of kinds) f.geometry.dispose(); fm.dispose(); fn.dispose(); map.dispose(); normals?.dispose(); },
+    dispose() { near.geometry.dispose(); far.geometry.dispose(); grass.geometry.dispose(); bladeMaterial.dispose(); material.dispose(); litterMaterial.dispose(); for (const f of kinds) f.geometry.dispose(); fm.dispose(); fn.dispose(); map.dispose(); normals?.dispose(); },
   };
 }

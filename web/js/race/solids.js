@@ -7,6 +7,8 @@
 //   or an object with the same: { x, z, r }, { x0, z0, x1, z1, r }, { a, b, r }, { points, r, open },
 //   or a wall along the road: { s0, s1, side -1 | 1, lateral  metres from the centre line to its face, height }
 
+import { VERGE } from './course.js';
+
 const CELL = 16, key = (i, j) => (i + 2048) * 4096 + j + 2048;
 export const SOLID_FILES = ['village/solids.json', 'roadside/solids.json', 'trunks.json'];
 
@@ -45,7 +47,7 @@ function materialOf(e, list, source, course, stones) {
 }
 
 export class Solids {
-  constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.cells = new Map();
+  constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.bounds = []; this.cells = new Map();
     this.props = new Map(); this.removed = new Set(); this.flights = []; this.dents = []; this.clock = 0; }
 
   reset() {
@@ -56,14 +58,14 @@ export class Solids {
   // which were never present in the static collision file.
   addProps(props) {
     for (const prop of props) {
-      const { x, z, kind } = prop;
+      const { x, z, kind, bottom, top } = prop;
       const heavy = kind === 'hay' || kind === 'barrier';
       const material = kind === 'hay' ? 'straw' : ['snowpole', 'post', 'barrier'].includes(kind) ? 'wood' : 'metal';
       const id = this.list.length / 5;
       if (kind === 'barrier') {
         const dx = Math.sin(prop.a), dz = -Math.cos(prop.a);
-        this.add(x - dx, z - dz, x + dx, z + dz, 0.1, material);
-      } else this.add(x, z, x, z, heavy ? 0.65 : 0.08, material);
+        this.add(x - dx, z - dz, x + dx, z + dz, 0.1, material, bottom, top);
+      } else this.add(x, z, x, z, heavy ? 0.65 : 0.08, material, bottom, top);
       this.props.set(id, prop);
     }
   }
@@ -90,10 +92,11 @@ export class Solids {
     if (this.dents.length < 256) this.dents.push({ x, z, nx, nz, force, t: this.clock });
   }
 
-  add(ax, az, bx, bz, r = 0.1, material = 'stone') {
+  add(ax, az, bx, bz, r = 0.1, material = 'stone', base, top, rise = 0) {
     if (![ax, az, bx, bz, r].every(Number.isFinite)) return;
     const id = this.list.length / 5, pad = r + 2.6;           // a car's middle comes this close at most
     this.list.push(ax, az, bx, bz, r); this.materials.push(material);
+    this.bounds.push(Number.isFinite(top) ? { base, top, rise } : null);
     const i0 = Math.floor((Math.min(ax, bx) - pad) / CELL), i1 = Math.floor((Math.max(ax, bx) + pad) / CELL);
     const j0 = Math.floor((Math.min(az, bz) - pad) / CELL), j1 = Math.floor((Math.max(az, bz) + pad) / CELL);
     const len = Math.hypot(bx - ax, bz - az), reach = pad + CELL * 0.71;
@@ -115,11 +118,20 @@ export class Solids {
     for (const [key, list] of lists) {
       if (!Array.isArray(list) || (key === 'items' && (json.segments || json.circles))) continue;
       for (const e of list) {
+        if (source === 'trunks.json' && this.course) {
+          // A tree growing below the viaduct must end at its crown. The
+          // radius encodes its height (tools/course/trunks.py).
+          const [x, z, r] = e, base = this.course.ground(x, z);
+          this.add(x, z, x, z, r, 'wood', base - 0.3, base + (r - 0.06) / 0.011);
+          continue;
+        }
         if (source === 'roadside/solids.json') {
           if (this.course?.props && ((key === 'circles' && [0.05, 0.06, 0.7].includes(e[2])) ||
               (key === 'segments' && e[4] === 0.1))) continue;
         }
-        this.addEntry(e, materialOf(e, key, source, this.course, stones));
+        const material = materialOf(e, key, source, this.course, stones);
+        if (source === 'village/solids.json' && e.s0 !== undefined) this.addAlong(e, material, true);
+        else this.addEntry(e, material);
       }
     }
     return this;
@@ -134,13 +146,20 @@ export class Solids {
     for (let i = e.open ? 1 : 0; i < q.length; i++) this.add(...q.at(i - 1), ...q[i], r, material);
   }
 
-  addAlong({ s0, s1, side = 1, lateral, height = 1 }, material) {
+  addAlong({ s0, s1, side = 1, lateral, height = 1 }, material, scenery = false) {
     if (!this.course || height < 0.25) return;                 // a kerb is no obstacle
-    const n = Math.max(1, Math.round((s1 - s0) / 3)), p = {}; let x = 0, z = 0;
+    // The exported lateral is the minimum over a whole run. Follow the
+    // changing road width just like village_bridge.py and village_street.py.
+    const zone = this.course.at(s0).zone, bridge = scenery && zone === 1;
+    const offset = bridge ? VERGE : zone === 3 ? 1.55 : VERGE + 0.05;
+    const n = Math.max(1, Math.round((s1 - s0) / (scenery ? 2 : 3))), p = {}; let x = 0, y = 0, z = 0;
     for (let i = 0; i <= n; i++) {
-      this.course.at(s0 + (s1 - s0) * i / n, p); const l = side * (Math.abs(lateral) + 0.1), x1 = p.x - p.tz * l, z1 = p.z + p.tx * l;
-      if (i) this.add(x, z, x1, z1, 0.1, material);
-      x = x1; z = z1;
+      this.course.at(s0 + (s1 - s0) * i / n, p);
+      const l = side * (scenery ? p.half + offset : Math.abs(lateral)) + side * 0.1;
+      const x1 = p.x - p.tz * l, z1 = p.z + p.tx * l;
+      const y1 = scenery && zone === 3 ? this.course.ground(x1, z1) : p.y - p.bank * l;
+      if (i) this.add(x, z, x1, z1, 0.1, bridge ? 'metal' : material, y - 0.15, y + height, y1 - y);
+      x = x1; y = y1; z = z1;
     }
   }
 
@@ -148,11 +167,15 @@ export class Solids {
   near(x, z) { return this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); }
 }
 
-// Missing files are fine: the course is then only bounded by its own limits.
+// The live scenery supplies its own collision shapes even if a file is missing.
 export async function loadSolids(course, base = 'assets/course/', files = SOLID_FILES) {
   const solids = new Solids(course);
+  // The packed fallback is for tools without the renderer. Loading both
+  // would fill gaps in the scenery and leave posts behind after impact.
+  if (course.roadEdges) files = files.filter(f => f !== 'roadside/solids.json');
   const data = await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null)));
   data.forEach((json, i) => { if (json) solids.addJson(json, files[i]); });
+  if (course.roadEdges) for (const edge of course.roadEdges) solids.add(...edge);
   if (course.props) solids.addProps(course.props);
   return solids;
 }

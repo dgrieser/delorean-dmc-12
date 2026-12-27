@@ -74,6 +74,7 @@ export class RaceHud {
               <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 9q3 3 0 6M19 6q6 6 0 12"/><path class="muted" d="m16 10 5 5m0-5-5 5"/></svg>
             </button>
             <button type="button" data-act="camera" aria-label="Next camera"><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button>
+            <button type="button" data-act="fullscreen"><svg viewBox="0 0 24 24"><path/></svg></button>
             <button type="button" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
           <div class="rh-dial" aria-hidden="true">${dialFace()}<i class="rh-needle"></i><div class="rh-speed"><b data-t="speed">0</b><span>km/h</span></div><div class="rh-gear"><i>${GEARS.map(g => `<span>${g}</span>`).join('')}</i></div></div>
           <div class="rh-top">
@@ -99,8 +100,17 @@ export class RaceHud {
     live.say = (text, ms) => this.say(text, ms);
     live.onDevice = () => this.device();
     onOption(() => this.syncRows());
-    // leaving full screen with the phone's back gesture is a pause, too
-    document.addEventListener('fullscreenchange', () => { if (this.on && this.full && !document.fullscreenElement) { this.full = false; if (!this.open) this.actions.pause?.(); } });
+    this.screenButton = $('[data-act=fullscreen]');
+    this.screenButton.hidden = !document.fullscreenEnabled;
+    this.syncScreen();
+    document.addEventListener('fullscreenchange', () => {
+      this.syncScreen();
+      // The phone's back gesture still pauses. An explicit exit keeps driving.
+      if (this.full && !document.fullscreenElement) {
+        this.full = false;
+        if (this.on && !this.open) this.actions.pause?.();
+      }
+    });
     document.addEventListener('visibilitychange', () => { if (this.on && !document.hidden) this.stayAwake(); });
     this.device();
   }
@@ -110,16 +120,32 @@ export class RaceHud {
     this.on = on; this.el.hidden = !on; this.shown = {}; this.finished = false; this.closeMenu(); this.hush();
     if (on) this.stayAwake(); else {
       this.lock?.release().catch(() => {}); this.lock = null;
-      screen.orientation?.unlock?.(); if (this.full && document.fullscreenElement) document.exitFullscreen().catch(() => {}); this.full = false;
+      if (this.full && document.fullscreenElement) this.exitScreen();
       live.menu = null;
     }
   }
   async stayAwake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* battery saver, or not supported */ } }
-  // Phones only, and only as far as the browser lets us: an iPhone has neither, the game runs all the same.
-  async fillScreen() {
-    if (live.device !== 'touch' || document.fullscreenElement) return;
-    try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); this.full = !!document.fullscreenElement; } catch { return; }
-    try { await screen.orientation?.lock?.('landscape'); } catch { /* stays as it is held */ }
+  syncScreen() {
+    const full = !!document.fullscreenElement, b = this.screenButton;
+    b.title = full ? 'Exit fullscreen' : 'Enter fullscreen';
+    b.setAttribute('aria-label', b.title);
+    b.querySelector('path').setAttribute('d', full ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
+  }
+  async fillScreen(auto = false) {
+    if (this.screenButton.hidden || document.fullscreenElement) return;
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); }
+    catch { if (!auto) this.say('Fullscreen unavailable'); return; }
+    this.full = !!document.fullscreenElement;
+    if (!this.on && this.full) return this.exitScreen();
+    if (auto && this.full) {
+      try { await screen.orientation?.lock?.('landscape'); } catch { /* stays as it is held */ }
+    }
+  }
+  async exitScreen() {
+    const owned = this.full;
+    this.full = false;
+    try { await document.exitFullscreen(); }
+    catch { this.full = owned && !!document.fullscreenElement; if (this.on) this.say('Could not exit fullscreen'); }
   }
   device() {
     this.el.dataset.device = live.device;
@@ -131,13 +157,15 @@ export class RaceHud {
     const A = this.actions, g = this.game;
     if (name === 'start') {
       const go = { laps: options.laps, rivals: options.rivals, level: options.level };
-      this.fillScreen(); this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.start(go);
+      if (live.device === 'touch') this.fillScreen(true);
+      this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.start(go);
     } else if (name === 'again') { this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.restart(); }
     else if (name === 'resume') { this.tilt(); A.resume(); }
     else if (name === 'reset') { if (this.open === 'pause') A.resume(); A.reset(); }
     else if (name === 'replay') A.replay();
     else if (name === 'pause') { if (A.pause) A.pause(); }
     else if (name === 'sound') A.sound?.(!this.sound);
+    else if (name === 'fullscreen') document.fullscreenElement ? this.exitScreen() : this.fillScreen();
     else if (name === 'camera') A.camera();
     else if (name === 'setup') { A.resume(); this.finished = false; this.closeMenu(); g.restart({ menu: true }); }
     else if (name === 'quit') A.quit();

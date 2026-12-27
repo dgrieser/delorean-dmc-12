@@ -56,7 +56,7 @@
 .rh-gear span { display: block; height: calc(var(--dial) * 0.17); line-height: calc(var(--dial) * 0.165); text-align: center; font-size: calc(var(--dial) * 0.135); font-weight: 600; }
 
 .rh-buttons { position: absolute; right: var(--r); top: var(--t); display: flex; gap: 8px; }
-#race-ui .rh-buttons button { width: 48px; height: 48px; padding: 0; display: grid; place-items: center; pointer-events: auto; background: var(--face); border: 1px solid var(--hair); border-radius: 8px; color: var(--print); }
+#race-ui .rh-buttons button:not([hidden]) { width: 48px; height: 48px; padding: 0; display: grid; place-items: center; pointer-events: auto; background: var(--face); border: 1px solid var(--hair); border-radius: 8px; color: var(--print); }
 #race-ui .rh-buttons [aria-pressed="true"] { color: var(--sign); }
 .rh-buttons [aria-pressed="true"] .muted, .rh-buttons [aria-pressed="false"] .waves { display: none; }
 #race-ui .rh-buttons button:active { background: var(--print); color: var(--ink); }
@@ -132,6 +132,13 @@
   .rh-top { max-width: 300px; }
   .rt-track { width: 184px; height: 66px; border-radius: 33px; } .rt-knob { width: 54px; height: 54px; margin: -27px; }
   .rt-arrow { width: 88px; height: 100px; } .rt-gas { width: 84px; height: 146px; } .rt-brake { right: calc(var(--r) + 94px); width: 90px; height: 100px; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  [data-device="touch"] .rh-buttons { gap: 4px; }
+  #race-ui[data-device="touch"] .rh-buttons button:not([hidden]) { width: 40px; height: 40px; }
+}
+@media (max-height: 350px) and (min-width: 720px) and (orientation: landscape) {
+  [data-device="touch"] .rh-buttons { display: grid; grid-template-columns: repeat(2, 40px); }
 }
 /* upright phone: the messages go below the instruments */
 @media (max-width: 560px) and (orientation: portrait) {

@@ -94,7 +94,9 @@ function setLoad(p, msg) {
 // upright phone, where the vertical field of view alone would crop the car at both ends.
 const free = { x: 0, y: 0, wantX: 0, wantY: 0, zoom: 1, next: 0 };
 function frameView(dt) {
-  if (STILL) return;
+  // The showroom keeps drawing during the async course load. Its panel must
+  // never move the race lens, even before race.active becomes true.
+  if (STILL || state.drive) return;
   if (clock.elapsedTime > free.next) {
     free.next = clock.elapsedTime + 0.2;
     const rack = document.getElementById('rack').getBoundingClientRect(), w = innerWidth, h = innerHeight;
@@ -360,7 +362,9 @@ async function setDrive(on) {
   state.drive = on;
   if (on) {
     seen = { mode: rig.mode, target: rig.orbit.target.clone(), yaw: rig.yaw, pitch: rig.pitch, fov: rig.fov };
-    if (camera.view) { camera.clearViewOffset(); free.x = free.y = 0; camera.zoom = 1; }
+    free.x = free.y = free.next = 0;
+    camera.zoom = 1;
+    camera.clearViewOffset();
     try {
       ui?.raceProgress(0);
       if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, mirrors, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
@@ -628,7 +632,7 @@ window.app = { tick, activity, watched, get cluster() { return cluster; }, get d
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
-  if (camera.view) camera.setViewOffset(innerWidth, innerHeight, free.x, free.y, innerWidth, innerHeight);
+  if (camera.view?.enabled) camera.setViewOffset(innerWidth, innerHeight, free.x, free.y, innerWidth, innerHeight);
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); pipeline.setSize(innerWidth, innerHeight, DPR);
 });

@@ -5,7 +5,6 @@
 // Signs: x east, y up, z south. Heading: forward = (cos yaw, 0, -sin yaw), so yaw grows to the left.
 // Everything the driver sees is positive to the right: steer, lateral, roll (right side down).
 import { IDLE_HOT as IDLE, LIMIT } from '../sim.js';
-import { VERGE } from './course.js';
 
 const RUB = 0.4, COST = 1.2;                                 // friction along walls; share of the speed a hit at 50 km/h takes off
 const G = 9.81, wrap = (v, n) => ((v % n) + n) % n;
@@ -338,31 +337,28 @@ export class RaceCar {
     }
   }
 
-  // --- contacts: the edge of the course, solid things
+  // Only scenery makes contact. RaceGame recovers excursions farther afield.
   _bounds(h, c, sn, input) {
     const course = this.course, p = course.at(this.s, this._p), rel = -(c * p.tz) - sn * p.tx, side = this.lateral < 0 ? -1 : 1;
     this._touch += h;
-    // Only the viaduct has a continuous stone parapet. Open slopes have
-    // no lateral limit here. RaceGame handles recovery after an excursion.
-    if (p.zone === 1) {
-      const wall = p.half + VERGE - BODY.half;
-      for (const l of BODY.circles) {
-        const deep = (this.lateral + l * rel) * side - wall;
-        if (deep > 0) { this._contact(l + MID, side * p.tz, -side * p.tx, Math.min(deep, 1), 0.12, RUB, 'stone'); break; }
-      }
-    }
-
     const cell = this.solids?.near(this._x, this._z), L = this.solids?.list;
     if (cell) for (const l of BODY.circles) {
       let best = 0, nx = 0, nz = 0, end = -1, solid = -1;
       const cx = this._x + c * (l + MID), cz = this._z - sn * (l + MID);
+      const y = this._y + (l + MID) * this._pitch;
       for (const id of cell) {
         if (this.solids.removed.has(id)) continue;
         const k = id * 5, ax = L[k], az = L[k + 1], ex = L[k + 2] - ax, ez = L[k + 3] - az, ll = ex * ex + ez * ez;
         const t = ll ? clamp(((cx - ax) * ex + (cz - az) * ez) / ll, 0, 1) : 0, dx = cx - ax - ex * t, dz = cz - az - ez * t;
         const d2 = dx * dx + dz * dz, r = L[k + 4] + BODY.half;
-        if (d2 < r * r && this.solids.props.has(id) && this.solids.strike(id, this)) continue;
-        if (d2 < r * r) { const d = Math.sqrt(d2) || 1e-3, q = r - d; if (q > best) { best = q; solid = id; nx = dx / d; nz = dz / d; end = t === 0 ? k : t === 1 ? k + 2 : -1; } }
+        if (d2 >= r * r) continue;
+        // Check the height at the closest point on a sloping rail, including
+        // its buried ends. A car on its side extends farther below its axle.
+        const bounds = this.solids.bounds[id], low = this.tumbling ? y - 0.5 : y + 0.06;
+        if (bounds && (low > bounds.top + t * bounds.rise || y + 1.3 < bounds.base + t * bounds.rise)) continue;
+        if (this.solids.props.has(id) && this.solids.strike(id, this)) continue;
+        const d = Math.sqrt(d2) || 1e-3, q = r - d;
+        if (q > best) { best = q; solid = id; nx = dx / d; nz = dz / d; end = t === 0 ? k : t === 1 ? k + 2 : -1; }
       }
       if (!best) continue;
       // Straight into a post or the end of a rail or wall beside the road: the car glances off to the side it is on,

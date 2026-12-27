@@ -1,6 +1,6 @@
 // The race's controls, cameras, display and menus, driven through real key and touch events and a faked
 // gamepad. Time is advanced with app.tick(), so the frame rate does not matter.
-//   node tools/raceuitest.mjs [desktop] [pad] [touch] [layout] [load]      env: URL, CHROME, SHOTS=<folder for pictures>
+//   node tools/raceuitest.mjs [desktop] [pad] [touch] [layout] [rotate] [load]      env: URL, CHROME, SHOTS=<folder for pictures>
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -314,6 +314,36 @@ try {
       await P.context.close();
     }
     console.log('Layout: nothing overlaps, leaves the screen or gets too small on seven screens.');
+  }
+  if (wants('rotate')) {
+    // Live rendering matters here. Still mode never offsets the lens for the showroom panel.
+    const portrait = { width: 412, height: 808 }, landscape = { width: 924, height: 412 };
+    const P = await open({ viewport: portrait, hasTouch: true, isMobile: true, deviceScaleFactor: 2.625 }, true), { page } = P;
+    await page.waitForFunction(() => app.camera.view?.offsetY > 50 && app.camera.zoom < 0.9);
+    await page.locator('#race').tap(); await entered(P);
+    await page.locator('[data-act="start"]').tap();
+    await page.waitForFunction(() => app.race.game.phase === 'race');
+    const check = async size => {
+      await page.setViewportSize(size);
+      await page.waitForFunction(({ width, height }) => Math.abs(app.camera.aspect - width / height) < 0.001, size);
+      await P.place(1000); await P.tick(3);
+      const { zoom, shifted, center } = await page.evaluate(() => {
+        const q = app.race.game.player.pose, camera = app.camera;
+        const center = (1 - new THREE.Vector3(q.x, q.y + 0.6, q.z).project(camera).y) / 2;
+        return { zoom: camera.zoom, shifted: !!camera.view?.enabled, center };
+      });
+      assert.equal(zoom, 1); assert(!shifted);
+      assert(center >= 0.60 && center <= 0.72, `Chase center at ${size.width}px is ${center}`);
+      assert(!(await P.state()).paused);
+    };
+    await check(portrait); await check(landscape);
+    for (const full of [false, true, false]) {
+      await page.getByRole('button', { name: full ? 'Enter fullscreen' : 'Exit fullscreen' }).tap();
+      await page.waitForFunction(full => !!document.fullscreenElement === full, full);
+      await check(full ? landscape : portrait);
+    }
+    await P.context.close();
+    console.log('Live showroom to race, phone rotation and fullscreen toggle passed.');
   }
   // a file is missing: a readable message, a way back, and the next try goes on with what is there
   if (wants('load')) {

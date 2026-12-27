@@ -10,11 +10,7 @@ function notify(buffer, start, count) {
 }
 
 function trajectory(course, event) {
-  const { prop, spin } = event, { first, count, positions } = prop.ranges[0], path = [], surface = {};
-  let bottom = Infinity, top = -Infinity;
-  for (let i = first; i < first + count; i++) {
-    const y = positions.array[5 * i + 1]; bottom = Math.min(bottom, y); top = Math.max(top, y);
-  }
+  const { prop, spin } = event, { bottom, top } = prop, path = [], surface = {};
   const cy = (bottom + top) / 2, h = (top - bottom) / 2, r = prop.kind === 'hay' ? 0.62 : 0.07;
   let { vx, vy, vz } = event, { x, z } = prop, y = cy, angle = 0, rate = Math.abs(spin);
   for (let i = 0; i <= 160; i++) {
