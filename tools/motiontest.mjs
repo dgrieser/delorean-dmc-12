@@ -107,4 +107,44 @@ try {
   assert(r.driven > 8, 'The car does not drive'); assert(r.kept >= 7, 'Driving fast throws the earlier frames away');
   assert.deepEqual(errors, []);
   console.log('Motion: turning looks like standing still, at full and at lowered resolution.');
+  // Compare the phone's precomputed filter to the general filter on exactly
+  // the same moving frames, including a non-integer resolution scale.
+  await page.close();
+  const phone = await browser.newPage({ viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true });
+  phone.on('pageerror', e => errors.push(e.message));
+  phone.on('console', m => { if (m.type() === 'error' && /shader|webgl|program/i.test(m.text())) errors.push(m.text()); });
+  await phone.goto(url.href);
+  await phone.waitForFunction(() => document.title === 'READY', null, { timeout: 90000 });
+  const parity = await phone.evaluate(async () => {
+    const a = window.app, P = a.pipeline, gl = a.renderer.getContext(), material = P.combine.material;
+    window.THREE.Clock.prototype.getDelta = () => 1 / 60;
+    P.temporal = true; P.maxFrames = 48;
+    await a.setDrive(true);
+    const R = a.race, result = [];
+    R.game.restart({ rivals: 3 }); R.game.phase = 'race'; R.cams.set('chase');
+    const capture = () => {
+      P.draw(P.final, null);
+      const pixels = new Uint8Array(innerWidth * innerHeight * 4);
+      gl.readPixels(0, 0, innerWidth, innerHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    for (const q of [1, 0.67]) {
+      P.quality = q; P.setSize(innerWidth, innerHeight, 1); P.cut();
+      R.game.player.reset(4350, 0, 26); R.cams.cut();
+      for (let i = 0; i < 8; i++) a.frame();
+      if (!material.defines.NATIVE_SIZE || material.uniforms.uBlend.value >= 1) throw new Error('Mobile history filter inactive');
+      const native = capture();
+      delete material.defines.NATIVE_SIZE; material.needsUpdate = true;
+      P.draw(P.combine, P.accum[0]);
+      const general = capture();
+      let sum = 0;
+      for (let i = 0; i < native.length; i++) sum += Math.abs(native[i] - general[i]);
+      result.push(sum / native.length);
+      material.defines.NATIVE_SIZE = 1; material.needsUpdate = true;
+    }
+    return result;
+  });
+  assert.deepEqual(errors, []);
+  assert(Math.max(...parity) < 0.1, `Phone temporal filter differs from the general filter: ${parity}`);
+  console.log('Mobile filter: mean channel differences', parity);
 } finally { await browser.close(); }

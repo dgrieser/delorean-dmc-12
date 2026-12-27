@@ -105,10 +105,38 @@ function assemble(S, own, src, item, fits, kits, kitName, lite, q) {
 function batch(entries, material) {
   const nv = entries.reduce((a, e) => a + e.g.attributes.position.count, 0), ni = entries.reduce((a, e) => a + e.g.index.count, 0);
   const mesh = new THREE.BatchedMesh(entries.length, nv, ni, material);
+  const cells = new Map(), matrix = new THREE.Matrix4(), frustum = new THREE.Frustum(), bounds = new THREE.Box3();
   for (const e of entries) {
-    e.id = mesh.addInstance(mesh.addGeometry(e.g)); mesh.setMatrixAt(e.id, e.matrix); mesh.setVisibleAt(e.id, false);
+    const id = mesh.addGeometry(e.g);
+    e.id = mesh.addInstance(id); mesh.setMatrixAt(e.id, e.matrix); mesh.setVisibleAt(e.id, false);
+    // Nothing in the village moves. Transform each bounding sphere just once, with
+    // the same float precision as the instance matrix used for drawing.
+    e.sphere = mesh.getBoundingSphereAt(id, new THREE.Sphere()).applyMatrix4(mesh.getMatrixAt(e.id, matrix));
+    e.active = e.visible = false;
+    const p = e.sphere.center, key = Math.floor(p.x / 96) + ',' + Math.floor(p.z / 96);
+    if (!cells.has(key)) cells.set(key, { box: new THREE.Box3(), parts: [], seen: false });
+    const cell = cells.get(key);
+    cell.box.union(e.sphere.getBoundingBox(bounds));
+    cell.parts.push(e);
     e.n = e.g.index.count / 3; e.g.dispose(); e.g = null;
   }
+  // BatchedMesh calls onBeforeRender with the shadow camera too. Each pass gets
+  // its own culling, including the oblique frusta of the mirrors.
+  const prepare = mesh.onBeforeRender;
+  mesh.perObjectFrustumCulled = false;
+  mesh.onBeforeRender = function (renderer, scene, camera, geometry, material) {
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld));
+    for (const cell of cells.values()) {
+      const seen = frustum.intersectsBox(cell.box);
+      if (!seen && !cell.seen) continue;
+      cell.seen = seen;
+      for (const e of cell.parts) {
+        const visible = seen && e.active && frustum.intersectsSphere(e.sphere);
+        if (visible !== e.visible) { e.visible = visible; mesh.setVisibleAt(e.id, visible); }
+      }
+    }
+    prepare.call(mesh, renderer, scene, camera, geometry, material);
+  };
   return mesh;
 }
 
@@ -238,9 +266,9 @@ export async function build({ renderer, lite, progress }) {
   // An item keeps its level until it is clearly past the border, so that it does not flicker between two.
   const show = (it, level) => {
     if (it.level === level) return;
-    if (it.level >= 0) { const a = it.l[it.level], b = it.f[it.level]; if (a) walls.setVisibleAt(a.id, false); if (b) green.setVisibleAt(b.id, false); }
+    if (it.level >= 0) { const a = it.l[it.level], b = it.f[it.level]; if (a) a.active = false; if (b) b.active = false; }
     it.level = level;
-    if (level >= 0) { const a = it.l[level], b = it.f[level]; if (a) walls.setVisibleAt(a.id, true); if (b) green.setVisibleAt(b.id, true); }
+    if (level >= 0) { const a = it.l[level], b = it.f[level]; if (a) a.active = true; if (b) b.active = true; }
   };
   const pick = (it, want) => { for (let k = want; k < 3; k++) if (it.l[k]) return k; for (let k = want; k >= 0; k--) if (it.l[k]) return k; return -1; };
   let turn = 0;
@@ -249,7 +277,7 @@ export async function build({ renderer, lite, progress }) {
     const p = camera.position, jump = update.x === undefined || Math.hypot(p.x - update.x, p.z - update.z) > 40, step = jump ? 1 : 6;
     update.x = p.x; update.z = p.z; turn = (turn + 1) % 6;
     for (let i = jump ? 0 : turn; i < items.length; i += step) {
-      const it = items[i], d = Math.hypot(it.x - p.x, it.y - p.y, it.z - p.z) - it.r, k = it.level;
+      const it = items[i], dx = it.x - p.x, dy = it.y - p.y, dz = it.z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) - it.r, k = it.level;
       const near = it.near * (k === 0 ? 1.08 : 1), mid = it.mid * (k >= 0 && k <= 1 ? 1.05 : 1);
       show(it, d > it.far ? -1 : pick(it, d < near ? 0 : d < mid ? 1 : 2));
     }

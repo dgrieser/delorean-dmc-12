@@ -40,10 +40,14 @@ export class Flock {
   take(all, i) { if (this.count >= this.capacity) return; const s = this.stride, d = this.data; for (let k = 0, a = i * s, b = this.count * s; k < s; k++) d[b + k] = all[a + k]; this.count++; }
   takeRun(all, from, n) { n = Math.min(n, this.capacity - this.count); if (n <= 0) return; const d = this.data, s = this.stride; for (let a = from * s, b = this.count * s, e = a + n * s; a < e; a++, b++) d[b] = all[a]; this.count += n; }
   // send what is in the list to the graphics card
-  done() {
+  done(first = 0) {
     this.geometry.instanceCount = this.count; this.mesh.visible = this.count > 0;
-    if (!this.count) return;
-    this.range.count = this.count * this.stride; const u = this.buffer.updateRanges; u.length = 0; u.push(this.range); this.buffer.needsUpdate = true;
+    if (first >= this.count * this.stride) return;
+    const u = this.buffer.updateRanges;
+    // Another update may still be waiting for its first draw.
+    this.range.start = u.length ? Math.min(first, this.range.start) : first;
+    this.range.count = this.count * this.stride - this.range.start;
+    u.length = 0; u.push(this.range); this.buffer.needsUpdate = true;
   }
 }
 export const TREE_LAYOUT = [['aSpot', 4, 0], ['aForm', 4, 4], ['aRoom', 1, 8]], FAR_LAYOUT = [['aSpot', 4, 0], ['aForm', 4, 4], ['aRoom', 2, 8]];
@@ -176,7 +180,7 @@ export async function build(ctx) {
       box.expandByPoint(corner.set(px - r, py - r, pz - r));
       box.expandByPoint(corner.set(px + r, py + r, pz + r));
     }
-    return { from, n: to - from, x: x + CHUNK / 2, z: z + CHUNK / 2, box, share: -1, ahead: false };
+    return { from, n: to - from, x: x + CHUNK / 2, z: z + CHUNK / 2, box, share: -1, run: null };
   });
   const ground = await buildGround({ ...ctx, grain, rects: rects.plants, map: pm, normals: pn, base: BASE, floor: rects.floor }); group.add(ground.group); step();
 
@@ -219,14 +223,21 @@ export async function build(ctx) {
       if (lens !== eye.lens) { eye.lens = lens; for (const [a, S] of [['conifer', SPAN], ['broad', LEAFY]]) for (let l = 0; l < 3; l++) { const u = l === 1 ? fine : lens, v = l === 0 ? fine : lens; span[a][l].set((S[l][0] - 1) / u, (S[l][1] - 0.999) / u, S[l][2] / v, S[l][3] / v); } }
       const fx = focus.dot(sx), fy = focus.dot(sy);
       for (const r of flocks) for (const f of r) f?.clear(); for (const f of shades) f.clear();
-      let changed = false, seen = 0, remaining = wide.capacity;
+      let dirty = -1, seen = 0, remaining = wide.capacity;
       for (let c = 0; c < chunks.length; c++) {
         const C = chunks[c], dx = Math.max(0, Math.abs(C.x - ex) - CHUNK / 2), dz = Math.max(0, Math.abs(C.z - ez) - CHUNK / 2), d = Math.sqrt(dx * dx + dz * dz);
         // far away a part of the trees will do, the biggest first
         const inView = frustum.intersectsBox(C.box);
         const share = d * lens > SPAN[2][3] || !inView ? 0 : Math.min(remaining, d < SPARSE ? C.n : Math.ceil(C.n * Math.max(0.45, SPARSE / d)));
-        remaining -= share;     // apply the phone's limit before reordering
-        if (share !== C.share || share && inView !== C.ahead) { C.share = share; C.ahead = inView; changed = true; }
+        // The trees in each chunk are static. Only repack from the first changed
+        // chunk, and keep a view of each run for native bulk copies.
+        if (share !== C.share) {
+          if (dirty < 0) dirty = (wide.capacity - remaining) * STRIDE;
+          C.share = share;
+          C.run = share ? all.subarray(C.from * STRIDE, (C.from + share) * STRIDE) : null;
+        }
+        if (dirty >= 0 && share) wide.data.set(C.run, (wide.capacity - remaining) * STRIDE);
+        remaining -= share;
         if (d > REACH) continue;
         for (let i = C.from, e = C.from + C.n; i < e; i++) {
           const o = i * STRIDE, x = all[o], z = all[o + 2], qx = x - ex, qz = z - ez, dd = qx * qx + qz * qz; if (dd > REACH * REACH) continue;
@@ -249,10 +260,9 @@ export async function build(ctx) {
         if (first >= S[1][0] - 1 && at < S[1][3]) flocks[k][1].take(all, i);
       }
       for (const r of flocks) for (const f of r) f?.done(); for (const f of shades) f.done();
-      if (changed) {
-        wide.clear();
-        for (const C of chunks) if (C.share && C.ahead) wide.takeRun(all, C.from, C.share);
-        wide.done();
+      if (dirty >= 0) {
+        wide.count = wide.capacity - remaining;
+        wide.done(dirty);
       }
       ground.update(view, dt, frustum);
       wildlife.update(view);

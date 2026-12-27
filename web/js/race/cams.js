@@ -153,7 +153,7 @@ export class RaceCams {
     if (mobile) {
       // Frame the car two thirds down the screen. In portrait leave room for the
       // back of the car (17% of the picture) and the brake pedal below it (135px).
-      const center = c.aspect < 1 ? clamp(0.83 - 135 / innerHeight, 0.60, 0.68) : 0.655;
+      const center = c.aspect < 1 ? clamp(0.83 - 135 / (this.pipeline?.viewportHeight ?? innerHeight), 0.60, 0.68) : 0.655;
       const down = Math.atan2(p.y - q.y - 0.6, Math.hypot(p.x - q.x, p.z - q.z));
       const offset = Math.atan((2 * center - 1) * Math.tan(c.fov * Math.PI / 360));
       this._aim.y = p.y - Math.tan(down - offset) * Math.hypot(p.x - this._aim.x, p.z - this._aim.z);

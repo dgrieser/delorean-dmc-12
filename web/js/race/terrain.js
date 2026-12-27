@@ -427,7 +427,11 @@ export async function build({ course, lite, light, renderer, progress }) {
     frustum.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     count = 0; list = instances.array;
     for (let j = 0; j < roots; j++) for (let i = 0; i < roots; i++) visit(WIDE + i * (NODE << (LEVELS - 1)), WIDE + j * (NODE << (LEVELS - 1)), LEVELS - 1);
-    instances.needsUpdate = true;
+    // Both eyes and mirrors reuse large buffers. Only the visible prefix is read.
+    if (count) {
+      instances.clearUpdateRanges(); instances.addUpdateRange(0, count * 3);
+      instances.needsUpdate = true;
+    }
     return count;
   }
   return {
@@ -437,7 +441,7 @@ export async function build({ course, lite, light, renderer, progress }) {
       const cam = view.camera; eye.copy(cam.position);
       geo.instanceCount = ahead = visible(cam, tiles);
       main = view.inside ? cam : null; rear.visible = !!view.inside;
-      road.update(view, dt, frustum);
+      road.update(view);
     },
     dispose() { for (const u of Object.values(U)) u.value?.dispose?.(); geo.dispose(); rearGeo.dispose(); mesh.material.dispose(); road.dispose(); },
   };

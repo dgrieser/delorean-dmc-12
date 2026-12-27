@@ -251,6 +251,13 @@ export class RaceHud {
     const start = `M${sx - -p.tz * 46} ${sz - p.tx * 46}L${sx + -p.tz * 46} ${sz + p.tx * 46}`;
     this.dom.map.style.aspectRatio = `${w} / ${d}`;
     this.dom.map.innerHTML = `<svg viewBox="-40 -40 1080 ${(d / w * 1000 + 80).toFixed(0)}"><path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="start" d="${start}"/></svg><div></div>`;
+    // Reading the viewport after moving the needles forces layout on every frame.
+    // Only the width of the map's inner box matters, including when controls change.
+    this.mapSize = new ResizeObserver(([entry]) => {
+      this.mapW = Math.round(entry.contentRect.width);
+      if (this.mapW && this.on) this.dots(this.game);
+    });
+    this.mapSize.observe(this.dom.map.lastElementChild);
     this.pins = []; this.bends = sharpBends(course);
     // height of the road round the lap, for the start menu
     const n = 170, y = []; for (let i = 0; i <= n; i++) y.push(course.at(i / n * course.length, p).y);
@@ -261,7 +268,7 @@ export class RaceHud {
     const T = this.track, box = this.dom.map.lastElementChild, n = game.cars.length;
     while (this.pins.length < n) { const e = document.createElement('i'); box.prepend(e); this.pins.push({ e, x: -1, y: -1 }); }
     while (this.pins.length > n) this.pins.pop().e.remove();
-    if (!this.mapW || this.sized !== innerWidth * 4096 + innerHeight) { this.sized = innerWidth * 4096 + innerHeight; this.mapW = box.clientWidth; }
+    if (!this.mapW) return;
     const k = this.mapW / T.w;
     for (let i = 0; i < n; i++) {
       const q = game.cars[i].pose, P = this.pins[i], x = Math.round((q.x - T.x0) * k * 2) / 2, y = Math.round((q.z - T.z0) * k * 2) / 2;

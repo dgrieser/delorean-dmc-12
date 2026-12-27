@@ -28,23 +28,27 @@ class Ribbon {
         return new Uint32Array(idx);
       });
       const P = attributes[0][1], o = (Math.min(n - 1, (a + b) >> 1) * cols + (cols >> 1)) * 3;
-      this.pieces.push({ lods, x: P[o], y: P[o + 1], z: P[o + 2], lod: -2 }); most += lods[0].length;
+      const box = new THREE.Box3().setFromArray(P.subarray(a * cols * 3, (b + 1) * cols * 3));
+      this.pieces.push({ lods, box, x: P[o], y: P[o + 1], z: P[o + 2], lod: -2, visible: false }); most += lods[0].length;
     }
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(most), 1)); g.index.setUsage(THREE.DynamicDrawUsage); g.setDrawRange(0, 0);
     this.mesh = new THREE.Mesh(g, material); this.mesh.receiveShadow = true; this.mesh.renderOrder = 2; this.mesh.frustumCulled = false;
   }
 
-  update(eye) {
+  update(eye, frustum) {
     let changed = false;
     for (const p of this.pieces) {
       const d = Math.hypot(p.x - eye.x, p.z - eye.z) - PIECE / 2, slack = 6;        // a little play, so that nothing flickers
       const lod = d < this.near + (p.lod === 0 ? slack : 0) ? 0 : d < this.mid + (p.lod === 1 ? slack : 0) ? 1 : p.lods.length > 2 ? 2 : -1;
-      if (lod !== p.lod) { p.lod = lod; changed = true; }
+      const visible = lod >= 0 && (!frustum || frustum.intersectsBox(p.box));
+      if (visible !== p.visible || (visible && lod !== p.lod)) changed = true;
+      p.lod = lod; p.visible = visible;
     }
     if (!changed) return;
     const index = this.geo.index; let k = 0;
-    for (const p of this.pieces) if (p.lod >= 0) { index.array.set(p.lods[p.lod], k); k += p.lods[p.lod].length; }
-    index.clearUpdateRanges(); index.addUpdateRange(0, k); index.needsUpdate = true; this.geo.setDrawRange(0, k);
+    for (const p of this.pieces) if (p.visible) { index.array.set(p.lods[p.lod], k); k += p.lods[p.lod].length; }
+    this.geo.setDrawRange(0, k);
+    if (k) { index.clearUpdateRanges(); index.addUpdateRange(0, k); index.needsUpdate = true; }
   }
 }
 
@@ -260,9 +264,18 @@ export async function buildRoad({ course, lite, U, aniso }) {
       material: ribbons[1]?.mesh.material || material(R, { frag: KERB_FRAG, call: 'kerbSurface', key: 'kerb', lite }) });
     r.mesh.name = 'kerb'; group.add(r.mesh); ribbons.push(r);
   }
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4();
   return {
     group,
-    update(view) { for (const r of ribbons) r.update(view.camera.position); },
+    update({ camera, inside }) {
+      // The mirrors also need the road behind us. For a single view, keep a
+      // small margin around the unjittered lens for temporal sampling.
+      if (!inside) {
+        vp.copy(camera.projectionMatrix); vp.elements[0] *= 0.98; vp.elements[5] *= 0.98;
+        frustum.setFromProjectionMatrix(vp.multiply(camera.matrixWorldInverse));
+      }
+      for (const r of ribbons) r.update(camera.position, inside ? null : frustum);
+    },
     dispose() { for (const r of ribbons) { r.geo.dispose(); r.mesh.material.dispose(); } for (const t of [tStreet, tStreetRelief, tWear]) t.dispose(); },
   };
 }
