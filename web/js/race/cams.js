@@ -1,7 +1,7 @@
 // Race cameras: chase, far chase, bonnet, bumper, cockpit and trackside television. Also the flight
 // behind the start menu, the view back, and the round the camera makes after the finish.
 import * as THREE from 'three';
-import { options, setOption, calm, live } from './options.js';
+import { options, setOption, calm, coarse, live } from './options.js';
 import { TRACKSIDE } from './trackside.js';
 
 export const VIEWS = ['chase', 'far', 'bonnet', 'bumper', 'cockpit', 'tv'];
@@ -120,10 +120,13 @@ export class RaceCams {
   // ---- behind the car: a spring for the direction, one for the distance
   follow(dt, root, car, F, game) {
     const c = this.camera, q = car.pose, speed = Math.abs(car.speed), fast = Math.min(1, speed / 58);
+    // On touch screens look over the roof, with more height for the wider portrait lens.
+    const mobile = coarse.matches && !car.tumbling;
+    const narrow = mobile ? smooth(clamp((1.6 - c.aspect) / 1.1, 0, 1)) : 0;
     // between where the car points and where it goes, so that a slide shows its flank
     const drift = car.speed > 4 ? wrapAngle(Math.atan2(-car.vz, car.vx) - q.yaw) : 0, want = q.yaw + clamp(drift, -0.9, 0.9) * 0.45;
     this.yaw += wrapAngle(want - this.yaw) * ease(dt, F.stiff + speed * 0.06);
-    const back = F.back + fast * 0.9 + clamp(this.push * 0.055, -0.45, 0.4);
+    const back = F.back + (mobile && F === FOLLOW.chase ? 0.85 : 0) + fast * 0.9 + clamp(this.push * 0.055, -0.45, 0.4);
     this.dist = this.dist ? this.dist + (back - this.dist) * ease(dt, 5) : back;
     this.pitch += (q.pitch - this.pitch) * ease(dt, 5);
     // a car close behind would fill the lens: look over it
@@ -133,7 +136,8 @@ export class RaceCams {
       over = Math.max(over, clamp((3.4 - d) / 1.4, 0, 1));
     }
     this.lift += (over * 1.05 - this.lift) * ease(dt, 4);
-    const p = this._a, up = F.up + fast * 0.12 + this.lift, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
+    const height = mobile ? F.back * (0.13 + narrow * 0.22) + fast * 0.5 : 0;
+    const p = this._a, up = F.up + height + fast * 0.12 + this.lift, cos = Math.cos(this.yaw), sin = Math.sin(this.yaw);
     p.set(q.x - cos * this.dist, q.y + up - Math.sin(this.pitch) * this.dist * 0.9, q.z + sin * this.dist);
     if (Math.abs(car.lateral) < this.course.at(car.s, this._u).half + 1) this.keepToRoad(p, car, 0.55);
     this.clear(p, car.s, 0.55);
@@ -142,13 +146,21 @@ export class RaceCams {
     const crest = this.course.surface(this._b.x, this._b.z, car.s, this._u).y + 0.5, line = (p.y + q.y + 0.9) / 2;
     if (crest > line) p.y += 2 * (crest - line);
     c.position.copy(p);
+    c.fov = this.lens(calm.matches ? F.fov + 5 : F.fov + F.wide * Math.pow(fast, 1.2)); c.near = 0.25;
     // into the bend: the aim goes ahead of the car and to the side the road takes
-    const aim = car.tumbling ? this.yaw : q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14)), reach = car.tumbling ? 0.5 : 4 + speed * 0.10, upright = Math.max(0, 1 - c.aspect);
-    this._aim.set(q.x + Math.cos(aim) * reach, q.y + F.aim + Math.sin(this.pitch) * reach - upright * 1.5, q.z - Math.sin(aim) * reach);
+    const aim = car.tumbling ? this.yaw : q.yaw + this.bend * (0.12 + 0.36 * Math.min(1, speed / 14)), reach = car.tumbling ? 0.5 : 4 + speed * 0.10;
+    this._aim.set(q.x + Math.cos(aim) * reach, 0, q.z - Math.sin(aim) * reach);
+    if (mobile) {
+      // Frame the car two thirds down the screen. In portrait leave room for the
+      // back of the car (17% of the picture) and the brake pedal below it (135px).
+      const center = c.aspect < 1 ? clamp(0.83 - 135 / innerHeight, 0.60, 0.68) : 0.655;
+      const down = Math.atan2(p.y - q.y - 0.6, Math.hypot(p.x - q.x, p.z - q.z));
+      const offset = Math.atan((2 * center - 1) * Math.tan(c.fov * Math.PI / 360));
+      this._aim.y = p.y - Math.tan(down - offset) * Math.hypot(p.x - this._aim.x, p.z - this._aim.z);
+    } else this._aim.y = q.y + F.aim + Math.sin(this.pitch) * reach - Math.max(0, 1 - c.aspect) * 1.5;
     c.lookAt(this._aim);
     c.rotateZ(-Math.sin(q.roll) * (car.tumbling ? 0.045 : 0.3));
     if (!calm.matches) this.shake(fast * fast * 0.004 + this.rough * 0.018 + this.jolt * 0.05, 0.0012 * fast + this.rough * 0.004 + this.jolt * 0.018);
-    c.fov = this.lens(calm.matches ? F.fov + 5 : F.fov + F.wide * Math.pow(fast, 1.2)); c.near = 0.25;
   }
 
   // Trees, houses and rock stand beside the road; a camera above the road meets none of them.

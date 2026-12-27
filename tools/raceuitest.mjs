@@ -289,6 +289,27 @@ try {
       }
       if (phone) await page.evaluate(async () => { (await import(new URL('js/race/options.js', location.href).href)).setOption('steering', 'slide'); });
       await P.shot(name + '-drive');
+      // Check the projected view at rest, approaching a bend and at speed in the forest.
+      if (phone) {
+        const framing = await page.evaluate(() => {
+          const a = window.app, R = a.race, car = R.game.player, root = R.ctx.carRoot, v = new window.THREE.Vector3(), bad = [];
+          const screenY = p => (1 - p.project(a.camera).y) / 2;
+          const brake = document.querySelector('.rt-brake').getBoundingClientRect().top / innerHeight;
+          for (const view of ['chase', 'far']) {
+            R.cams.set(view);
+            for (const [s, speed] of [[100, 0], [1000, 25], [4450, 35]]) {
+              car.reset(s, 0, speed); R.cams.cut(); a.tick(8); a.camera.updateMatrixWorld();
+              const q = car.pose, center = screenY(v.set(q.x, q.y + 0.6, q.z));
+              const road = screenY(R.course.point(car.s + 18, 0, 0, v));
+              const bumper = screenY(v.set(-2.1, 0.3, 0).applyQuaternion(root.quaternion).add(root.position));
+              if (center < 0.60 || center > 0.72 || center - road < 0.10 || bumper > (innerWidth < innerHeight ? brake : 1))
+                bad.push({ view, s, center, road, bumper, brake });
+            }
+          }
+          return bad;
+        });
+        assert.deepEqual(framing, [], `${name}: mobile chase framing`);
+      }
       await page.locator('.rh [data-act="pause"]').click(); await P.tick(2); assert.deepEqual(await cut(), [0, false, []], `${name}: pause menu`); await P.shot(name + '-pause');
       await P.context.close();
     }
