@@ -334,7 +334,7 @@ export class Car {
     if (!node) return;
     node.quaternion.setFromEuler(SHIFT_E.set(s.p[0] * 0.115, 0, -s.p[1] * 0.225, 'XYZ')).premultiply(node.userData.base);
     node.position.y = node.userData.baseY + s.p[2] * 0.009;
-    this.updateGearBoot?.();
+    this.bootMoving = !!this.updateGearBoot?.(dt);
   }
 
   roadWheelAngles() {

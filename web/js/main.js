@@ -407,7 +407,7 @@ function rest(on) {
   resting = on;
   const parts = [...car.root.children.filter(o => o !== car.body), ...car.body.children];
   for (const o of parts) if (on) o.updateMatrixWorld = still; else delete o.updateMatrixWorld;
-  if (on) { rest.boot = car.updateGearBoot; car.updateGearBoot = null; } else { car.updateGearBoot = rest.boot; carRoot.updateMatrixWorld(true); }
+  if (on) { rest.boot = car.updateGearBoot; car.updateGearBoot = null; } else { car.updateGearBoot = rest.boot; car.updateGearBoot?.(0); carRoot.updateMatrixWorld(true); }
 }
 // The show car's pictures alone fill 300 MB of a phone's graphics memory, and with the course on top the
 // browser may throw the page out. During the race small copies stand in: half the size for the largest in
@@ -499,7 +499,7 @@ function activity() {
     });
     watched.mats = [...mats].map(m => [m, -1, 0]);
   }
-  let level = 0;
+  let level = car.bootMoving ? 1 : 0;
   for (const w of watched.nodes) {
     const e = w[0].matrixWorld.elements, p = w[1];
     let d = p[16] === (w[0].visible ? 1 : 0) ? 0 : 1;
@@ -621,7 +621,7 @@ function update(dt) {
       if (e === 'ignOn') audio.relay(true);
     }
     const panelsMoving = Object.values(car.panels).some(p => p.moving) || car.tollMoving;
-    const moving = panelsMoving || Math.abs(sim.speed) > 0.01;
+    const moving = panelsMoving || car.bootMoving || Math.abs(sim.speed) > 0.01;
     // shadows only re-render when something moves (or a few frames after)
     if (moving || shadowFrames > 0 || car.wipers.moving || controls.moving) renderer.shadowMap.needsUpdate = true;
     sceneMoving = moving || shadowFrames > 0 || car.wipers.moving || race.active;

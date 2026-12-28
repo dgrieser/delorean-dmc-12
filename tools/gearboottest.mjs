@@ -38,7 +38,39 @@ try {
         }
       });
     }
-    return {meshes:meshes.length,fixed,top,maxBase,maxNeck,maxNormal,maxReturn,movement,openingClear,rimIntact};
+    const shaft=s.getObjectByName('GearShaft'),knob=s.getObjectByName('DetailedGearKnob');
+    const height=shaft.geometry.parameters.height;
+    const axis=new T.Vector3(),bottom=new T.Vector3(),tip=new T.Vector3(),ball=new T.Vector3();
+    const k=meshes.findIndex(m=>m.name==='gear_boot_leather'),skin=meshes[k].geometry.attributes.position;
+    const pt=new T.Vector3(),local=new T.Vector3(),inv=new T.Quaternion();
+    let maxTilt=0,maxBottom=0,maxFlex=0,maxLift=0;
+    // Inspect the moving sleeve, including the lift over the reverse lockout.
+    c.gear='R';
+    for(let frame=0;frame<140;frame++){
+      c.moveShifter(1/60);
+      axis.set(0,1,0).applyQuaternion(s.quaternion);
+      bottom.copy(shaft.position).applyQuaternion(s.quaternion).add(s.position).addScaledVector(axis,-height/2);
+      tip.copy(bottom).addScaledVector(axis,height);
+      ball.copy(knob.position).applyQuaternion(s.quaternion).add(s.position);
+      if(tip.distanceTo(ball)>.02) throw Error('Shaft disconnected from knob');
+      maxBottom=Math.max(maxBottom,bottom.y);
+      maxLift=Math.max(maxLift,s.position.y-restPos.y);
+      inv.copy(s.quaternion).invert();
+      for(let i=0;i<skin.count;i++){
+        pt.fromBufferAttribute(skin,i);
+        local.fromArray(rest[k],i*3);
+        if(local.y>.56){
+          pt.sub(s.position).applyQuaternion(inv);
+          maxTilt=Math.max(maxTilt,pt.distanceTo(local.sub(restPos)));
+        }else if(local.y>.514 && local.y<.53)maxFlex=Math.max(maxFlex,pt.distanceTo(local));
+      }
+    }
+    const versions=()=>meshes.map(m=>m.geometry.attributes.position.version);
+    const settled=versions();
+    for(let frame=0;frame<100;frame++)c.moveShifter(1/60);
+    const frozen=!c.bootMoving && versions().every((v,i)=>v===settled[i]);
+    return {meshes:meshes.length,fixed,top,maxBase,maxNeck,maxNormal,maxReturn,movement,openingClear,rimIntact,
+      maxBottom,maxLift,maxTilt,maxFlex,frozen};
   });
   assert.equal(result.meshes,3); assert(result.fixed>100&&result.top>100);
   assert(result.openingClear,'Console still fills the recessed boot opening');
@@ -48,6 +80,10 @@ try {
   assert(result.maxNormal<1e-6,'Invalid deformed normals');
   assert(result.maxReturn<1e-6,'Boot failed to return to neutral');
   assert(result.movement>.02,'Gear lever did not move');
+  assert(result.maxBottom<.509 && result.maxLift>.007,'Shaft must reach below the deck throughout reverse lift');
+  assert(result.maxTilt<2e-6,'Straight sleeve bent or detached during shift');
+  assert(result.maxFlex>.003,'Skirt did not fold with the gate');
+  assert(result.frozen,'Idle leather kept updating');
   assert.deepEqual(errors,[]);
   console.log('All six gears and neutral: fixed hem, attached collar, valid normals and return pose passed.',result);
 } finally {await browser.close();}

@@ -104,7 +104,9 @@ export class Garage {
     const bytes = new Uint8Array(data), names = {}, meshes = [], unseen = new Set(this.ctx.lite ? [...head.unseen, ...head.fine] : head.unseen), glimpsed = new Set(head.mirror);
     this.ctx.car.root.traverse(o => {
       if (!o.isMesh) return;
-      const k = names[o.name] = (names[o.name] ?? -1) + 1, key = `${o.name}#${k}`, list = !k && head.meshes[o.name];
+      const k = names[o.name] = (names[o.name] ?? -1) + 1, key = `${o.name}#${k}`;
+      // The simulated boot replaces the packaged triangles at runtime.
+      const list = !k && !o.name.startsWith('gear_boot_') && head.meshes[o.name];
       let index = null;
       if (list && o.geometry.index) {
         const n = o.geometry.attributes.position.count, a = new (n < 65536 ? Uint16Array : Uint32Array)(list[1]);

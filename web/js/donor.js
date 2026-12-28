@@ -24,12 +24,16 @@ export async function loadDonorMaterials() {
     if (spec.emissiveMap) m.emissiveMap = await texture(spec.emissiveMap, true);
     if (spec.normalMap) { m.normalMap = await texture(spec.normalMap, false); m.normalScale.set(.6, .6); }
     if (name.includes('phong4SG')) brushedSteel(m);
-    if (spec.detail === 'leather' || spec.detail === 'boot_leather') {
-      const boot = spec.detail === 'boot_leather';
-      m.normalMap = await texture('../tex/cabin/hide_n.jpg', false, boot ? 5 : 6.25);     // 16 cm of hide a tile
-      m.roughnessMap = await texture('../tex/cabin/hide_r.jpg', false, boot ? 5 : 6.25);
-      m.normalScale.setScalar(boot ? .6 : .75); m.roughness = .82;
-      m.clearcoat = .35; m.clearcoatRoughness = .42;        // finished hide: dark, with a soft sheen on every roll
+    if (spec.detail === 'boot_leather') {
+      m.normalMap = await texture('../tex/cabin/boot_n.jpg', false, 1 / .048);
+      m.roughnessMap = await texture('../tex/cabin/boot_r.jpg', false, 1 / .048);
+      m.normalScale.setScalar(.88); m.roughness = .68;
+      m.clearcoat = .28; m.clearcoatRoughness = .38;
+    } else if (spec.detail === 'leather') {
+      m.normalMap = await texture('../tex/cabin/hide_n.jpg', false, 6.25);     // 16 cm of hide a tile
+      m.roughnessMap = await texture('../tex/cabin/hide_r.jpg', false, 6.25);
+      m.normalScale.setScalar(.75); m.roughness = .82;
+      m.clearcoat = .35; m.clearcoatRoughness = .42;
     }
     if (spec.detail === 'carpet') {
       m.map = await texture('../tex/cabin/carpet_c.jpg', true, 4);
