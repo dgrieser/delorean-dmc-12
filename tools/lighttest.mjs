@@ -142,6 +142,12 @@ try {
       assert(await page.evaluate(() => window.app.lamps.lights.cabin.intensity < .01), 'Dome lamp did not go out after its delay');
       for (const n of dome) assert((await intensity(n)) < .01, 'Dome lens stayed lit with doors shut');
     }
+    assert(await page.evaluate(() => {
+      const { lamps, sim, ui } = window.app;
+      ui.actions.lights(2); lamps.update(0.2, sim, { scene: 'showroom' }); ui.actions.lights(0);
+      for (let i = 0; i < 4600; i++) lamps.update(1 / 60, sim, { scene: 'showroom' });
+      return Object.values(lamps.spill).every(l => l.color.toArray().every(Number.isFinite));
+    }), 'Fading lamps corrupted the showroom floor');
     assert.deepEqual(errors, []);
     console.log(`${model}: rendered indicators, hazards, parking/markers/plate, low/high/flash, brake and reverse passed; cabin/door controls passed`);
     await page.close();

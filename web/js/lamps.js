@@ -54,7 +54,12 @@ function lensFrame(mesh) {
 
 class Bulb {
   constructor(rise = 0.06, fall = 0.10) { this.v = 0; this.rise = rise; this.fall = fall; }
-  step(target, dt) { const tau = target > this.v ? this.rise : this.fall; this.v += (target - this.v) * Math.min(1, dt / tau); return this.v; }
+  step(target, dt) {
+    const tau = target > this.v ? this.rise : this.fall;
+    this.v += (target - this.v) * Math.min(1, dt / tau);
+    if (Math.abs(target - this.v) < 1e-6) this.v = target;
+    return this.v;
+  }
 }
 
 const RED = { tint: [0.37, 0.045, 0.058], emissive: [1.6, 0.034, 0.001], hot: [2.3, 0.50, 0.05] };
@@ -66,7 +71,7 @@ const CLEAR = { tint: [0.90, 0.91, 0.90], emissive: [1.7, 1.45, 1.10], hot: [3.2
 // times stronger than that so they still read next to shop windows. In brighter scenes the camera's
 // exposure would hide them almost completely.
 const BEAM = 8;
-const SCENE = { night: [1, 1, 1], dusk: [0.9, 0.9, 0.8], sunset: [0.10, 0.4, 0.22], showroom: [0.42, 0.8, 0.30], studio: [0.10, 0.30, 0.16], day: [0.03, 0.22, 0.10] };      // [beams, glare, cabin lamps]
+const SCENE = { night: [1, 1, 1], dusk: [0.9, 0.9, 0.8], sunset: [0.10, 0.4, 0.22], showroom: [0.42, 0.8, 0.46], studio: [0.10, 0.30, 0.32], day: [0.03, 0.22, 0.28] };      // [beams, glare, cabin lamps]
 
 export class Lamps {
   constructor(car, scene) {
@@ -147,9 +152,16 @@ export class Lamps {
 
     this.b = {};
     for (const k of ['low', 'high', 'park', 'tail', 'brake', 'rev', 'tL', 'tR', 'cab', 'courtL', 'courtR']) this.b[k] = new Bulb(k === 'low' || k === 'high' ? 0.09 : 0.05, k === 'low' || k === 'high' ? 0.18 : 0.09);
-    this.state = { headlights: 0, flash: false, turn: 0, hazard: false, brake: false, reverse: false, interior: 'door', dimmer: 0.8 };
-    this.flasher = { t: 0, on: false };
+    this.reset();
     this.onTick = null;
+  }
+
+  reset() {
+    this.domeHold = 0;
+    for (const bulb of Object.values(this.b)) bulb.v = 0;
+    this.state ||= {};
+    Object.assign(this.state, { headlights: 0, flash: false, turn: 0, hazard: false, brake: false, reverse: false, interior: 'door', dimmer: 0.8 });
+    this.flasher = { t: 0, on: false };
   }
 
   // lens shaders for the imported car
@@ -267,7 +279,12 @@ export class Lamps {
     // the high beam's extra candela are only partly shown: the camera would stop down for them
     LAMP.uBeamI.value.set(L.lowL.intensity, L.highL.intensity * 0.42).multiplyScalar(BEAM * beam);
     // corner lights mix the lamps behind them: red tail and brake, amber indicator
-    const mix = (l, red, amber) => { l.intensity = red + amber; if (red + amber > 0) l.color.setRGB(red + amber, red * 0.018 + amber * 0.27, red * 0.006 + amber * 0.012, THREE.LinearSRGBColorSpace).multiplyScalar(1 / (red + amber)); };
+    const mix = (l, red, amber) => {
+      l.intensity = red + amber;
+      // Normalizing by the reciprocal overflows for a bulb fading to zero.
+      const a = l.intensity > 0 ? amber / l.intensity : 0;
+      l.color.setRGB(1, 0.018 + 0.252 * a, 0.006 + 0.006 * a, THREE.LinearSRGBColorSpace);
+    };
     mix(S.RL, L.tailL.intensity, L.turnRL.intensity); mix(S.RR, L.tailR.intensity, L.turnRR.intensity);
     mix(S.FL, 0, L.turnFL.intensity); mix(S.FR, 0, L.turnFR.intensity);
     S.rev.intensity = L.revL.intensity * 3; S.rev.color.setRGB(1, 0.88, 0.70, THREE.LinearSRGBColorSpace);

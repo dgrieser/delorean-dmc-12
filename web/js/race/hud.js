@@ -2,13 +2,14 @@ import { tr, translate } from '../language.js';
 // Race display and menus. The rev counter speaks the language of the car's own instruments, messages
 // about the road come as the yellow signs of a German road. Nothing is written to the page unless it changed.
 import { VIEWS, VIEW_NAMES } from './cams.js';
+import { orbitControls } from './replay-camera.js';
 import { options, setOption, onOption, live, calm } from './options.js';
 import { raceLine } from './rivals.js';
 
 const RPM_MAX = 7, RED = 6, A0 = 222, A1 = -42;               // thousand rpm; degrees, counter-clockwise from 3 o'clock
 const GEARS = ['R', 'N', '1', '2', '3', '4', '5'];
 const PLACES = ['Viaduct', 'Bad Oberdorf'];                    // what begins where the first and the second sector end
-const viewsDE = { chase: 'Verfolger', far: 'Fernansicht', bonnet: 'Haube', bumper: 'Stoßstange', cockpit: 'Cockpit', tv: 'Strecke' };
+const viewsDE = { action: 'Action', free: 'Frei', chase: 'Verfolger', far: 'Fernansicht', bonnet: 'Haube', bumper: 'Stoßstange', cockpit: 'Cockpit', tv: 'Strecke' };
 const viewName = id => tr(VIEW_NAMES, viewsDE)[id];
 const zonesDE = { mountain: 'Pass', viaduct: 'Viadukt', forest: 'Wald', village: 'Dorf' };
 const hintsDE = {
@@ -371,9 +372,9 @@ export class RaceHud {
       <input type="range" min="${r.from}" max="${r.end}" step="any" aria-label="${tr('Replay position', 'Position in der Wiederholung')}">
       <output></output></div>
       <div class="rr-row">
-        <button type="button" aria-label="${tr('Rewind 5 seconds', '5 Sekunden zurück')}">« 5s</button>
+        <button type="button" aria-label="${tr('Rewind 5 seconds', '5 Sekunden zurück')}"><svg viewBox="0 0 32 24"><path d="M15 4l-9 8 9 8M26 4l-9 8 9 8"/></svg></button>
         <button type="button" class="rr-play">Pause</button>
-        <button type="button" aria-label="${tr('Fast forward 5 seconds', '5 Sekunden vor')}">5s »</button>
+        <button type="button" aria-label="${tr('Fast forward 5 seconds', '5 Sekunden vor')}"><svg viewBox="0 0 32 24"><path d="M6 4l9 8-9 8M17 4l9 8-9 8"/></svg></button>
         <button type="button" aria-label="${tr('Replay speed', 'Geschwindigkeit')}" title="${tr('Change playback speed', 'Geschwindigkeit ändern')}"></button>
         <button type="button" aria-label="${tr('Replay camera', 'Kamera')}" title="${tr('Change camera', 'Kamera wechseln')}"></button>
         <button type="button" class="rr-exit">${tr('Exit', 'Ende')}</button>
@@ -421,19 +422,31 @@ export class RaceHud {
     if (this.counter.textContent !== text) this.counter.textContent = text;
     const label = r.paused ? tr('Play', 'Start') : 'Pause';
     if (this.play.textContent !== label) this.play.textContent = label;
-    const speed = r.rate === 1 ? '1×' : r.rate === 0.5 ? '½×' : '¼×';
+    const speed = ({ 0.5: '½×', 0.25: '¼×', 0.125: '⅛×' })[r.rate] || r.rate + '×';
     if (this.rate.textContent !== speed) this.rate.textContent = speed;
   }
 
-  replayAngle(view) { this.angle.textContent = viewName(view); }
+  replayAngle(view, orbit) {
+    this.angle.textContent = viewName(view);
+    this.surface?.remove();
+    if (view === 'free') {
+      const area = this.surface = document.createElement('div');
+      area.className = 'rr-orbit';
+      area.textContent = tr('Drag to orbit · Scroll or pinch to zoom', 'Ziehen zum Drehen · Mausrad oder zwei Finger zum Zoomen');
+      this.bar.before(area);
+      orbitControls(area, orbit);
+    }
+  }
 
-  closeReplay() { this.bar.remove(); document.body.classList.remove('replaying'); }
+  closeReplay() { this.surface?.remove(); this.surface = null; this.bar.remove(); document.body.classList.remove('replaying'); }
 
   pauseMenu() {
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
       <header><h2 id="rm-title">${tr('Paused', 'Pause')}</h2></header>
       <div class="rm-acts"><button type="button" class="rm-go" data-act="resume">${tr('Resume', 'Weiter')}</button><button type="button" data-act="reset">${tr('Back to the road', 'Zurück zur Straße')}</button><button type="button" data-act="again">${tr('Restart the race', 'Neustart')}</button><button type="button" data-act="quit">${tr('Quit to the car', 'Zurück zum Auto')}</button>${this.replayButton()}</div>
-      <div class="rm-rows">${this.settings()}</div>
+      <div class="rm-rows">${this.settings()}
+        ${this.row('motion', tr('Speed effects', 'Tempoeffekte'), [[true, tr('On', 'An')], [false, tr('Off', 'Aus')]])}
+      </div>
       <p class="rm-hint"></p>
       <p class="rm-credit">${tr('Terrain and buildings by', 'Gelände und Gebäude von')} Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, ${tr('edited', 'bearbeitet')}</p>
     </section>`;

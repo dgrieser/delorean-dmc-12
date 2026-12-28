@@ -179,6 +179,25 @@ export async function build(ctx) {
     flocks.push(row); await breathe();
   }
   const all = unpack(bin, meta, course, KINDS); await breathe();
+  // Share the render instances with physics. Populate only the 100 m
+  // forest tiles that a car (or a replay camera) actually reaches.
+  const tileRanges = new Map(meta.ids.map((id, i) => [id, [meta.start[i], meta.start[i + 1] ?? meta.count]]));
+  course.trunks = (solids, x, z) => {
+    const cx = Math.floor((x + 1500) / CHUNK), cz = Math.floor((z + 1500) / CHUNK);
+    for (let j = Math.max(0, cz - 1); j <= Math.min(29, cz + 1); j++) {
+      for (let i = Math.max(0, cx - 1); i <= Math.min(29, cx + 1); i++) {
+        const id = j * 30 + i, range = tileRanges.get(id);
+        if (!range || solids.tiles.has(id)) continue;
+        solids.tiles.add(id);
+        for (let t = range[0]; t < range[1]; t++) {
+          const o = t * STRIDE, kind = all[o + 9], h = all[o + 3] * KINDS[kind].h;
+          if (kind >= HAZEL || h < 3.6) continue;
+          const tx = all[o], y = all[o + 1], tz = all[o + 2];
+          solids.add(tx, tz, tx, tz, 0.06 + 0.011 * h, 'wood', y - 0.3, y + h);
+        }
+      }
+    }
+  };
   const wildlife = course.wildlife = new Wildlife(course, all, STRIDE); group.add(wildlife.mesh);
   const rounds = lite ? LOW : HIGH, shots = photograph(renderer, near, atlases, rounds, lite); step(); await breathe();
   const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);

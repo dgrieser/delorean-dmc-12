@@ -26,7 +26,7 @@ or `?lite` to force the lighter mode used on phones.
 
 | Area | Controls |
 |---|---|
-| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Preset shots: engine bay, front trunk, wheel, cockpit, and the ignition key: it hides behind the wheel hub, so the driver leans over to it, also when the key is turned from the panel or with K. |
+| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Both seats follow the wipers, windows, lights, fan, radio, glovebox and visors. Presets show the engine bay, front trunk, wheel, open doorway and ignition key. It hides behind the wheel hub, so the driver leans over to it, also when the key is turned from the panel or with K. |
 | **Body** | Gull-wing doors with a torsion-bar + gas-strut model, bonnet (hinged at the nose, as on the real car) and louvred engine cover on gas struts. Panels swing, settle and latch, with sound. |
 | **Cabin controls** | Every control is a separate part that moves the way the real one does, and works in 3D: tap, hold or drag it. The panel buttons and keys move the same parts. See the table below. |
 | **Ignition** | Off → Acc → On → Start (hold). The key turns through its four positions with the fob swinging from it, the starter cranks, the V6 fires with a cold-start fast idle that settles as the coolant warms. Rev limiter at 6400 rpm. |
@@ -68,7 +68,8 @@ on this device. **Body** includes the switch between black and grey leather.
 
 Sound is on by default and starts on the first interaction allowed by the browser.
 Use the speaker button in the panel or race, or press **M**. They share one setting
-until you reload the page. Try the starter from the driver's seat and again behind the car.
+until you reload the page. The reset arrow restores the garage, including the browser
+language and panel height. Race options and best times are kept. Try the starter from the driver's seat and again behind the car.
 
 The stock PRV sound is an approximation. The original effects and radio music were generated
 with the Sound plugin (Audiogen). Bird calls use blackbird, robin, chaffinch and great tit phrases
@@ -77,6 +78,8 @@ of a particular car. The Web Audio model in `web/js/prv.js` blends four engine l
 and throttle with the PRV's alternating 150° and 90° firing intervals, induction, valve gear
 and starter. The listening position, doors and windows change the balance between the cabin
 and the outside world. The showroom adds short reflections from the walls.
+The horn pairs the original generated sample at about 404 Hz with a second layer at about 500 Hz.
+Each note has its own attack and release.
 
 The effects in `web/assets/audio/` are packed as mono FLAC files. The end positions in
 `web/js/samples.js` count frames at 32 kHz. Sound loads the shared car effects once.
@@ -115,15 +118,22 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 
 Tap the handbrake as you turn in, then release it and steer out of the slide.
 Drive off the road and explore the surrounding terrain. The car can roll over and stays intact.
-Recovery is manual. Press R or tap **Back to the road** to return to the last safe stretch.
+Trees and buildings beyond the roadside have solid trunks and walls. Recovery is manual. Press R or tap **Back to the road** to return to the last safe stretch.
 Shortcuts do not advance the lap. Bales, signs and markers can fly loose, and guardrails retain dents until you restart.
 
 Press V during a race or choose **Instant replay** from pause or results. The replay starts
 nine seconds back and keeps up to thirty seconds. Drag the timeline to scrub, tap the skip
 buttons to jump five seconds, or tap the camera and speed buttons to cycle views and playback rates.
-On a gamepad, press A to play or pause, Y to
-change camera, X for slow motion or left and right to skip two seconds.
+Action opens by default and changes angles for slides, jumps and impacts. Choose **Free**
+to orbit the car by dragging and zoom with the wheel or a pinch, even while paused.
+Trackside and the driving views remain available. Speeds cycle through 1×, ½×, ¼×, ⅛×,
+2× and 8×. On a gamepad, press A to play or pause, Y to change camera, X to change speed
+or left and right to skip two seconds.
 V, Esc, the B button or Exit returns to the race or menu.
+
+The pause menu’s **Speed effects** switch controls motion blur and subtle camera
+vibration at speed. It starts on and remembers your choice. The system’s reduced
+motion setting suppresses both effects.
 
 Braking at a standstill engages reverse. Views: chase, far, bonnet, bumper, cockpit and trackside television.
 All cars use the demo's stainless finish, trim and plate, with simplified exterior meshes for racing.

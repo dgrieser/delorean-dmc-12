@@ -231,6 +231,13 @@
 @media (prefers-reduced-motion: reduce) { #race-ui *, #race-touch *, #race-load * { transition: none !important; } }
 
 /* Instant replay */
+.rr-orbit {
+  position: absolute; inset: 0; touch-action: none; pointer-events: auto; cursor: grab;
+  text-align: center; padding-top: var(--t); text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  animation: orbit-hint 4s both;
+}
+.rr-orbit:active { cursor: grabbing; }
+@keyframes orbit-hint { 75% { opacity: 1; } 100% { opacity: 0; } }
 .replaying :is(.rh, #race-touch) { visibility: hidden; }
 .rr {
   position: absolute; bottom: var(--b); left: var(--l); right: var(--r); margin: auto;
@@ -255,6 +262,7 @@
   padding: 0; height: 44px; min-width: 0; font: inherit; color: var(--print); background: #272a2c;
   border: 1px solid var(--hair); border-radius: 6px; cursor: pointer;
 }
+#race-ui .rr-row svg { width: 30px; height: 24px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 #race-ui .rr-row .rr-play { color: var(--ink); background: var(--sign); }
 #race-ui .rr-row button:active { background: var(--print); color: var(--ink); }
 @media (max-width: 480px) {

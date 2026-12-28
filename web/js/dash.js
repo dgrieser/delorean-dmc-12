@@ -82,8 +82,11 @@ export class Cluster {
     const c = this.glow.getContext('2d');
     setup(c); c.fillStyle = '#000'; c.fillRect(0, 0, 800, 221);
     if (this.illumOn) {
+      // The sRGB canvas is decoded to linear light by the emissive map.
+      c.save(); c.globalAlpha = Math.pow(this.illumOn, 1 / 2.2);
       for (const [k, g] of Object.entries(G)) drawDial(c, k, g, true);
       drawOdometer(c, this.miles || 0, this.trip || 0, true);
+      c.restore();
     }
     for (const k of Object.keys(LAMPS)) if (this.lampState[k]) {
       drawLamp(c, k, true);
@@ -129,8 +132,8 @@ export class Cluster {
     const odoKey = `${Math.floor(miles * 10 * 20)}|${Math.floor(trip * 10)}`;
     if (odoKey !== this.odo) { this.odo = odoKey; this.drawBase(miles, trip); if (this.illumOn) this.drawGlow(); }
     const illum = lights.panel ? lights.dimmer : 0;            // fed by the light switch, in any key position
-    this.mat.emissiveIntensity = Math.max(illum * 0.9, Object.values(this.lampState).some(Boolean) ? 1.6 : 0);
-    this.needleMat.emissiveIntensity = 0.12 + illum * 2.2;
+    this.mat.emissiveIntensity = illum || Object.values(this.lampState).some(Boolean) ? 1.6 : 0;
+    this.needleMat.emissiveIntensity = 0.12 + illum * 2.8;
   }
 }
 

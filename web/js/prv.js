@@ -160,6 +160,12 @@ export class EngineSynth {
       if (this.layers) { out[i] *= 0.54; front[i] *= 0.74; }
     }
     if (this.layers) this.textures(out, front, n);
+    // Bring the player's idle up about 4 dB. Blend back to the normal
+    // mix above idle and leave the starter and other cars alone.
+    if (full && this.rpm < 1900) {
+      const gain = 1 + 0.55 * Math.max(0, Math.min(1, (this.rpm - 350) / 350, (1900 - this.rpm) / 800));
+      for (let i = 0; i < n; i++) { out[i] *= gain; front[i] *= gain; }
+    }
   }
 }
 

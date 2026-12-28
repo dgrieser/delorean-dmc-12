@@ -145,21 +145,21 @@ try {
         const y=Math.floor(target.height*v);
         renderer.readRenderTargetPixels(target,Math.floor(target.width/2),y,1,1,pixel);
         const slope=(1-2*(y+.5)/target.height)*Math.tan(Math.PI/6);
-        results.push([T.DataUtils.fromHalfFloat(pixel[0]),v===.5 ? z+(z===5 ? 17 : 28) : 2/slope]);
+        results.push([T.DataUtils.fromHalfFloat(pixel[0]),v===.5 ? z+52 : 2/slope]);
       }
     }
     renderer.setRenderTarget(null);pipeline.backdrop=null;
     await window.app.setEnv('showroom');
     return results;
   });
-  for (const [got,want] of depths) assert(Math.abs(got-want)<.05,`Backdrop depth ${got}, expected ${want}`);
+  for (const [got,want] of depths) assert(Math.abs(got-want)<=Math.max(.05,want/1024),`Backdrop depth ${got}, expected ${want}`);
   console.log('Reprojection: ground and panorama depths passed in orbit and free view.');
 
   for(const [width,height] of [[1870,984],[1024,640],[844,390],[390,844],[320,568]]) {
     await desktop.setViewportSize({width,height});
     for(const lang of ['en','de']) {
-      if(await desktop.locator('html').getAttribute('lang')!==lang)await desktop.locator('#lang').click();
-      const bounds=await desktop.evaluate(()=>['#grip','#race','#lang','#snd','#help-btn','#ui-toggle'].map(s=>{
+      if(await desktop.locator('html').getAttribute('lang')!==lang)await desktop.locator('[data-lang="'+lang+'"]').click();
+      const bounds=await desktop.evaluate(()=>['#grip','#reset','#race','#snd','#ui-toggle','#lang','#help-btn'].map(s=>{
         const el=document.querySelector('.rail '+s),r=el.getBoundingClientRect();
         return {s,left:r.left,right:r.right,top:r.top,height:r.height,overflow:el.scrollWidth-el.clientWidth};
       }));
@@ -176,7 +176,7 @@ try {
   await desktop.keyboard.press('Escape');
   assert(!await desktop.locator('#help').isVisible());
   await desktop.keyboard.press('Tab');
-  assert.equal(await desktop.evaluate(()=>document.activeElement.id),'ui-toggle');
+  assert.equal(await desktop.evaluate(()=>document.activeElement.dataset.cam),'orbit');
   await desktop.keyboard.press('Shift+Slash');
   assert(await desktop.locator('#help').isVisible());
   assert(!await desktop.evaluate(()=>app.lamps.state.hazard));
@@ -188,5 +188,50 @@ try {
   await desktop.locator('#grip').click();
   assert(await desktop.locator('#snd').isVisible() && !await desktop.locator('.rack-body').isVisible());
   await desktop.locator('#grip').click();
+  await desktop.setViewportSize({width:1280,height:800});
+  const firstDim = await desktop.evaluate(()=>{
+    const slider=document.querySelector('#illum');
+    slider.value=25; slider.dispatchEvent(new Event('input'));
+    return [app.lamps.state.headlights, app.lamps.state.dimmer];
+  });
+  assert.deepEqual(firstDim,[1,.25]);
+  for(const seat of ['driver','passenger']) {
+    const bad = await desktop.evaluate(seat=>{
+      const a=window.app, A=a.ui.actions, T=window.THREE, failures=[];
+      a.rig.setMode(seat,true);
+      function check(action, ...points) {
+        action(); a.tick(60); a.camera.updateMatrixWorld();
+        for(const xyz of points) {
+          const p=new T.Vector3(...xyz).applyMatrix4(a.car.body.matrixWorld).project(a.camera);
+          if(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z))>=1) failures.push([xyz,p.toArray()]);
+        }
+      }
+      A.wipe('off');
+      check(()=>A.wipe('low'),[.24,.67,-.17],[.72,.97,0]);
+      check(()=>A.toll('L'),[-.055,.53,-.048],[-.015,.82,-.77]);
+      check(()=>A.toll('R'),[-.055,.53,.025],[-.015,.82,.77]);
+      check(()=>A.cabin('on'),[.005,1.077,0]);
+      check(()=>A.dimmer(.6),[.265,.52,-.063],[.4,.76,-.4]);
+      check(()=>A.fan(2),[.35,.55,.025]);
+      check(()=>A.flap('glove'),[.58,.7,.38]);
+      check(()=>A.flap('visor'),[.05,1.04,-.27],[.05,1.04,.27]);
+      check(()=>A.radio('power'),[.36,.64,0]);
+      return failures;
+    },seat);
+    assert.deepEqual(bad,[],seat+' cockpit framing');
+  }
+  await desktop.evaluate(async()=>{
+    const A=app.ui.actions;
+    A.panel('doorL'); A.gear('3'); A.rain(1); A.trim('grey'); await A.env('night'); A.toll('L'); app.tick(120);
+  });
+  await desktop.locator('#reset').click();
+  await desktop.waitForFunction(()=>app.env.current==='showroom');
+  const defaults=await desktop.evaluate(()=>{
+    app.tick(90);
+    return [app.state.trim,app.state.rain,app.state.sound,app.state.radio.on,app.controls.hvac.fan,app.sim.gear,
+      app.sim.ignition,app.car.doorL.latched,app.car.wipers.phase,app.car.toll.L.pos,app.lamps.state.headlights,
+      app.lamps.state.dimmer,app.rig.mode,document.documentElement.lang===(/^de/i.test(navigator.language)?'de':'en')];
+  });
+  assert.deepEqual(defaults,['black',0,true,false,0,'N',0,true,0,0,0,.8,'orbit',true]);
   assert.deepEqual(errors,[]);console.log('Layout: both languages, header, folding and UI visibility passed.');
 } finally { await browser.close(); }

@@ -111,6 +111,10 @@ try {
     const rock = station(88.5);
     if (new Set([rock, pop, soul]).size !== 3) throw Error('Stations share music');
     A.radio('power'); await measure('off');
+    A.horn(true); await measure('horn');
+    if (audio.horn.level.value < 0.01 || audio.hornHigh.level.value < 0.01 ||
+        audio.hornHigh.rate.value / audio.horn.rate.value < 1.2) throw Error('Horn pair not sounding');
+    A.horn(false); await measure('off');
     A.start(true); await measure('starter'); a.tick(125); A.start(false); await measure('running');
     A.ign(0); a.tick(160); A.rain(1); a.tick(100); await measure('rain');
     return levels;

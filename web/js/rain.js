@@ -1008,7 +1008,7 @@ export class Rain {
     u.uUnproject.value.copy(u.uVP.value).invert(); { const e = camera.matrixWorld.elements; u.uEye.value.set(e[12], e[13], e[14], this.env.onCourse ? 170 : 45); }
     const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, inside ? 1 : 0);
     const projected = !this.env.onCourse && this.env.preset.backdrop;
-    const radius = projected ? floorRadius(u.uEye.value) : 60;
+    const radius = projected ? floorRadius(u.uEye.value, projected.floor) : 60;
     this.groundMesh.scale.set(radius, 1, radius);
     this.groundMesh.position.set(projected ? 0 : c.x, 0.0032, projected ? 0 : c.z);
     this.groundMesh.updateMatrixWorld();

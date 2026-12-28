@@ -348,7 +348,8 @@ void main() {
       }
       // the share of the time in which nothing passed belongs to the pixel itself
       sum += vec4( c, 1.0 ) * ( ( float( TAPS ) - sum.a ) * ( 1.0 - smoothstep( 0.3, 0.9, own / reach ) ) + 0.05 );
-      c = mix( c, sum.rgb / sum.a, smoothstep( 1.25, 3.0, reach ) );
+      // Keep some of the sharp exposure for thin posts and road markings.
+      c = mix( c, sum.rgb / sum.a, 0.76 * smoothstep( 1.25, 3.0, reach ) );
     }
   }
   c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
@@ -474,6 +475,7 @@ export class Pipeline {
     F.target ||= new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     F.target.setSize(width, height);
     B.updateWorldMatrix(true, false);
+    F.mesh.material.uniforms.uFloorRadius.value = B.material.userData.floor;
     F.mesh.geometry = B.geometry; F.mesh.matrix.copy(B.matrixWorld); F.mesh.material.side = B.material.side;
     this.renderer.setRenderTarget(F.target); this.renderer.clear(); this.renderer.render(F.scene, cam);
     this.combine.material.uniforms.tFar.value = F.target.texture;

@@ -54,15 +54,15 @@ try {
     assert.equal(await label('#trim b'), 'Schwarz');
     await page.locator('#trim').tap();
     assert.equal(await label('#trim b'), 'Grau');
-    await page.locator('#lang').tap();
+    await page.locator('[data-lang="en"]').tap();
     assert.equal(await label('#trim b'), 'Grey');
     await page.reload(); await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
-    assert.equal(await label('#lang'), 'EN', 'The explicit choice must survive a reload');
-    await page.locator('#lang').tap();
+    assert.equal(await label('#lang [aria-pressed=true]'), 'EN', 'The explicit choice must survive a reload');
+    await page.locator('[data-lang="de"]').tap();
     assert.match(await page.evaluate(() => app.ui.controls3d.targets.find(t => t.name === 'shifter').def.label()), /Schalthebel/);
     await P.shot('garage-de');
     for (const de of [true, false]) {
-      if (!de) await page.locator('#lang').tap();
+      if (!de) await page.locator('[data-lang="en"]').tap();
       await page.locator('#race').tap(); await entered(P);
       assert.equal(await label('[data-act=start]'), de ? 'Rennen starten' : 'Start the race');
       assert.equal(await page.locator('[data-act=sound]').getAttribute('title'), de ? 'Ton (M)' : 'Sound (M)');
@@ -85,6 +85,26 @@ try {
     let S = await P.state();
     assert(S.racing && S.menu === 'start' && S.phase === 'grid', 'G does not lead to the start menu');
     for (const sel of ['.rack', '.brand', '#ui-show', '#ui-toggle', '#help']) assert(!await shown(P, sel), `${sel} shows during the race`);
+    if (process.env.FULL) {
+      // Use the rendered forest and village, well outside the old roadside strips.
+      const contacts = await page.evaluate(() => {
+        const { course, game } = app.race, { solids } = game;
+        const car = new game.player.constructor(course, { solids });
+        function driveInto(x, z, nx, nz, y) {
+          car.reset(course.locate(x, z).s);
+          Object.assign(car, { _x: x - nx * 2.35, _z: z - nz * 2.35, _y: y,
+            _pitch: 0, _yaw: Math.atan2(-nz, nx), vx: nx * 16, vz: nz * 16 });
+          car._bounds(1 / 120, nx, -nz, {});
+          return car.impact && car.hit.material;
+        }
+        const tree = driveInto(691.8, 155.4, 1, 0, course.ground(691.8, 155.4));
+        const [x, z, u, v, , , base] = course.houseWalls.find(([x, z, u, v]) =>
+          Math.hypot(u-x, v-z) > 7 && course.locate(x, z).d > 100 && Math.hypot(x, z) < 800);
+        const length = Math.hypot(u-x, v-z);
+        return [tree, driveInto((x+u)/2, (z+v)/2, (v-z)/length, (x-u)/length, base + 1)];
+      });
+      assert.deepEqual(contacts, ['wood', 'stone']);
+    }
     // the menu by keyboard alone
     assert.equal(await page.evaluate(() => document.activeElement.dataset.act), 'start', 'Start is not focused');
     const focus = () => page.evaluate(() => { const e = document.activeElement; return e.closest('.rm-row')?.dataset.row || e.dataset.act; });
@@ -103,6 +123,19 @@ try {
     await P.tick(80); assert(await shown(P, '.rh-lights'), 'No start lights'); await P.shot('lights');
     await P.green();
 
+    const motionAt = async speed => {
+      await P.place(20, 0, speed); await P.tick(2);
+      return page.evaluate(() => app.pipeline.motion);
+    };
+    assert.equal(await motionAt(10), 0);
+    const mid = await motionAt(28);
+    assert(mid > 0 && await motionAt(45) > mid);
+    for (const on of [false, true]) {
+      await K.press('Escape'); await P.tick(1);
+      await page.locator(`[data-row="motion"] [data-val="${on}"]`).click();
+      await K.press('Escape'); await P.tick(1);
+      assert.equal((await motionAt(45)) > 0, on);
+    }
     // driving
     await P.place(20); await K.down('ArrowUp'); await P.tick(150); S = await P.state();
     assert(S.input.throttle === 1 && S.speed > 8, `Arrow up: ${S.speed.toFixed(1)} m/s after 2.5 s`);
@@ -118,12 +151,26 @@ try {
     await K.press('v'); await P.tick(2);
     assert(await shown(P, '.rr'), 'No instant replay');
     await page.getByLabel('Replay speed').click(); await page.getByLabel('Replay speed').click();
-    await page.getByLabel('Replay camera').click(); await page.getByLabel('Replay camera').click();
-    assert.equal((await P.state()).view, 'far');
+    assert.equal((await P.state()).view, 'action');
+    await page.getByLabel('Replay camera').click();
+    assert.equal((await P.state()).view, 'free');
     const playhead = () => page.evaluate(() => app.race.replay.time);
     const startReplay = await playhead(); await P.tick(24);
     near(await playhead() - startReplay, 0.1, 'Quarter speed');
     await page.locator('.rr-play').click(); await P.tick(2);
+    const orbit = () => page.evaluate(() => ({ ...app.race.replay.game.orbit }));
+    const beforeOrbit = await orbit();
+    await page.mouse.move(280, 220); await page.mouse.down(); await page.mouse.move(450, 160); await page.mouse.up();
+    await page.mouse.wheel(0, -180);
+    await page.waitForFunction(r => app.race.replay.game.orbit.radius < r, beforeOrbit.radius);
+    const afterOrbit = await orbit();
+    assert.notEqual(afterOrbit.angle, beforeOrbit.angle); assert.notEqual(afterOrbit.pitch, beforeOrbit.pitch);
+    for (const speed of [0.125, 2, 8, 1]) {
+      await page.getByLabel('Replay speed').click();
+      assert.equal(await page.evaluate(() => app.race.replay.rate), speed);
+    }
+    await page.getByLabel('Replay camera').click();
+    assert.equal((await P.state()).view, 'tv');
     const stopped = await playhead(); await P.tick(5); assert.equal(await playhead(), stopped);
     await page.getByLabel('Replay position').press('Home'); await P.tick(1);
     assert(await playhead() < stopped);
@@ -330,6 +377,16 @@ try {
     await page.locator('.rr-play').tap(); await P.tick(1);
     await touch('touchStart', [drag(0.6)]); await touch('touchEnd', []); await P.tick(1);
     assert((await tape()).paused, 'Paused replay started after seeking');
+    await page.getByLabel('Replay camera').tap();
+    const orbit = () => page.evaluate(() => ({ ...app.race.replay.game.orbit }));
+    const first = await orbit();
+    await touch('touchStart', [[200, 150, 1]]); await touch('touchMove', [[270, 110, 1]]);
+    await touch('touchEnd', []); await P.tick(2);
+    assert.notEqual((await orbit()).angle, first.angle);
+    await touch('touchStart', [[200, 120, 1], [400, 120, 2]]);
+    await touch('touchMove', [[150, 120, 1], [450, 120, 2]]);
+    await touch('touchEnd', []); await P.tick(2);
+    assert((await orbit()).radius < first.radius && (await tape()).paused);
     console.log('Touch: slide pad, pedals, buttons, tilt and automatic acceleration passed.');
     await P.context.close();
     // without a sensor tilt falls back to the pad

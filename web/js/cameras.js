@@ -4,6 +4,21 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const EYE = { driver: new THREE.Vector3(-0.44, 0.985, -0.37), passenger: new THREE.Vector3(-0.44, 0.975, 0.37) };
 
+// Points on the controls and on the moving parts in the body frame (metres).
+// Include both ends of a gesture in the shot, even from the opposite seat.
+const MAX_SEAT_FOV = 115;
+const GLANCES = {
+  wipe: [[0.24, 0.67, -0.17], [0.72, 0.97, 0]],
+  windowL: [[-0.055, 0.53, -0.048], [-0.035, 0.88, -0.77]],
+  windowR: [[-0.055, 0.53, 0.025], [-0.035, 0.88, 0.77]],
+  lights: [[0.265, 0.52, -0.063], [0.4, 0.76, -0.4]],
+  cabin: [[0.005, 1.077, 0], [0.15, 0.96, 0]],
+  fan: [[0.35, 0.55, 0.025]], radio: [[0.36, 0.64, 0]],
+  glove: [[0.58, 0.7, 0.38]],
+  visorL: [[0.05, 1.04, -0.27]], visorR: [[0.05, 1.04, 0.27]],
+  visor: [[0.05, 1.04, -0.27], [0.05, 1.04, 0.27]],
+};
+
 // head movement that brings the ignition lock into view, metres and radians
 const LEAN = { head: new THREE.Vector3(0.2, -0.12, 0.39), yaw: 0.5, pitch: -0.24, zoom: 0.78 };
 // lower body and cabin, metres in the car's frame
@@ -31,6 +46,7 @@ export class CameraRig {
     this.orbit.addEventListener('start', () => { this.tween = null; });
     this.pointers = new Map();
     this.cine = { t: 0 };
+    this.offset = new THREE.Vector3();
     this.leaning = { time: 0, k: 0 };
     this.inside = false;
     const down = e => {
@@ -42,7 +58,7 @@ export class CameraRig {
         this.yaw = look.y; this.pitch = look.x;
         this.vel.set(0, 0, 0);
       }
-      this.tween = null;
+      this.tween = this.glancing = null;
       this.pointers.set(e.pointerId, [e.clientX, e.clientY]);
       dom.setPointerCapture?.(e.pointerId);
     };
@@ -69,7 +85,7 @@ export class CameraRig {
           cam.position.y = Math.max(.12, cam.position.y);
           this.vel.set(0, 0, 0);
         } else {
-          this.fov = THREE.MathUtils.clamp(this.fov * oldSpan / newSpan, 14, 80);
+          this.fov = THREE.MathUtils.clamp(this.fov * oldSpan / newSpan, 14, MAX_SEAT_FOV);
         }
         return;
       }
@@ -87,7 +103,8 @@ export class CameraRig {
     dom.addEventListener('wheel', e => {
       if (this.mode === 'driver' || this.mode === 'passenger' || this.mode === 'free') {
         e.preventDefault();
-        this.fov = Math.min(80, Math.max(14, this.fov * Math.exp(e.deltaY * 0.0012)));
+        this.glancing = this.tween = null;
+        this.fov = Math.min(this.mode === 'free' ? 80 : MAX_SEAT_FOV, Math.max(14, this.fov * Math.exp(e.deltaY * 0.0012)));
       }
     }, { passive: false });
     addEventListener('keydown', e => { if (!e.target.closest?.('input,select,textarea')) this.keys[e.code] = true; });
@@ -102,8 +119,47 @@ export class CameraRig {
     this.vel.set(0, 0, 0);
   }
 
+  glance(name) {
+    if (!EYE[this.mode] || !GLANCES[name]) return;
+    const cam = this.camera, driver = this.mode === 'driver', side = driver ? 1 : -1;
+    const window = name.startsWith('window');
+    if (this.glancing === name && this.glanceAspect === cam.aspect) return;
+    this.glancing = name; this.glanceAspect = cam.aspect;
+    this.leaning.time = this.leaning.k = 0;
+    const reach = name === 'wipe' || name === 'lights';
+    this.offset.set(window ? -0.055 : 0, window ? -0.025 : 0, side * (window ? 0.11 : reach ? 0.18 : 0.055));
+    const eye = this.seatEye().add(this.offset);
+    const rays = GLANCES[name].map(p => new THREE.Vector3(...p).sub(eye).normalize());
+    const centre = rays[0].clone().add(rays.at(-1)).normalize();
+    this.yaw = Math.atan2(-centre.z, centre.x);
+    this.pitch = Math.asin(centre.y);
+    const right = new THREE.Vector3(-centre.z, 0, centre.x).normalize();
+    const up = new THREE.Vector3().crossVectors(right, centre);
+    // Keep room for the panel on the right, or below on a portrait phone.
+    const portrait = cam.aspect < 0.9;
+    let tan = Math.tan((window ? 66 : name === 'wipe' ? 54 : 42) * Math.PI / 360);
+    for (const r of rays) {
+      const depth = r.dot(centre);
+      tan = Math.max(tan, (Math.abs(r.dot(right)) / depth + 0.14) / (cam.aspect * (portrait ? 0.94 : 0.56)),
+        (Math.abs(r.dot(up)) / depth + 0.18) / (portrait ? 0.48 : 0.84));
+    }
+    this.fov = Math.min(MAX_SEAT_FOV, Math.atan(tan) * 360 / Math.PI);
+    this.tween = { from: { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov }, dur: 0.48, t: 0 };
+  }
+
+  seatEye() {
+    const configured = this.car.cameraEyes?.[this.mode];
+    return configured ? new THREE.Vector3(...configured) : EYE[this.mode].clone();
+  }
+
   // look round the steering wheel at the ignition lock for some seconds
-  lean(seconds) { this.leaning.time = Math.max(this.leaning.time, seconds); }
+  lean(seconds) {
+    if (this.glancing) {
+      this.yaw = 0; this.pitch = -0.12; this.fov = 52;
+      this.glancing = null; this.offset.setScalar(0);
+    }
+    this.leaning.time = Math.max(this.leaning.time, seconds);
+  }
 
   clampLook() {
     if (this.mode === 'driver' || this.mode === 'passenger') {
@@ -132,6 +188,8 @@ export class CameraRig {
     this.tween = null;
     const cam = this.camera;
     const from = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov };
+    this.glancing = null; this.offset.setScalar(0);
+    this.leaning.time = this.leaning.k = 0;
     this.mode = mode;
     this.orbit.enabled = mode === 'orbit';
     if (mode === 'driver' || mode === 'passenger') { this.yaw = 0; this.pitch = -0.12; this.fov = 52; }
@@ -158,6 +216,7 @@ export class CameraRig {
     // orbit preset shots (engine bay, trunk, wheel, dash...)
     const cam = this.camera;
     const from = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov };
+    this.glancing = null;
     this.mode = 'orbit'; this.orbit.enabled = true;
     this.car.root.updateWorldMatrix(true, false);                        // the shots are given in the car's frame
     this.orbit.target.copy(this.car.root.localToWorld(target.clone()));
@@ -199,19 +258,20 @@ export class CameraRig {
       cam.fov += (this.fov - cam.fov) * Math.min(1, dt * 8);
     } else if (this.mode === 'driver' || this.mode === 'passenger') {
       const M = this.bodyMatrix();
+      if (this.glancing && this.glanceAspect !== cam.aspect) this.glance(this.glancing);
       // leaning past the wheel hub: the head moves over and the eyes go to the lock, then both come back
       const L = this.leaning, on = L.time > 0 && this.mode === 'driver';
       L.time -= dt; L.k += ((on ? 1 : 0) - L.k) * Math.min(1, dt * (on ? 5 : 3.2));
       if (!on && L.k < 0.002) L.k = 0;
-      const configured = this.car.cameraEyes?.[this.mode];
-      const eye = (configured ? new THREE.Vector3(...configured) : EYE[this.mode].clone())
+      const eye = this.seatEye().add(this.offset)
         .addScaledVector(LEAN.head, L.k).applyMatrix4(M);
       cam.position.copy(eye);
       const bq = new THREE.Quaternion().setFromRotationMatrix(M);
       // base look direction: forward (+X) => camera yaw -90deg
       const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch + LEAN.pitch * L.k, -Math.PI / 2 + this.yaw + LEAN.yaw * L.k, 0, 'YXZ'));
       cam.quaternion.copy(bq).multiply(look);
-      cam.fov += (this.fov * (1 + (LEAN.zoom - 1) * L.k) - cam.fov) * Math.min(1, dt * 8);
+      if (this.glancing) cam.fov = this.fov;
+      else cam.fov += (this.fov * (1 + (LEAN.zoom - 1) * L.k) - cam.fov) * Math.min(1, dt * 8);
     } else if (this.mode === 'cinematic') {
       this.cine.t += dt;
       const t = this.cine.t;

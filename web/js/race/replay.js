@@ -1,5 +1,7 @@
 // A rolling half minute of presentation state. No second simulation, no writes to
 // standings or to live cars. Retain the actual contact frame even between samples.
+import { planShots } from './replay-camera.js';
+
 const CAPACITY = 1024;
 const fields = 'speed rpm vx vz s lateral accel latAccel throttle brake steer offroad slip scrape'.split(' ');
 const switches = 'gear shifting limiter hold tumbling resets scrapeMaterial'.split(' ');
@@ -74,7 +76,9 @@ export class Replay {
     g.player = g.cars[0]; g.round = live.round; g.solids = live.solids; g.course = live.course;
     this.from = this.at(0).time; this.end = this.at(this.count - 1).time;
     this.rate = 1; this.scrubbing = false; this.active = true; this.paused = false;
+    planShots(this);
     this.seek(Math.max(this.from, this.end - 9));
+    g.orbit = { radius: 7.5, pitch: 0.25, angle: g.player.pose.yaw + 2.6 };
     return true;
   }
 
@@ -91,6 +95,7 @@ export class Replay {
     this.time = g.clock = Math.min(this.end, this.time + dt);
     while (this.index + 1 < this.count && this.at(this.index + 1).time <= this.time) this.index++;
     const a = this.at(this.index), b = this.at(Math.min(this.index + 1, this.count - 1));
+    g.shot = a.shot;
     const t = (this.time - a.time) / (b.time - a.time || 1);
     for (let i = 0; i < g.cars.length; i++) read(g.cars[i], a.cars[i], b.cars[i], t);
     for (let k = prev + 1; k <= this.index; k++) {

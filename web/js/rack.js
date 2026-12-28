@@ -29,15 +29,17 @@ export function buildRack() {
         ${label('Resize controls by dragging or using the arrow keys. Press Enter to fold.', 'Zum Anpassen ziehen oder Pfeiltasten nutzen. Eingabetaste zum Einklappen.')}>
         ${glyph('fold')}${text('Controls','Steuerung')}
       </div>
-      <button type="button" id="race" aria-keyshortcuts="G" ${label('Race on the Jochstrasse · 6.8 km (G)', 'Rennen auf der Jochstraße · 6,8 km (G)')}>
-        ${glyph('race')}${text('Race','Rennen')}
-      </button>
-      <button type="button" id="lang" aria-label="Deutsch" title="Deutsch">EN</button>
+      ${tool('reset','reset','Reset demo','Demo zurücksetzen')}
+      ${tool('race','race','Race on the Jochstrasse · 6.8 km (G)','Rennen auf der Jochstraße · 6,8 km (G)','aria-keyshortcuts="G"')}
       <button type="button" id="snd" aria-keyshortcuts="M" aria-pressed="true" ${label('Sound (M)','Ton (M)')}>
         ${glyph('sound','waves')}${glyph('mute','muted')}
       </button>
-      ${tool('help-btn','help','Help (?)','Hilfe (?)','aria-haspopup="dialog"')}
       ${tool('ui-toggle','hide','Hide UI','Bedienfeld ausblenden','aria-expanded="true" aria-controls="rack-body"')}
+      <div id="lang" role="group" ${label('Language', 'Sprache')}>
+        <button type="button" data-lang="en" lang="en" aria-label="English" title="English">EN</button>
+        <button type="button" data-lang="de" lang="de" aria-label="Deutsch" title="Deutsch">DE</button>
+      </div>
+      ${tool('help-btn','help','Help (?)','Hilfe (?)','aria-haspopup="dialog"')}
     </header>
     <div class="rack-body" id="rack-body">
       <section>
@@ -49,7 +51,7 @@ export function buildRack() {
         <p id="free-touch-help" hidden data-de="Mit einem Finger umsehen, mit zwei Fingern verschieben oder zoomen.">Drag to look around, use two fingers to pan or pinch to zoom.</p>
         ${row('stack shots','shot', [
           ['engine','engine','Engine','Motor'], ['frunk','trunk','Trunk','Gepäck'], ['wheel','wheel','Wheel','Rad'],
-          ['cockpit','dash','Cockpit','Cockpit'], ['key','key','Key','Schlüssel']
+          ['cockpit','doorway','Doorway','Einstieg'], ['key','key','Key','Schlüssel']
         ])}
       </section>
       <section>
@@ -80,6 +82,8 @@ export function buildRack() {
           [2,'low','Low beam','Abblendlicht','symbol'],[3,'high','High beam','Fernlicht','symbol']])}
         ${row('','', [['turnL','turn','Left indicator','Blinker links','symbol'],['hazard','hazard','Hazard lights','Warnblinker','symbol'],
           ['turnR','turn','Right indicator','Blinker rechts','symbol mirror'], ['flash','flash','Flash headlights','Lichthupe','hold symbol'], ['horn','horn','Horn','Hupe','hold symbol']])}
+        <label class="strip" for="illum">${glyph('dash')}${text('Instruments','Instrumente')}
+          <input id="illum" type="range" min="5" max="100" step="1" ${label('Instrument lighting','Instrumentenbeleuchtung')}></label>
         <h3>${glyph('wipe')}${text('Wipers','Scheibenwischer')}</h3>
         <div class="washer">${row('segment','wipe', [['off',null,'Off','Aus'],['int',null,'Int','Int'],['low',null,'Low','Stufe 1'],['high',null,'High','Stufe 2']])}
           ${tool('wash','wash','Washer','Waschanlage','class="hold"')}</div>
@@ -99,8 +103,5 @@ export function buildRack() {
 
 export function translateGarage() {
   for (const el of document.querySelectorAll('#garage, #help, #race-load')) translate(el);
-  const lang = document.getElementById('lang');
-  lang.textContent = language.toUpperCase();
-  lang.title = tr('Auf Deutsch wechseln', 'Switch to English');
-  lang.setAttribute('aria-label', lang.title);
+  for (const b of document.querySelectorAll('#lang button')) b.setAttribute('aria-pressed', String(b.dataset.lang === language));
 }

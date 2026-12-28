@@ -1,6 +1,7 @@
 // The browser chooses the first language. Only an explicit change overrides it.
 const key = 'dmc12.language';
-export let language = /^de(?:-|$)/i.test(navigator.language) ? 'de' : 'en';
+const browser = /^de(?:-|$)/i.test(navigator.language) ? 'de' : 'en';
+export let language = browser;
 try {
   const saved = localStorage.getItem(key);
   if (saved === 'en' || saved === 'de') language = saved;
@@ -22,9 +23,9 @@ export function translate(root) {
   }
 }
 
-export function changeLanguage() {
-  language = tr('de', 'en');
+export function changeLanguage(next) {
+  language = next || browser;
   document.documentElement.lang = language;
-  try { localStorage.setItem(key, language); } catch { /* session only */ }
+  try { if (next) localStorage.setItem(key, language); else localStorage.removeItem(key); } catch { /* session only */ }
 }
 document.documentElement.lang = language;

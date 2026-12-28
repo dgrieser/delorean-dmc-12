@@ -11,6 +11,8 @@ import { RaceHud } from './hud.js';
 import { Garage } from './garage.js';
 import { traffic } from '../fetchbin.js';
 
+const ANGLES = ['action', 'free', 'tv', ...VIEWS.filter(v => v !== 'tv')];
+const RATES = [1, 0.5, 0.25, 0.125, 2, 8];
 const PATIENCE = 60000, SILENT = new Error('The connection went silent'), wait = ms => new Promise(r => setTimeout(r, ms));      // without a sign of life, loading has failed
 
 export class Race {
@@ -111,20 +113,20 @@ export class Race {
     if (r.active || !r.start(this.game)) return;
     this.back = { menu: this.hud.open, view: this.cams.view, paused: this.paused };
     this.hud.closeMenu(); this.paused = false; this.input.release();
-    this.hud.openReplay(r); this.angle('tv'); this.garage.effects.clear();
+    this.hud.openReplay(r); this.angle('action'); this.garage.effects.clear();
     this.input.playback = true;
   }
 
   angle(view) {
     this.cams.view = view; this.cams.cut(); this.ctx.pipeline.cut();
-    this.hud.replayAngle(view);
+    this.hud.replayAngle(view, this.replay.game.orbit);
   }
 
-  nextAngle() { this.angle(VIEWS[(VIEWS.indexOf(this.cams.view) + 1) % VIEWS.length]); }
+  nextAngle() { this.angle(ANGLES[(ANGLES.indexOf(this.cams.view) + 1) % ANGLES.length]); }
 
   slow() {
     const r = this.replay;
-    r.rate = r.rate === 1 ? 0.5 : r.rate === 0.5 ? 0.25 : 1;
+    r.rate = RATES[(RATES.indexOf(r.rate) + 1) % RATES.length];
     this.hud.progress(r);
   }
 
@@ -184,7 +186,7 @@ export class Race {
     camera.far = 16000; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const away = this.free ? null : this.cams.focus;                 // the menu's flight is far from the car
     env.focusSun(this.free || this.cams.view === 'tv' ? camera.position : away ? away.position : carRoot.position, camera);
-    const view = { camera, game, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused || r.active && !dt };
+    const view = { camera, game, motion: this.free ? 0 : this.cams.motion, s: away ? away.s : car.s, speed: car.speed, inside: this.cams.inside, free: this.free, view: this.cams.view, paused: this.paused || r.active && !dt };
     // Dispatch hits in the contact frame, before scenery streaming or
     // generating flight paths for the objects that were just struck.
     this.garage.sound?.update(game, view, dt, view.paused);

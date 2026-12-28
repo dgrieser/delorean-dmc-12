@@ -49,13 +49,7 @@ const KEY_ANGLE = [0, 0.70, 1.40, 2.18];
 export class Controls {
   constructor({ car, sim, lamps, audio, config = {} }) {
     Object.assign(this, { car, sim, lamps, audio, config });
-    this.hvac = { mode: 0, temp: 0.5, fan: 0 };
-    this.defrost = false; this.locked = false;
-    this.horn = false; this.moving = false;
-    this.mirrorSide = 'L';
-    this.mirrorTilt = { L: [0, 0], R: [0, 0], M: [0, 0] };
-    this.lighter = 0;
-    this.open = {};                        // visors, glovebox, ashtray: 0 / 1
+    this.reset();
     this.parts = {};
     this.last = {};
     const body = car.body;
@@ -201,6 +195,16 @@ export class Controls {
       if (d.kind === 'move') p.node.position.addScaledVector(d.axis, d.x);
       else p.node.quaternion.premultiply(Q.setFromAxisAngle(d.axis, d.x));
     }
+  }
+
+  reset() {
+    this.hvac = { mode: 0, temp: 0.5, fan: 0 };
+    this.defrost = false; this.locked = false;
+    this.horn = false; this.moving = false;
+    this.mirrorSide = 'L';
+    this.mirrorTilt = { L: [0, 0], R: [0, 0], M: [0, 0] };
+    this.lighter = 0;
+    this.open = {};                        // visors, glovebox, ashtray: 0 / 1
   }
 
   // electrical load of the cabin equipment (amps) and what the blower sounds like

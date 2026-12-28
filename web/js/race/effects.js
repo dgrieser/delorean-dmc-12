@@ -3,10 +3,9 @@
 // allocated while driving. Particles are moved here and lit in their shaders by the course's sun and sky.
 import * as THREE from 'three';
 import { LIGHT, COURSE_GLSL } from './light.js';
-import { calm } from './options.js';
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => v < a ? a : v > b ? b : v, FOREST = 2;
-const SHUTTER = 1 / 500;                                                // seconds the picture is exposed: some blur, but the road stays readable
+
 let seed = 20250;
 const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296, about = a => (rnd() * 2 - 1) * a;
 
@@ -250,7 +249,7 @@ export class Effects {
   // player's car is the show car, which has springs of its own.
   tell(game, view, states) {
     const list = this.pipeline?.riders; if (!list) return;
-    this.pipeline.motion = calm.matches || view.paused ? 0 : SHUTTER;
+    this.pipeline.motion = view.paused ? 0 : (view.motion || 0) / 160;
     list.length = 0;
     for (let c = 0; c < game.cars.length && c < 6; c++) {
       const s = states.get(game.cars[c]); if (!s) break;

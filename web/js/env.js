@@ -34,11 +34,11 @@ export const PRESETS = {
          ground: { kind: 'asphalt', color: [0.52, 0.50, 0.48], rough: 0.9, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.7,
          grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.06 } },
   dusk: { night: true, hdr: 'dusk.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 40,
-           backdrop: { jpg: 'dusk_bg', radius: 6.6 }, cabinGain: 1.6,
+           backdrop: { jpg: 'dusk_bg', radius: 27, floor: 52, lampTop: -3.4, turnout: [0.092, 0.078, 0.105] }, cabinGain: 1.6,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.0, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
-  night: { night: true, hdr: 'night.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 0.72, keyScale: 2.2, shadowRadius: 40,
-           backdrop: { jpg: 'night_bg', radius: 7.4, lampTop: -0.2 }, cabinGain: 3.2,
+  night: { night: true, hdr: 'night.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.15, keyScale: 0.72, shadowRadius: 40,
+           backdrop: { jpg: 'night_bg', radius: 27, floor: 52, lampTop: -3.4, turnout: [0.039, 0.044, 0.066] }, cabinGain: 3.2,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.3, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
 };
@@ -214,8 +214,10 @@ export class Environment {
   }
 
   async set(name, extras = {}) {
+    const request = this.request = {};
     const P = PRESETS[name];
     const [{ hdr, env, bg, rigs }, meta] = await Promise.all([this.load(name), this.meta]);
+    if (this.request !== request) return;
     const M = { ...meta[name], ...P.metaOverride };
     const scene = this.scene;
     scene.environment = env;
@@ -251,6 +253,7 @@ export class Environment {
   // The race course brings its own ground, sky and light (js/race): put the photo studio away meanwhile.
   // live: half the width of the ground, in metres, on which the sun casts live shadows.
   enterCourse({ environment, background, sun, dir, live }) {
+    this.request = null; // a garage backdrop may still be loading
     const S = this.scene, L = this.sun, C = L.shadow.camera;
     this.onCourse = { live, dir: dir.clone().normalize(), box: [C.left, C.right, C.top, C.bottom, C.far], radius: L.shadow.radius, bias: L.shadow.normalBias };
     this.group.visible = false;
@@ -304,8 +307,8 @@ export class Environment {
     if (this.skybox) { this.group.remove(this.skybox); this.skybox.geometry.dispose(); this.skybox.material.dispose(); this.skybox = null; }
     if (projected) {
       const B = P.backdrop, M = this.metaCache?.[this.current] || {};
-      this.skybox = groundedBackdrop(this.bgTex, { height: M.height ?? 1.6, radius: B.radius, offset: M.offset });
-      backdropShader(this.skybox.material, M.backdropCurve, this.asphalt.map);
+      this.skybox = groundedBackdrop(this.bgTex, { height: M.height ?? 1.6, radius: B.radius, floor: B.floor, offset: M.offset });
+      backdropShader(this.skybox.material, M.backdropCurve, this.asphalt.map, B.turnout);
       if (P.night) litBackdrop(this.skybox.material, { curve: M.backdropCurve, top: B.lampTop });
       // the jpeg holds a scaled, compressed radiance: undo it so exposure and grading match the car
       this.skybox.material.color.setScalar(1 / (M.backdropScale || 1));
@@ -341,7 +344,7 @@ export class Environment {
     this.floor.uniforms.uWorldUV.value = asph ? 1 / ASPH_TILE : 0;
     this.cyc.visible = !!P.cyc;
     this.catcher.visible = projected;
-    this.catcher.material.opacity = P.night ? 0.45 : 0.62;
+    this.catcher.material.opacity = this.current === 'dusk' ? 0.16 : P.night ? 0.45 : 0.62;
     this.bay.visible = false;
   }
 }

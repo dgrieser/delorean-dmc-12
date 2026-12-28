@@ -366,9 +366,13 @@ tests.crashes = async () => {
   const end = g.clock, x = c.pose.x;
   tape.start(g); tape.seek(tape.from);
   ok(tape.game.clock < props.flights[0].t && tape.game.player.pose.x < 103, 'replay starts before the first post is struck');
+  const firstShot = tape.game.shot;
   let hits = 0;
   while (!tape.paused) { const frame = tape.advance(1 / 240); hits += frame.events.filter(e => e.type === 'impact').length; }
   ok(hits && !('damage' in tape.game.player) && g.clock === end && c.pose.x === x, 'slow motion replays impacts without advancing the live race');
+  ok(firstShot.name === 'rear' && tape.game.shot.name === 'crash', 'action camera cuts to the collision');
+  tape.seek(tape.from);
+  ok(tape.game.shot === firstShot, 'rewinding restores the original shot');
   g.resetPlayer();
   ok(props.removed.size === 2 && props.dents.length > 0, 'recovery leaves roadside damage in place');
   g.restart(); tape.record(g);

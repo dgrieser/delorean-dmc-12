@@ -36,6 +36,7 @@ export function bindUI(ctx) {
     group('ign', sim.ignition, 'ign');
     group('gear', sim.gear, 'gear');
     group('lights', lamps.state.headlights, 'lights');
+    $('#illum').value = Math.round(lamps.state.dimmer * 100);
     group('cabin', lamps.state.interior, 'cabin');
     group('wipe', car.wipers.mode, 'wipe');
     for (const [k, p] of Object.entries(car.panels)) press(`[data-panel="${k}"]`, !p.latched && p.intent >= 0);
@@ -80,18 +81,18 @@ export function bindUI(ctx) {
         A.ign(2, true);
         flashNote(tr('Ignition switched on for toll windows', 'Zündung für die Fensterheber eingeschaltet'));
       }
-      car.setToll(k, t.target < 0.5);
+      car.setToll(k, t.target < 0.5); rig.glance('window' + k);
       audio.switchClick(); refresh();
     },
     lights: v => {
       v = +v;
       // main beam sits on the left stalk, the other steps on the push button
       if (Math.min(v, 2) === Math.min(lamps.state.headlights, 2)) audio.stalk(); else audio.switchClick();
-      lamps.state.headlights = v; refresh();
+      lamps.state.headlights = v; rig.glance('lights'); refresh();
     },
-    cabin: v => { lamps.state.interior = v; audio.switchClick(); refresh(); },
-    wipe: v => { if (v === car.wipers.mode) return; if (v !== 'off') wiperPower(); car.wipers.setMode(v); audio.stalk(); refresh(); },
-    wash: on => { if (held.wash === on) return; held.wash = on; if (on) wiperPower(); car.wipers.wash(on); },
+    cabin: v => { lamps.state.interior = v; rig.glance('cabin'); audio.switchClick(); refresh(); },
+    wipe: v => { if (v === car.wipers.mode) return; if (v !== 'off') { wiperPower(); rig.glance('wipe'); } car.wipers.setMode(v); audio.stalk(); refresh(); },
+    wash: on => { if (held.wash === on) return; held.wash = on; if (on) { wiperPower(); rig.glance('wipe'); } car.wipers.wash(on); },
     env: async v => { await ctx.setEnv(v); refresh(); },
     rain: v => { state.rain = +v; refresh(); },
     trim: v => { ctx.setTrimColor(v); refresh(); },
@@ -109,7 +110,7 @@ export function bindUI(ctx) {
     start: (on, eyes, quiet) => startKey(on, eyes, quiet),
     flash: () => { flashT = 0.45; audio.stalk(); },
     horn: on => { held.horn = on; controls.horn = on; },
-    dimmer: v => { lamps.state.dimmer = Math.max(0.05, Math.min(1, v)); refresh(); },
+    dimmer: v => { rig.glance('lights'); lamps.state.dimmer = Math.max(0.05, Math.min(1, v)); refresh(); },
     hvac: (k, v) => {
       const h = controls.hvac, before = h[k];
       h[k] = k === 'temp' ? Math.max(0, Math.min(1, v)) : Math.max(0, Math.min(k === 'fan' ? 4 : 6, Math.round(v)));
@@ -118,6 +119,7 @@ export function bindUI(ctx) {
       refresh();
     },
     fan: v => {
+      rig.glance('fan');
       if (+v && !controls.hvac.mode) controls.hvac.mode = 4;                 // the blower rests while the mode knob is off
       A.hvac('fan', +v); if (+v && !sim.accessory) flashNote(tr('The blower needs ignition Acc or On', 'Für das Gebläse Zündung auf Acc oder Ein stellen')); refresh();
     },
@@ -127,6 +129,7 @@ export function bindUI(ctx) {
       audio.switchClick(); refresh();
     },
     flap: k => {
+      rig.glance(k);
       const set = k === 'visor' ? ['visorL', 'visorR'] : [k], to = controls.open[set[0]] ? 0 : 1;
       for (const n of set) controls.open[n] = to;
       audio.hit('shut', 0.15, 1.55); refresh();
@@ -140,6 +143,7 @@ export function bindUI(ctx) {
     },
     dipMirror: () => { const t = controls.mirrorTilt.M; t[1] = Math.abs(t[1]) < 0.01 ? -0.07 : 0; ctx.setMirror?.('M', ...t); audio.hit('lever', 0.17, 1.5); },
     radio: (k, v) => {
+      if (!state.drive) rig.glance('radio');
       const R = state.radio;
       tune(R, k, v);
       if (k === 'power' || k === 'scan') {
@@ -192,6 +196,12 @@ export function bindUI(ctx) {
     else returnFocus?.focus({ preventScroll: true });
   }
 
+  $('#illum').addEventListener('input', e => {
+    const brightness = +e.target.value / 100;
+    if (!lamps.state.headlights) A.lights(1);
+    A.dimmer(brightness);
+  });
+
   // ---- buttons
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -221,8 +231,15 @@ export function bindUI(ctx) {
     else if (b.id === 'race') A.race();
     else if (b.id === 'race-load-close') $('#race-load').hidden = true;
     else if (b.id === 'snd') A.sound();
-    else if (b.id === 'lang') {
-      changeLanguage(); translateGarage(); refresh(); hudT = 0; ui.hud();
+    else if (b.id === 'reset') {
+      release(); ui.steer = shiftT = flashT = keyHold = turned = 0; ui.steerHeld = thrWas = false;
+      panel.reset(); $('#rack-body').scrollTop = 0;
+      changeLanguage(); translateGarage();
+      $('#note').hidden = $('#tip').hidden = true;
+      ctx.resetDemo(); refresh(); hudT = 0; ui.hud();
+    }
+    else if (d.lang) {
+      changeLanguage(d.lang); translateGarage(); refresh(); hudT = 0; ui.hud();
       $('#note').hidden = true; $('#tip').hidden = true;
     }
     else if (b.id === 'help-btn') setHelp(true);

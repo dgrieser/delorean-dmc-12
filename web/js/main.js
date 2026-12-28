@@ -79,8 +79,9 @@ carRoot.name = 'CarRoot';
 world.add(carRoot);
 
 // black hide, as on the reference car (ref/studio)
+const defaultRadio = () => ({ on: false, volume: 0.6, mhz: 98.5, turn: 0 });
 const state = { model: MODEL, env: 'showroom', trim: 'black', drive: false, sound: true, cameraMode: 'orbit', rain: 0,
-  radio: { on: false, volume: 0.6, mhz: 98.5, turn: 0 } };
+  radio: defaultRadio() };
 let controls, mirrors, car, rain, lamps, cluster, displays, rig, ui, donor, wheelBlur, doorSteel = [];
 let race = { active: false };                      // stands in until the race is first entered (js/race/race.js)
 const sim = new VehicleSim();
@@ -110,7 +111,7 @@ function frameView(dt) {
     const rack = document.getElementById('rack').getBoundingClientRect(), w = innerWidth, h = innerHeight;
     const sheet = rack.width > w * 0.7, shown = rack.width > 0 && !document.body.classList.contains('ui-hidden');
     free.wantY = shown && sheet ? Math.max(0, h - rack.top - 90) / 2 : 0;
-    free.wantX = shown && !sheet && rack.height > h * 0.3 ? (w - rack.left) * (rig.inside ? .28 : .5) : 0;
+    free.wantX = shown && !sheet && rack.height > h * 0.3 ? (w - rack.left) * (rig.inside && !rig.glancing ? .28 : .5) : 0;
     free.zoom = Math.min(1, camera.aspect / (rig.inside ? 0.62 : 0.80));
   }
   const k = Math.min(1, dt * 5), dx = free.wantX - free.x, dy = free.wantY - free.y, dz = free.zoom - camera.zoom;
@@ -282,7 +283,7 @@ async function init() {
     if (!M.itemsTotal || M.itemsTotal <= M.itemsLoaded) { clearTimeout(t); r(); } else M.onLoad = () => { clearTimeout(t); r(); };
   });
   setTrimColor(state.trim);
-  ui = bindUI({ car, sim, lamps, audio, rig, env, state, controls, setEnv, setTrimColor, setDrive, toggleSound, setMirror: (...a) => mirrors.setTilt(...a) });
+  ui = bindUI({ car, sim, lamps, audio, rig, env, state, controls, setEnv, setTrimColor, setDrive, toggleSound, resetDemo, setMirror: (...a) => mirrors.setTilt(...a) });
   markInterior();
   applyEnvPreset();
   env.contact.update(scene, carRoot);
@@ -321,7 +322,7 @@ function wirePanelEvents() {
 
 async function setEnv(name) {
   state.env = name;
-  await env.set(name);
+  if (!await env.set(name)) return;
   shadowFrames = 4;
   applyEnvPreset();
   contactDirty = true;
@@ -345,14 +346,34 @@ async function raceCode() {
     loadAgain(true); return new Promise(() => {});
   }
 }
+function closeCar() {
+  for (const p of Object.values(car.panels)) { p.theta = p.omega = 0; p.latched = true; p.intent = p.handTime = 0; p.moving = false; p.apply(); }
+  for (const k in car.toll) car.setToll(k, false);
+  rain.dry();
+}
+
+function resetDemo() {
+  closeCar();
+  for (const pane of Object.values(car.toll)) pane.pos = 0;
+  Object.assign(sim, new VehicleSim(), { flare: 0 });
+  controls.reset(); lamps.reset(); car.wipers.reset(); controls.snap();
+  for (const side in controls.mirrorTilt) mirrors.setTilt(side, 0, 0);
+  state.radio = defaultRadio(); state.rain = 0;
+  setTrimColor('black');
+  rig.setMode('orbit', true);
+  rig.orbit.reset(); rig.orbit.target.set(0, 0.6, 0);
+  camera.position.set(5, 1.32, 4.15); camera.fov = rig.fov = 50;
+  rig.orbit.update(); camera.updateProjectionMatrix();
+  if (!state.sound) toggleSound(true);
+  setEnv('showroom');
+}
+
 // The race and back. The car is made ready to drive; afterwards it is parked again, shut and dry-wiped, seen as before.
 let parked = null, seen = null;
 function readyCar(on) {
   if (on) {
     parked = { ignition: Math.min(2, sim.ignition), running: sim.running, handbrake: sim.handbrake, headlights: lamps.state.headlights };
-    for (const p of Object.values(car.panels)) { p.theta = p.omega = 0; p.latched = true; p.intent = p.handTime = 0; p.moving = false; p.apply(); }
-    for (const k in car.toll) car.setToll(k, false);
-    rain.dry();
+    closeCar();
     if (state.rain && !rain.glass) rain.build();  // collect panes before the cockpit geometry is cut down
     parked.restoreWipers = car.wipers.borrow(state.rain > 0.7 ? 'high' : state.rain ? 'low' : 'off');
     Object.assign(lamps.state, { turn: 0, hazard: false, reverse: false, headlights: 2 });
@@ -589,7 +610,14 @@ function update(dt) {
     else { car.steerWheelAngle = ui.steer; sim.steer = car.steerWheelAngle / car.steerRatio; }
     car.gear = sim.gear; car.handbrake = sim.handbrake;
     car.pedal.gas = sim.throttle; car.pedal.brake = sim.brake; car.pedal.clutch = sim.clutch;
-    if (!paused) car.update(dt, sim); // the blades and the water on the glass share a clock
+    // At 8× the tape may cross a quarter second in one frame. Give the
+    // suspension, wiper arms and instrument springs their usual time step.
+    const steps = Math.max(1, Math.ceil(dt / 0.034));
+    if (!paused) for (let i = 0; i < steps; i++) {
+      car.update(dt / steps, sim);
+      // Clear the wet glass before the next step replaces the previous blade positions.
+      rain.update(dt / steps);
+    }
     AO.open.value = Math.max(car.doorL.amount, car.doorR.amount);
     wheelBlur.update(sim.speed);
     if (!paused) ui.dial(dt);
@@ -606,12 +634,11 @@ function update(dt) {
     cluster.setLamps({
       brake: on && (bulb || sim.handbrake > 0.5), oil: on && (bulb || sim.oil < 0.35), charge: on && (bulb || !sim.running),
       door: on && (bulb || doorAjar), turnL: lst.turnL, turnR: lst.turnR, high: lst.high, fuel: on && (bulb || sim.fuel < 0.12),
-    }, lst.panel);
-    cluster.update(dt, sim, lst);
+    }, lst.panel ? lst.dimmer : 0);
+    for (let i = 0; i < steps; i++) cluster.update(dt / steps, sim, lst);
     displays.update(sim, state.radio.on, state.radio.mhz);
     displays.controls?.update(sim, lst, controls);
     if (!race.active) rig.update(dt);
-    if (!paused) rain.update(dt);
     const strut = Object.values(car.panels).reduce((a, p) => a + (p.moving ? Math.min(1, Math.abs(p.omega)) : 0), 0);
     const doorOpen = Math.max(car.doorL.amount, car.doorR.amount);
     if (audio.enabled) {

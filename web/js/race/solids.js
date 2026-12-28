@@ -48,6 +48,7 @@ function materialOf(e, list, source, course, stones) {
 
 export class Solids {
   constructor(course = null) { this.course = course; this.list = []; this.materials = []; this.bounds = []; this.cells = new Map();
+    this.tiles = new Set(); this.visited = new Set();
     this.props = new Map(); this.removed = new Set(); this.flights = []; this.dents = []; this.clock = 0; }
 
   reset() {
@@ -181,7 +182,14 @@ export class Solids {
   }
 
   // The indices (into `list`, times 5) of what may touch a car at (x, z), or undefined.
-  near(x, z) { return this.cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); }
+  near(x, z) {
+    const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
+    if (this.course?.trunks && !this.visited.has(k)) {
+      this.visited.add(k);
+      this.course.trunks(this, x, z);
+    }
+    return this.cells.get(k);
+  }
 }
 
 // The live scenery supplies its own collision shapes even if a file is missing.
@@ -190,8 +198,10 @@ export async function loadSolids(course, base = 'assets/course/', files = SOLID_
   // The packed fallback is for tools without the renderer. Loading both
   // would fill gaps in the scenery and leave posts behind after impact.
   if (course.roadEdges) files = files.filter(f => f !== 'roadside/solids.json');
+  if (course.trunks) files = files.filter(f => f !== 'trunks.json');
   const data = await Promise.all(files.map(f => fetch(base + f).then(r => r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.json() : null).catch(() => null)));
   data.forEach((json, i) => { if (json) solids.addJson(json, files[i]); });
+  if (course.houseWalls) for (const edge of course.houseWalls) solids.add(...edge);
   if (course.roadEdges) for (const edge of course.roadEdges) solids.add(...edge);
   if (course.props) solids.addProps(course.props);
   return solids;

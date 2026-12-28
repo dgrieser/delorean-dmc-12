@@ -77,7 +77,10 @@ export class CarAudio {
       walls.connect(wall).connect(pan(ctx, this.reflections, side * 0.83));
     }
     this.cooling = loop(ctx, samples.fan || noise, shell, 1.3, filter(ctx, 'lowpass', 760));
+    // The sampled low note measures 404 Hz. Pair it with a brighter
+    // diaphragm, with its own attack and release.
     this.horn = loop(ctx, samples.horn || noise, shell, 1);
+    this.hornHigh = loop(ctx, samples.horn || noise, shell, 500 / 404);
     this.rain = new RainAudio(ctx, foley, cabin);
   }
 
@@ -122,8 +125,9 @@ export class CarAudio {
     target(this.blower.level, blow * near * 0.16, t, 0.24);
     target(this.blowerLP.frequency, 230 + blow * 1150, t, 0.25);
     target(this.blower.rate, 0.57 + blow * 0.72, t, 0.26);
-    target(this.horn.level, opts.horn ? (inside ? 0.51 : 0.85) * distance : 0, t, opts.horn ? 0.009 : 0.032);
-    target(this.horn.rate, opts.horn ? 1 : 0.948, t, 0.025);
+    const horn = opts.horn ? (inside ? 0.51 : 0.85) * distance : 0;
+    target(this.horn.level, horn * 0.82, t, opts.horn ? 0.005 : 0.021);
+    target(this.hornHigh.level, horn * 0.68, t, opts.horn ? 0.012 : 0.031);
     for (let i = 0; i < 2; i++) {
       const window = this.windows[i], moving = sim.accessory && opts.windowMotion[i];
       target(window.level, moving ? near * 0.19 : 0, t, 0.035);

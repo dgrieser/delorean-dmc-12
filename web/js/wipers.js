@@ -314,21 +314,7 @@ export class Wipers {
     this.group = new THREE.Group();
     this.group.name = 'Wipers';
     parent.add(this.group);
-    this.mode = 'off';        // off | int | low | high
-    this.powered = true;      // fed with the ignition on; without it the blades stop where they are
-    this.phase = 0;           // 0..1 within a wipe cycle (0 = parked)
-    this.running = false;
-    this.intDelay = 4;
-    this.wait = 0;
-    this.washing = 0;
-    this.washCycles = 0;
-    this.motorLoad = 0;
-    this.spray = 0;           // washer pressure 0..1
-    this.sweep = 0;           // blade speed over the glass, m/s (sound, wet glass)
-    this.flips = 0;           // counts the rubber snapping over at each reversal (sound)
-    this.rate = 0;            // motor speed, wipe cycles per second
-    this.drag = 1;            // 1 = wet glass, 0 = dry: a dry blade judders (set by rain.js)
-    this.time = 0;
+    this.reset();
     const satin = enhance(new THREE.MeshStandardMaterial({ name: 'WiperSatin', color: 0xffffff, vertexColors: true, roughness: 0.44, metalness: 0.1 }));
     const G = this.glass, sDriver = G.edge(0.60) - 0.018, k = Math.min(1, (G.top - 0.032 - sDriver) / 0.735);
     this.units = [{ pivotY: 0.60, crook: 6 * DEG }, { pivotY: 0.03, crook: 4 * DEG }].map(u => {
@@ -376,6 +362,26 @@ export class Wipers {
     this.mode = m;
     if (m !== 'off') { this.running = true; this.wait = 0; }
   }
+  reset() {
+    this.mode = 'off';        // off | int | low | high
+    this.powered = true;      // fed with the ignition on; without it the blades stop where they are
+    this.phase = 0;           // 0..1 within a wipe cycle (0 = parked)
+    this.running = false;
+    this.intDelay = 4;
+    this.wait = 0;
+    this.washing = 0;
+    this.washCycles = 0;
+    this.motorLoad = 0;
+    this.spray = 0;           // washer pressure 0..1
+    this.sweep = 0;           // blade speed over the glass, m/s (sound, wet glass)
+    this.flips = 0;           // counts the rubber snapping over at each reversal (sound)
+    this.rate = 0;            // motor speed, wipe cycles per second
+    this.drag = 1;            // 1 = wet glass, 0 = dry: a dry blade judders (set by rain.js)
+    this.time = 0;
+    for (const u of this.units || []) u.flex = u.flexV = 0;
+    if (this.units) { this.place(true); this.place(true); }
+  }
+
   // The race borrows these blades, even when the parked car has no power.
   // Restore their exact position before handing control back to the key.
   borrow(mode) {

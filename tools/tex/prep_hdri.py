@@ -43,14 +43,6 @@ import numpy as np
 #   height   capture height of the photo, m
 #   stand    (source azimuth, metres): where the car stands, seen from the photo's centre (0 m if missing)
 #   ground   [(source azimuth, degrees below the horizon[, top above it]), ...]: where the ground ends
-ROOFTOP = [(-179, 2.7, 4), (-160, 2.2, 7), (-144, 2.2, 9), (-141, 3.4, 12), (-129, 7.3, 11), (-120, 10.8, 9), (-110, 13.8, 7.5),
-           (-100, 16.2, 6), (-90, 18.2, 4), (-80, 19.6, 2.5), (-70, 20.4, 1.5), (-57, 20.4, 0.5), (-53.1, 20.15, 0.5), (-53, 1.8, 6),
-           (-43, 1.8, 7), (-41, 2.0, 7), (-32, 2.0, 7), (-30, 2.4, 7), (0, 3.3, 6), (15, 3.9, 6), (58, 3.9, 8), (59, 4.0, 14), (74, 5.3, 16),
-           (82, 4.6, 14), (86, 5.0, 16), (100, 4.9, 18), (130, 4.9, 25), (150, 4.4, 20), (160, 3.9, 16), (170, 3.2, 8)]
-ZOLLHOF = [(-179, 8.0), (-170, 7.9), (-150, 6.6), (-140, 5.2), (-126, 4.4), (-125.9, 2.6), (-100, 2.9), (-75, 2.6), (-73, 1.6),
-           (-62, 2.4), (-50, 5.1), (-40, 5.6), (-25, 6.1), (-5, 6.0), (0, 4.4), (4, 3.2), (12, 4.2), (20, 5.4), (30, 7.5), (40, 8.9),
-           (50, 9.8), (60, 10.5), (70, 11.2), (82, 11.5), (90, 12.5), (95, 13.7), (105, 13.4), (117, 12.4), (122, 11.0), (135, 9.0),
-           (137, 7.0), (150, 5.4), (160, 3.2), (168, 3.0), (170, 5.6), (176, 6.2)]
 HANGAR = [(-179, 3.4, 14), (-170, 3.9, 22), (-163, 3.9, 22), (-155, 2.6, 20), (-150, 1.6, 20), (-140, 1.6, 18), (-115, 1.6, 14),
           (-100, 1.8, 14), (-88, 1.6, 12), (-80, 1.8, 14), (-65, 2.2, 16), (-53, 2.6, 24), (-45, 2.6, 20), (-25, 2.2, 18), (0, 2.0, 16),
           (30, 1.9, 12), (35, 2.1, 12), (52, 2.6, 14), (64, 3.2, 13), (90, 3.5, 12), (113, 3.4, 11), (126, 3.0, 12), (140, 3.4, 20),
@@ -61,12 +53,9 @@ SCENES = {
     'sunset': dict(id='goegap_road', clamp=6.0, k=0.35, yaw=194.0, bg=(8192, 4096)),
     # old airfield, low warm sun from the side, hangar and poplars behind the car in the opening view
     'day': dict(id='derelict_airfield_02', clamp=6.0, k=0.35, yaw=100.0, ground=HANGAR, bg=(8192, 4096)),
-    # riverside promenade at blue hour: the lit city across the water behind the car in the opening view,
-    # sodium lamps on the paving
-    'dusk': dict(id='neuer_zollhof', clamp=2.5, k=0.7, yaw=208.0, cap=0.93, ground=ZOLLHOF, bg=(8192, 4096)),
-    # rooftop car park at night: purple sky, floodlights, dark tarmac; parked along the building
-    'night': dict(id='rooftop_night', clamp=7.0, k=0.7, yaw=-32.0, lamps=60.0, cap=0.93, height=1.45, stand=(121, 3.6),
-                    ground=ROOFTOP, bg=(8192, 4096)),
+    # Open horizons keep distant shores and mountains away from the projected ground.
+    'dusk': dict(id='qwantani_dusk_2', clamp=3, k=0.65, yaw=-111, overhead=0.16, bg=(8192, 4096)),
+    'night': dict(id='rogland_moonlit_night', clamp=5, k=0.8, yaw=-160, gain=(0.24, 0.34, 0.54), bg=(8192, 4096)),
     # photo studios, lighting only (k=None): the rooms are too small and full of stands to stand in, but
     # their softboxes draw long clean highlights on the steel. White balance to neutral with `gain`.
     'softbox': dict(id='wooden_studio_08', clamp=1e9, k=None, overhead=0.5, gain=(1.21, 1.0, 0.70)),

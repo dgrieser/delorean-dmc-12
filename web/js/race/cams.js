@@ -2,10 +2,11 @@
 // behind the start menu, the view back, and the round the camera makes after the finish.
 import * as THREE from 'three';
 import { options, setOption, calm, coarse, live } from './options.js';
+import { replayCamera } from './replay-camera.js';
 import { TRACKSIDE } from './trackside.js';
 
 export const VIEWS = ['chase', 'far', 'bonnet', 'bumper', 'cockpit', 'tv'];
-export const VIEW_NAMES = { chase: 'Chase', far: 'Far chase', bonnet: 'Bonnet', bumper: 'Bumper', cockpit: 'Cockpit', tv: 'Trackside' };
+export const VIEW_NAMES = { action: 'Action', free: 'Free', chase: 'Chase', far: 'Far chase', bonnet: 'Bonnet', bumper: 'Bumper', cockpit: 'Cockpit', tv: 'Trackside' };
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const EYE = new V3(-0.44, 0.985, -0.37);                   // the driver's eye in the car's frame, as in js/cameras.js
@@ -105,6 +106,7 @@ export class RaceCams {
 
     if (this.away) this.fly(dt, root, car);
     else if (done) this.circle(dt, root, car);
+    else if (game.playback && (this.view === 'action' || this.view === 'free')) replayCamera(this, root, game);
     else {
       const behind = !car.tumbling && !!input?.lookBack;
       if (behind !== this.behind) { this.behind = behind; this.first = true; this.blend = 0; this.pipeline?.cut(); }
@@ -116,6 +118,10 @@ export class RaceCams {
       else this.follow(dt, root, car, FOLLOW[this.view] || FOLLOW.chase, game);
       if (this.blend > 0) this.travel(dt, root);
     }
+    // A longer shutter and slight vibration build together from 55 to 170 km/h.
+    this.motion = options.motion && !calm.matches && !this.away && !done && !game.playback
+      ? smooth(clamp((speed - 15) / 32, 0, 1)) : 0;
+    if (this.motion && this.view !== 'tv') this.shake(this.motion * 0.008, this.motion * 0.0028);
     this.first = false;
     c.updateProjectionMatrix();
   }
@@ -169,7 +175,7 @@ export class RaceCams {
     } else this._aim.y = q.y + F.aim + Math.sin(this.pitch) * reach - Math.max(0, 1 - c.aspect) * 1.5;
     c.lookAt(this._aim);
     c.rotateZ(-Math.sin(q.roll) * (car.tumbling ? 0.045 : 0.3));
-    if (!calm.matches) this.shake(fast * fast * 0.004 + this.rough * 0.018 + this.jolt * 0.05, 0.0012 * fast + this.rough * 0.004 + this.jolt * 0.018);
+    if (!calm.matches) this.shake(this.rough * 0.018 + this.jolt * 0.05, this.rough * 0.004 + this.jolt * 0.018);
   }
 
   // Trees, houses and rock stand beside the road; a camera above the road meets none of them.
@@ -189,7 +195,7 @@ export class RaceCams {
     this.stand(dt, M, 11);
     this._e.set(this.pitch + F.tilt - Math.max(0, 1 - c.aspect) * 0.12, this.heading - Math.PI / 2 + this.bend * 0.10, -this.roll * 0.7);
     c.quaternion.setFromEuler(this._e);
-    if (!calm.matches) this.shake(0.0012 + fast * 0.0025 + this.rough * 0.012 + this.jolt * 0.02, 0.0006 + 0.0012 * fast + this.rough * 0.006 + this.jolt * 0.02);
+    if (!calm.matches) this.shake(0.0012 + this.rough * 0.012 + this.jolt * 0.02, 0.0006 + this.rough * 0.006 + this.jolt * 0.02);
     this.clear(c.position, car.s, 0.3);
     c.fov = this.lens(F.fov + (calm.matches ? 4 : F.wide * fast)); c.near = 0.25;
     this.yaw = q.yaw; this.dist = 0;
@@ -210,7 +216,7 @@ export class RaceCams {
     // to the left the windscreen pillar is close: look less far that way
     this._e.set(this.pitch - 0.085 - Math.max(0, this.nod) * 0.012 * k, this.heading - Math.PI / 2 + this.bend * (this.bend > 0 ? 0.2 : 0.32), -this.roll * 0.75 + this.lean * 0.045 * k);
     c.quaternion.setFromEuler(this._e);
-    if (!calm.matches) this.shake(0.0007 + fast * 0.0016 + this.rough * 0.009 + this.jolt * 0.02, 0.0005 + 0.0008 * fast + this.rough * 0.004 + this.jolt * 0.022);
+    if (!calm.matches) this.shake(0.0007 + this.rough * 0.009 + this.jolt * 0.02, 0.0005 + this.rough * 0.004 + this.jolt * 0.022);
     c.fov = this.lens(calm.matches ? 58 : 57 + 4 * fast); c.near = 0.05;
     this.yaw = car.pose.yaw; this.dist = 0;
   }

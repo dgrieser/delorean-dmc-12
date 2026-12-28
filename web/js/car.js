@@ -383,7 +383,7 @@ export class Car {
     s.rollV += (kP * (tR - s.roll) - cP * s.rollV) * dt; s.roll += s.rollV * dt;
     const shake = sim ? sim.shake : 0;
     const t = performance.now() / 1000;
-    const jitter = shake * 0.0007 * (Math.sin(t * 2 * Math.PI * (sim ? sim.firingHz : 20)) + 0.4 * Math.sin(t * 61.0));
+    const jitter = shake * 0.0002 * (Math.sin(t * 2 * Math.PI * (sim ? sim.firingHz : 20)) + 0.4 * Math.sin(t * 61.0));
     this.body.position.copy(this.bodyBase.p);
     this.body.position.y += s.heave + jitter;
     this.body.quaternion.copy(this.bodyBase.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(s.roll + jitter * 0.6, 0, s.pitch, 'XYZ')));

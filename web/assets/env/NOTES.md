@@ -6,8 +6,8 @@ The outdoor scenes are photographic HDRIs from [Poly Haven](https://polyhaven.co
 |-------|--------|--------|
 | day | [Derelict Airfield 02](https://polyhaven.com/a/derelict_airfield_02) | Alexander Scholten |
 | sunset | [Goegap Road](https://polyhaven.com/a/goegap_road) | Greg Zaal, backplates James Ray Cock |
-| dusk | [Neuer Zollhof](https://polyhaven.com/a/neuer_zollhof) | Greg Zaal |
-| night | [Rooftop Night](https://polyhaven.com/a/rooftop_night) | Greg Zaal |
+| dusk | [Qwantani Dusk 2](https://polyhaven.com/a/qwantani_dusk_2) | Greg Zaal, Jarod Guest |
+| night | [Rogland Moonlit Night](https://polyhaven.com/a/rogland_moonlit_night) | Greg Zaal |
 
 Each has `<scene>.hdr` (lighting), `<scene>_bg.jpg` (8192 px backdrop) and `<scene>_bg_4096.jpg` (phones).
 
@@ -34,6 +34,9 @@ studio reference photos (`ref/studio`). The camera sees a separate white cyclora
 - `ground`: `[azimuth, metres, degrees above the horizon]` of the walls, posts and trees round the
   photo's ground. Each preset in `env.js` uses a safe radius from these measurements for the
   flat area. Outside that circle the photo wraps around a vertical cylinder.
+- Dusk and night use open landscapes with a 52 m projection radius. A textured
+  turnout fades into the photograph between 5.5 and 12 m from the car. Dusk
+  uses the diffuse sky for its overhead key, while moonlight casts the night shadow.
 
 Direction convention: three.js equirect lookup (`u = atan2(z, x) / 2π + 0.5`, top row = +Y);
 car front = +X. A preset with `keyAzimuth` turns its map (`environmentRotation` /

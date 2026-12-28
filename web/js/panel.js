@@ -64,5 +64,9 @@ export function initPanel(rack, grip) {
   });
   addEventListener('resize', resize);
   new ResizeObserver(resize).observe(rail);
-  return { toggle, resize, fold, open, set, get height() { return h; }, get folded() { return isFolded(); } };
+  function reset() {
+    try { localStorage.removeItem(KEY); } catch { /* session only */ }
+    auto = true; set(defaultH(), { save: false });
+  }
+  return { reset, toggle, resize, fold, open, set, get height() { return h; }, get folded() { return isFolded(); } };
 }

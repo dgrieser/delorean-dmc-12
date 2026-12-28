@@ -238,7 +238,29 @@ function leafMaterial(map) {
   return own(m);
 }
 
-export async function build({ renderer, lite, progress }) {
+// Only buildings beside the road have separate collision outlines. The
+// distant mesh has one unbroken strip of masonry around each foundation.
+// Read its bottom edges, preserving recesses, narrow alleys and courtyards.
+function foundations(it, S, q, walls) {
+  const [base, count, start, length] = it.l[2], P = S.s_pos;
+  let low = Infinity, high = -Infinity;
+  for (let v = base; v < base + count; v++) {
+    low = Math.min(low, P[3 * v + 1]); high = Math.max(high, P[3 * v + 1]);
+  }
+  const [x, y, z] = it.o;
+  for (let i = start; i < start + length; i += 3) {
+    let a = -1, b = -1;
+    for (let j = i; j < i + 3; j++) {
+      const k = (base + S.s_idx[j]) * 3;
+      if (P[k + 1] > low + 4) continue;
+      if (a < 0) a = k; else if (b < 0) b = k; else b = -1;
+    }
+    if (b >= 0) walls.push([x + P[a] / q, z + P[a + 2] / q, x + P[b] / q, z + P[b + 2] / q,
+      0.05, 'stone', y + low / q, y + high / q]);
+  }
+}
+
+export async function build({ renderer, lite, progress, course }) {
   const tag = lite ? '_s' : '', group = new THREE.Group(), aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), lite ? 4 : 8);
   const file = unpack(BASE + 'village.bin.gz').then(b => { progress(0.35); return readStreams(b); });
   const [{ head, streams: S }, surface, relief, leaves] = await Promise.all([file,
@@ -248,7 +270,10 @@ export async function build({ renderer, lite, progress }) {
 
   const q = head.q, solid = [], leafy = [], items = [];
   let t0 = performance.now();
+  course.houseWalls = [];
   for (const it of head.items) {
+    // Near distances are rounded to whole metres in the packed scene.
+    if (it.k === 'house' && it.n >= 40) foundations(it, S, q, course.houseWalls);
     const matrix = new THREE.Matrix4().makeScale(1 / q, 1 / q, 1 / q).setPosition(it.o[0], it.o[1], it.o[2]), none = [0, 0];
     const make = (own, src, fits, kitName, list) => { const g = assemble(S, own, src, it, fits, head.kits, kitName, lite, q); if (!g) return null; const e = { g, matrix, id: 0 }; list.push(e); return e; };
     const near = REACH[it.k][lite ? 1 : 0], fine = !(it.n > near[0]);       // no camera comes near enough to see the rest
