@@ -336,8 +336,7 @@ void main() {
       vec4 was = uToPrev * vec4( vUv * 2.0 - 1.0, ( own < reach * 0.5 && car < 0.5 ? min( d, near ) : d ) * 2.0 - 1.0, 1.0 );
       vec2 way = ( was.xy / was.w * 0.5 + 0.5 - vUv ) / uTexel;
       way /= max( length( way ), 1e-3 );
-      // Centre the taps in equal intervals. With at most one pixel between taps there is
-      // no need to jitter them, which used to put moving grain on roadside markings.
+      // Even intervals, with the same sample count at all speeds.
       vec4 sum = vec4( 0.0 );
       for ( int i = 0; i < TAPS; i ++ ) {
         float o = ( ( float( i ) + 0.5 ) / float( TAPS ) - 0.5 ) * reach;
@@ -348,8 +347,10 @@ void main() {
       }
       // the share of the time in which nothing passed belongs to the pixel itself
       sum += vec4( c, 1.0 ) * ( ( float( TAPS ) - sum.a ) * ( 1.0 - smoothstep( 0.3, 0.9, own / reach ) ) + 0.05 );
-      // Keep some of the sharp exposure for thin posts and road markings.
-      c = mix( c, sum.rgb / sum.a, 0.76 * smoothstep( 1.25, 3.0, reach ) );
+      // Emphasise motion at the edges while retaining detail on the driving line.
+      vec2 edge = abs( vUv - 0.5 );
+      float peripheral = smoothstep( 0.33, 0.5, max( edge.x, edge.y ) );
+      c = mix( c, sum.rgb / sum.a, mix( 0.34, 0.94, peripheral ) * smoothstep( 1.25, 3.0, reach ) );
     }
   }
   c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
@@ -623,7 +624,7 @@ export class Pipeline {
     f.uSharp.value = G.sharp * (merge ? 1.18 : 1); f.uGrain.value = G.grain; f.uVignette.value = G.vignette; f.uTint.value.fromArray(G.tint); f.uSat.value = G.sat; f.uContrast.value = G.contrast * (1 - 0.17 * this.shadowLift);
     // the shutter is open for a part of the frame, however long that is
     f.uShutter.value = merge && strength > 0 && this.mips.length && dt > 0 && this.motion > 0 ? Math.min(1.2, this.motion / dt) : 0;
-    f.uSmear.value = Math.min(this.final.material.defines.TAPS, this.OH * 0.009);
+    f.uSmear.value = Math.min(this.final.material.defines.TAPS * 1.5, this.OH * 0.017);
     f.tFast.value = this.mips[Math.min(1, this.mips.length - 1)]?.[0].texture ?? null; f.uNearFar.value.set(near, far);
     f.tDepth.value = this.scenePass.depthTexture; f.uToPrev.value.copy(c.uToPrev.value);
     const sun = f.uSunScreen.value;

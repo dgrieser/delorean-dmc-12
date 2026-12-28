@@ -249,7 +249,7 @@ export class Effects {
   // player's car is the show car, which has springs of its own.
   tell(game, view, states) {
     const list = this.pipeline?.riders; if (!list) return;
-    this.pipeline.motion = view.paused ? 0 : (view.motion || 0) / 160;
+    this.pipeline.motion = view.paused ? 0 : (view.motion || 0) / 80;
     list.length = 0;
     for (let c = 0; c < game.cars.length && c < 6; c++) {
       const s = states.get(game.cars[c]); if (!s) break;

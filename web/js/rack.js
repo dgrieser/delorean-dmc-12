@@ -74,7 +74,7 @@ export function buildRack() {
       <section>
         ${heading('Interior','Innenraum')}
         <h3>${glyph('key')}${text('Ignition','Zündung')}<small id="eng-state"></small></h3>
-        ${row('segment','ign', [[0,null,'Off','Aus'], [1,null,'Acc','Acc'], [2,null,'On','Ein'], [3,null,'Start','Start','hold']])}
+        ${row('segment','ign', [[0,null,'Off','Aus'], [1,null,'Acc','Zünd'], [2,null,'On','Ein'], [3,null,'Start','Start','hold']])}
         ${row('stack','', [['throttle','pedal','Throttle','Gas','hold'],['brake','brake','Brake','Bremse','hold'],['hbrake','parkBrake','Handbrake','Handbremse']])}
         ${row('segment gears','gear', ['R','N',1,2,3,4,5].map(k=>[k,null,k]))}
         <h3>${glyph('low')}${text('Lights','Licht')}</h3>

@@ -207,13 +207,6 @@ const THINGS = {
     for (const y of [0.62, 0.78]) box(-0.9, y, -0.27 - (y - 0.6) * 0.2, 0.9, y + 0.11, -0.235 - (y - 0.6) * 0.2);
     skin(STEEL, [0.25, 0.26, 0.27], 1, 0.3); for (const x of [-0.68, 0.68]) { box(x - 0.03, -0.25, -0.2, x + 0.03, 0.42, -0.14); box(x - 0.03, -0.25, 0.12, x + 0.03, 0.42, 0.18); box(x - 0.03, 0.40, -0.29, x + 0.03, 0.92, -0.25); }
   },
-  cross(q, fine) {
-    skin(WOOD, [0.62, 0.44, 0.31]); box(-0.075, -0.4, -0.075, 0.075, 3.05, 0.075); box(-0.62, 2.12, -0.06, 0.62, 2.25, 0.06);
-    for (const sg of [1, -1]) { const a = [0, 3.28, 0], b = [sg * 0.62, 2.72, 0]; for (const up of [1]) quad(sg > 0 ? [[a[0], a[1], 0.2], [b[0], b[1], 0.2], [b[0], b[1], -0.2], [a[0], a[1], -0.2]] : [[b[0], b[1], 0.2], [a[0], a[1], 0.2], [a[0], a[1], -0.2], [b[0], b[1], -0.2]], [sg * 0.67, 0.74, 0], [[0, 0], [0, 1], [0.5, 1], [0.5, 0]]);
-      quad(sg > 0 ? [[b[0], b[1] - 0.03, 0.2], [a[0], a[1] - 0.03, 0.2], [a[0], a[1] - 0.03, -0.2], [b[0], b[1] - 0.03, -0.2]] : [[a[0], a[1] - 0.03, 0.2], [b[0], b[1] - 0.03, 0.2], [b[0], b[1] - 0.03, -0.2], [a[0], a[1] - 0.03, -0.2]], [-sg * 0.67, -0.74, 0], [[0, 0], [0, 1], [0.5, 1], [0.5, 0]]); }
-    skin(PAINT, [0.75, 0.68, 0.5], 1.2); box(-0.17, 1.36, 0.075, 0.17, 1.56, 0.095);
-    skin(WOOD, [0.7, 0.5, 0.35]); box(-0.3, 0.55, 0.075, 0.3, 0.70, 0.24); skin(PAINT, [0.7, 0.05, 0.06], 1.6); for (let i = 0; i < (fine ? 26 : 0); i++) { const x = rnd(-0.3, 0.3), y = rnd(0.70, 0.84), z = rnd(0.08, 0.25), r = rnd(0.018, 0.034); if (i % 3 === 0) skin(PAINT, [0.10, 0.20, 0.04], 1.6); else skin(PAINT, i % 2 ? [0.7, 0.05, 0.06] : [0.75, 0.2, 0.3], 1.6); box(x - r, y - r, z - r, x + r, y + r, z + r); }
-  },
   marshal([k, side], fine) {
     skin(WOOD, [1.1, 1, 0.85]); box(-0.03, -0.3, -0.03, 0.03, 1.7, 0.03);
     plate(RECT, 0.52, 0.52, 1.42, 0.035, SIGNS, [512 + ((k - 1) % 4) * 128 + 1, 768 + (k > 4 ? 128 : 0) + 1, 126, 126], { rough: 1.4 });
@@ -486,6 +479,7 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
     yard.into(x, z, fine => { frame(x, y, z, a, rnd(-0.02, 0.02), rnd(-0.02, 0.02)); THINGS.post([side, rail], fine); }, true, true, { x, z, kind: 'post' });
   }
   for (const [kind, list] of Object.entries(things)) for (const [x, z, a, ...more] of list) {
+    if (!THINGS[kind]) continue;  // A cached layout can still include retired props.
     let y = yard.ground(x, z) - (kind === 'rock' ? 0.02 : 0.01);
     if (kind === 'logs') { const c = Math.cos(a), s = Math.sin(a); for (const [u, v] of [[-2.4, -0.95], [2.4, -0.95], [-2.4, 0.95], [2.4, 0.95]]) y = Math.min(y, yard.ground(x + c * u - s * v, z + s * u + c * v) + 0.02); }     // the lowest corner lies on the ground
     if (kind === 'barrier') { const g = u => yard.ground(x + u * Math.sin(a), z - u * Math.cos(a)), g0 = g(-0.8), g1 = g(0.8); y = (g0 + g1) / 2; more.push(Math.max(-0.7, g0 - y), Math.min(0.7, g1 - y)); }
@@ -498,7 +492,6 @@ export async function build({ renderer, course, lite, progress = () => {} }) {
       yard.edges.push([x - dx, z - dz, x + dx, z + dz, 0.24, 'wood', y, y + 0.89]);
     } else if (kind === 'rock' && more[0] > 0.45) yard.edges.push([x, z, x, z, more[0] * 0.5, 'stone', y, y + more[0] * 0.55]);
     else if (kind === 'stone') yard.edges.push([x, z, x, z, 0.11, 'stone', y, y + 0.58]);
-    else if (kind === 'cross') yard.edges.push([x, z, x, z, 0.08, 'wood', y, y + 3.28]);
     else if (kind === 'marshal') yard.edges.push([x, z, x, z, 0.05, 'wood', y, y + 1.7]);
     yard.into(x, z, fine => { frame(x, y, z, a, ...(['bale', 'hay', 'rock', 'logs', 'barrier'].includes(kind) ? [] : lean)); THINGS[kind](more, fine); }, kind !== 'rock' || more[0] > 0.3, !lite || kind === 'sign' || kind === 'hike',
       ['sign', 'chevron', 'hike', 'snowpole', 'barrier', 'hay', 'bale'].includes(kind) ? { x, z, a, kind } : null);

@@ -26,7 +26,7 @@ or `?lite` to force the lighter mode used on phones.
 
 | Area | Controls |
 |---|---|
-| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Both seats follow the wipers, windows, lights, fan, radio, glovebox and visors. Presets show the engine bay, front trunk, wheel, open doorway and ignition key. It hides behind the wheel hub, so the driver leans over to it, also when the key is turned from the panel or with K. |
+| **Cameras** | Orbit, free roam (WASD/QE, Shift = fast, drag to look), driver seat, passenger seat, cinematic. Touch free roam: one finger looks, two fingers pan sideways/up/down, pinch moves closer/farther. Seat views: drag to look, pinch or scroll to zoom. Both seats follow the wipers, windows, lights, fan, radio, glovebox and visors. Use the panel to look toward either door, the bonnet, engine cover, gear lever, handbrake, indicators or horn. Presets show the engine bay, front trunk, wheel, open doorway and ignition key. It hides behind the wheel hub, so the driver leans over to it, also when the key is turned from the panel or with K. |
 | **Body** | Gull-wing doors with a torsion-bar + gas-strut model, bonnet (hinged at the nose, as on the real car) and louvred engine cover on gas struts. Panels swing, settle and latch, with sound. |
 | **Cabin controls** | Every control is a separate part that moves the way the real one does, and works in 3D: tap, hold or drag it. The panel buttons and keys move the same parts. See the table below. |
 | **Ignition** | Off → Acc → On → Start (hold). The key turns through its four positions with the fob swinging from it, the starter cranks, the V6 fires with a cold-start fast idle that settles as the coolant warms. Rev limiter at 6400 rpm. |
@@ -119,6 +119,7 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 Tap the handbrake as you turn in, then release it and steer out of the slide.
 Drive off the road and explore the surrounding terrain. The car can roll over and stays intact.
 Trees and buildings beyond the roadside have solid trunks and walls. Recovery is manual. Press R or tap **Back to the road** to return to the last safe stretch.
+Look for cattle among the wildflowers, deer along the tree line and paragliders over the valley.
 Shortcuts do not advance the lap. Bales, signs and markers can fly loose, and guardrails retain dents until you restart.
 
 Press V during a race or choose **Instant replay** from pause or results. The replay starts
@@ -131,8 +132,8 @@ Trackside and the driving views remain available. Speeds cycle through 1×, ½×
 or left and right to skip two seconds.
 V, Esc, the B button or Exit returns to the race or menu.
 
-The pause menu’s **Speed effects** switch controls motion blur and subtle camera
-vibration at speed. It starts on and remembers your choice. The system’s reduced
+The pause menu’s **Speed effects** switch adds motion blur at the edges from 54 km/h
+and subtle camera vibration above 112 km/h. It starts on and remembers your choice. The system’s reduced
 motion setting suppresses both effects.
 
 Braking at a standstill engages reverse. Views: chase, far, bonnet, bumper, cockpit and trackside television.
@@ -165,7 +166,7 @@ trees, houses or walls, run in this order: `forest.py`, then `trunks.py`, `roads
 Pictures of surfaces and plants are separate downloads, listed in `web/assets/course/*/README.md`.
 
 `web/js/race/race.js` ties the parts together: `course.js` (the road as data), `world.js` and its parts
-`terrain.js`, `road.js`, `forest*.js`, `village.js`, `roadside.js`, `sky.js`; `physics.js`, `rivals.js` and
+`terrain.js`, `road.js`, `forest*.js`, `meadows.js`, `village.js`, `roadside.js`, `sky.js`; `physics.js`, `rivals.js` and
 `game.js` (driving, opponents, rules; no rendering, so they run in Node); `input.js`, `touch.js`, `hud.js`,
 `cams.js`; `garage.js`, `car-looks.js`, `reflections.js`, `effects.js`, `sound.js`. Nothing of it is downloaded
 before a race starts.

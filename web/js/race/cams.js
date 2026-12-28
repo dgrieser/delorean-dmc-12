@@ -118,10 +118,14 @@ export class RaceCams {
       else this.follow(dt, root, car, FOLLOW[this.view] || FOLLOW.chase, game);
       if (this.blend > 0) this.travel(dt, root);
     }
-    // A longer shutter and slight vibration build together from 55 to 170 km/h.
+    // Let the verge streak past before adding any high-speed vibration.
+    // Blur builds from 54 km/h, while the camera stays steady up to 112 km/h.
     this.motion = options.motion && !calm.matches && !this.away && !done && !game.playback
       ? smooth(clamp((speed - 15) / 32, 0, 1)) : 0;
-    if (this.motion && this.view !== 'tv') this.shake(this.motion * 0.008, this.motion * 0.0028);
+    if (this.motion && this.view !== 'tv' && speed > 31) {
+      const vibration = smooth(clamp((speed - 31) / 19, 0, 1));
+      this.shake(vibration * 0.008, vibration * 0.0028);
+    }
     this.first = false;
     c.updateProjectionMatrix();
   }

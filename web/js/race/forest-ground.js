@@ -248,6 +248,15 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
       if (b < 0.83 - 0.48 * meadow || lawn && b < 0.96) { k = 'short'; size = lawn ? 0.55 + 0.25 * c : 0.75 + 0.55 * c; tall = lawn ? 0.55 : 0.75 + 0.5 * meadow; } else if (b < 0.90) { k = 'mixed'; size = 0.55 + 0.3 * c; own = 0.7; tall = 0.7; }
       else if (b < 0.95) { k = 'yellow'; size = 0.55 + 0.3 * c; own = 0.7; tall = 0.75; } else { k = c < 0.5 ? 'grass0' : 'grass1'; size = 0.6 + 0.35 * c; }
     }
+    // Let a species dominate whole swathes of open hillside. Reuse the grass
+    // slots so these flower fields cost the same as the surrounding pasture.
+    if (!brave && p.zone !== 3 && wood < 0.2 && grass > 0.5 && steep < 0.5 && herd > 0.4) {
+      const field = patches(x * 0.016, z * 0.016);
+      if (field > 0.71 || field < 0.27) {
+        k = field > 0.71 ? 'yellow' : wild > 0.48 ? 'mixed' : 'umbel';
+        size = 0.8 + 0.4 * c; own = 0.32; tall = 0.75 + 0.47 * herd;
+      }
+    }
     if (brave) size *= 0.6;
     // the ground's own green, as terrain.js mixes it
     const g = photo.at(x, z), r0 = linear[photo.d[g]] * 0.5, g0 = linear[photo.d[g + 1]] * 0.5, b0 = linear[photo.d[g + 2]] * 0.5, lum = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0;

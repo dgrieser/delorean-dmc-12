@@ -203,19 +203,6 @@ def churns(lite=False):
     return m, Mesh()
 
 
-def wayside_cross(lite=False):
-    """A cross under a small shingled roof, as they stand at the roads of the Allgaeu."""
-    m, leaf = Mesh(), Mesh(); w = (.15, .085, .048)
-    m.box((-.35, -.4, -.35), (.70, 0, 0), (0, .75, 0), (0, 0, .70), STONE, K.STONEGREY, 'xXYzZ')
-    m.box((-.07, .3, -.07), (.14, 0, 0), (0, 2.45, 0), (0, 0, .14), WOOD, w, grain='y'); m.box((-.55, 1.95, -.05), (1.10, 0, 0), (0, .13, 0), (0, 0, .11), WOOD, w)
-    m.box((-.05, 1.35, .08), (.10, 0, 0), (0, .66, 0), (0, 0, .07), WOOD, (.42, .30, .18), grain='y'); m.box((-.36, 1.92, .08), (.72, 0, 0), (0, .07, 0), (0, 0, .06), WOOD, (.42, .30, .18)); m.lathe((0, 2.0, .12), [(0, 0), (.055, .05), (.05, .12), (0, .15)], 7, WOOD, (.42, .30, .18))
-    for s in (-1, 1):
-        q = [(0, 2.95, .30), (s * .72, 2.42, .30), (s * .72, 2.42, -.18), (0, 2.95, -.18)]; q = q if s < 0 else q[::-1]
-        m.flat(q, SHINGLE, (.17, .125, .09)); m.flat([(x, y - .035, z) for x, y, z in q[::-1]], BOARDS, w); f = [(0, 2.90, .302), (s * .72, 2.37, .302), (s * .72, 2.44, .302), (0, 2.97, .302)]; m.flat(f if s > 0 else f[::-1], WOOD, w)
-    k, f = Mesh(), Mesh(); K.flowerbox(k, f, .8, .36, .10, 0, lite); m.merge(k, np.zeros(3)); leaf.merge(f, np.zeros(3))
-    return m, leaf
-
-
 def notice(lite=False):
     """The village's notice board."""
     m = Mesh(); w = (.17, .10, .055)
@@ -249,8 +236,8 @@ def number(i, lite=False):
 
 
 # big enough to be missed when they are not there: these are kept, in few triangles, at every distance
-FAR = {'washing', 'bins', 'tractor', 'cart', 'trampoline', 'terrace', 'vegetables', 'churns', 'wayside_cross', 'notice', 'shrub', 'boxwood', 'roses'}
-SIZE_ = {'tractor': (3.6, 1.9), 'cart': (5.2, 2.0), 'trampoline': (3.4, 3.4), 'terrace': (3.0, 3.0), 'washing': (5.4, 1.4), 'vegetables': (2.7, 1.3), 'shrub': (2.0, 1.7), 'boxwood': (1.0, 1.0), 'wayside_cross': (1.2, .9), 'notice': (1.8, .8), 'bins': (1.9, .7), 'churns': (1.8, .65), 'bicycle': (1.8, .6)}
+FAR = {'washing', 'bins', 'tractor', 'cart', 'trampoline', 'terrace', 'vegetables', 'churns', 'notice', 'shrub', 'boxwood', 'roses'}
+SIZE_ = {'tractor': (3.6, 1.9), 'cart': (5.2, 2.0), 'trampoline': (3.4, 3.4), 'terrace': (3.0, 3.0), 'washing': (5.4, 1.4), 'vegetables': (2.7, 1.3), 'shrub': (2.0, 1.7), 'boxwood': (1.0, 1.0), 'notice': (1.8, .8), 'bins': (1.9, .7), 'churns': (1.8, .65), 'bicycle': (1.8, .6)}
 
 
 def build(key, lite=False):
@@ -337,7 +324,7 @@ def furnish(c, items, ground, near_road, chunk, free, taken, doors, solids, pave
                 if m > 2: break
             if m > 3: break
     # yards: something with wheels; gardens: beds, washing, places to sit; shrubs wherever it is still bare
-    want = dict(tractor=2, cart=3, wayside_cross=2, notice=1, trampoline=4, terrace=7, washing=6, vegetables=12, boxwood=34, shrub=70); apart = dict(tractor=140, cart=120, trampoline=130, terrace=55, washing=70, vegetables=26, boxwood=5, shrub=5.5, wayside_cross=300, notice=300)
+    want = dict(tractor=2, cart=3, notice=1, trampoline=4, terrace=7, washing=6, vegetables=12, boxwood=34, shrub=70); apart = dict(tractor=140, cart=120, trampoline=130, terrace=55, washing=70, vegetables=26, boxwood=5, shrub=5.5, notice=300)
     have = {k: [] for k in want}
     for key in want:
         for _ in range(2600):
@@ -345,13 +332,13 @@ def furnish(c, items, ground, near_road, chunk, free, taken, doors, solids, pave
             s = r.uniform(span[0] + 6, span[1] - 6); side = r.choice([-1, 1]); e = float(c.half[int(s)]); l = e + (r.uniform(kerb + 1.3, 17 if key not in ('shrub', 'boxwood') else 14))
             p3 = P(s, side * l)[0]; o = p3[[0, 2]]; pv = paved(*o); dh = built.distance(Point(o)); yard = key in ('tractor', 'cart')
             if (pv < .7 if yard else pv > .12) or any(np.hypot(*(o - q)) < apart[key] for q in have[key]): continue
-            if key in ('wayside_cross',) and dh < 12 or key not in ('wayside_cross', 'notice', 'shrub') and dh > 13 or key == 'shrub' and dh > 24: continue
+            if key not in ('notice', 'shrub') and dh > 13 or key == 'shrub' and dh > 24: continue
             if spot(o)[2] < l - e - .5: continue               # another piece of the road is nearer
             t = c.t[int(s)] * (1 if side < 0 else -1); yaw = np.arctan2(-t[1], t[0])           # front towards the road
             if key in ('tractor', 'cart', 'shrub', 'boxwood', 'terrace', 'trampoline', 'washing', 'vegetables') : yaw += {'shrub': r.uniform(0, 6.28), 'terrace': r.uniform(0, 6.28)}.get(key, r.normal(0, .25))
-            if key in ('wayside_cross', 'notice') and l - e > 5: continue
+            if key == 'notice' and l - e > 5: continue
             a = colour({'tractor': [(.035, .105, .045), (.30, .045, .03), (.05, .11, .25)], 'terrace': [(.66, .62, .50), (.30, .05, .04), (.06, .16, .09)]}.get(key, [(.5, .5, .5)]))
-            if put((key, int(r.integers(3))) if key == 'shrub' else (key,), o, yaw, a, solid=key in ('tractor', 'cart', 'wayside_cross', 'notice', 'trampoline', 'terrace'), slope=.8 if key in ('shrub', 'boxwood') else .45): have[key].append(o)
+            if put((key, int(r.integers(3))) if key == 'shrub' else (key,), o, yaw, a, solid=key in ('tractor', 'cart', 'notice', 'trampoline', 'terrace'), slope=.8 if key in ('shrub', 'boxwood') else .45): have[key].append(o)
     # what divides one garden from the next
     lines = 0
     for side in (-1, 1):

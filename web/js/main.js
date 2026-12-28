@@ -15,7 +15,7 @@ import { VehicleSim, IDLE_HOT } from './sim.js';
 import { CarAudio } from './audio.js';
 import { CameraRig } from './cameras.js';
 import { Controls } from './controls.js';
-import { tr } from './language.js';
+import { tr, loadingText } from './language.js';
 import { bindUI } from './ui.js';
 import { Rain } from './rain.js';
 import { Mirrors } from './mirrors.js';
@@ -94,9 +94,9 @@ function unlockAudio(e) {
 }
 for (const event of ['pointerdown', 'pointerup', 'keydown', 'click']) addEventListener(event, unlockAudio, true);
 
-function setLoad(p, msg) {
+function setLoad(p) {
   document.getElementById('progress').style.setProperty('--p', p.toFixed(3));
-  if (msg) document.getElementById('load-msg').textContent = msg;
+  document.getElementById('load-msg').textContent = loadingText(p);
 }
 
 // Keep the car in the part of the window that the control panel leaves free, and widen the view on an
@@ -156,13 +156,13 @@ function markInterior() {
 }
 
 async function init() {
-  setLoad(0.02, tr('Loading environment…', 'Umgebung wird geladen…'));
+  setLoad(0.02);
   state.env = q.get('env') || 'showroom';
   const envReady = env.set(state.env);
-  if (MODEL === 'donor') { setLoad(.03, tr('Loading imported car materials…', 'Materialien werden geladen…')); donor = await loadDonorMaterials(); }
+  if (MODEL === 'donor') { setLoad(.03); donor = await loadDonorMaterials(); }
   const make = name => donor?.materials[name] || materialFor(lib, name);
-  const body = await loadPacked(MODEL === 'donor' ? 'assets/donor/car' : 'assets/car', make, p => setLoad(0.05 + p * 0.75, tr('Loading body shell & cabin…', 'Karosserie und Innenraum werden geladen…')));
-  setLoad(0.82, tr('Loading wheels…', 'Räder werden geladen…'));
+  const body = await loadPacked(MODEL === 'donor' ? 'assets/donor/car' : 'assets/car', make, p => setLoad(0.05 + p * 0.75));
+  setLoad(0.82);
   const wheels = await loadPacked(MODEL === 'donor' ? 'assets/donor/wheels' : 'assets/wheels', make, p => setLoad(0.82 + p * 0.1));
   carRoot.add(body);
   const manifest = donor?.config || { windshield: { bx: 0.700, bz: 0.858, nx: 0.35754824, nz: 0.93389467, wrap: 0.15 } };  // tools/model/body.py WS_*
@@ -276,7 +276,7 @@ async function init() {
   wirePanelEvents();
   lamps.onTick = on => audio.relay(on);
   await envReady;
-  setLoad(0.96, tr('Compiling shaders…', 'Shader werden kompiliert…'));
+  setLoad(0.96);
   await new Promise(r => {
     const M = THREE.DefaultLoadingManager;
     const t = setTimeout(r, 15000);
@@ -288,7 +288,7 @@ async function init() {
   applyEnvPreset();
   env.contact.update(scene, carRoot);
   renderer.compile(scene, camera);
-  setLoad(1, tr('Ready', 'Bereit'));
+  setLoad(1);
   document.getElementById('loader').classList.add('done');
   if (q.has('race')) await setDrive(true).catch(e => console.error(e));          // the car can still be looked at, and the page says what is wrong
   setTimeout(() => { window.app.ready = true; }, 200);

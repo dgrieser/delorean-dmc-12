@@ -87,7 +87,7 @@ try {
     const driving = detail(read());
     P.final.material.uniforms.uShutter.value = 0; P.draw(P.final, null);
     out.road = +(driving / detail(read())).toFixed(3);
-    // The open slope above the cross, just before the left bend.
+    // The open slope, just before the left bend.
     R.place(788, -0.8);
     out.hill = visibility(0.46, 0.76, 0.56, 0.83);
     await a.setDrive(false);

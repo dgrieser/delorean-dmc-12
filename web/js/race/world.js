@@ -7,9 +7,10 @@ import * as sky from './sky.js';
 import * as terrain from './terrain.js';
 import * as forest from './forest.js';
 import * as village from './village.js';
+import * as meadows from './meadows.js';
 import * as roadside from './roadside.js';
 
-const PARTS = [['sky', 1, sky], ['terrain', 4, terrain], ['forest', 4, forest], ['village', 3, village], ['roadside', 2, roadside]];      // name, share of the work, module
+const PARTS = [['sky', 1, sky], ['terrain', 4, terrain], ['forest', 4, forest], ['meadows', 1, meadows], ['village', 3, village], ['roadside', 2, roadside]];      // name, share of the work, module
 
 export class World {
   constructor(ctx) { this.ctx = ctx; this.group = new THREE.Group(); this.group.name = 'Course'; this.parts = {}; this.loads = {}; this.done = {}; }

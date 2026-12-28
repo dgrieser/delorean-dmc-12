@@ -322,7 +322,7 @@ for j, b in enumerate(BENDS):                     # warnings before bends, at mo
         for t in (0, 6, 12, 18):
             if post_sign(SIGN['right' if not b['right'] else 'left'], b['b'] + 60 + t, -1, True, r=0.35): break
 
-# ---- hiking signs, benches, cross, stones -----------------------------------------------------------------------------
+# ---- hiking signs, benches, stones -----------------------------------------------------------------------------
 for s, side, k in ((1030, 1, 0), (2118, 1, 1), (3178, -1, 2), (1323, -1, 3), (4240, -1, 0), (5262, -1, 1)):
     for t in (0, 3, -3, 6, 9, -6, 12):
         q = roadside_spot(s + t, side, 0.3, first=2.1, reach=4)
@@ -344,15 +344,6 @@ for s in list(range(905, 1320, 6)) + list(range(1700, 2140, 6)) + list(range(310
         if free(p, 0.9):
             at = [*(at if seats else []), s]; seats += 1; add('bench', p, angle(RIGHT[s % n] * side)); used.append((*p, 1.1)); circles.append([*np.round(p, 2).tolist(), 0.6]); break
 print('benches', seats)
-spots = []
-for s in range(0, n, 5):                          # one wayside cross, where a meadow is widest and the ground flattest
-    if ZONE[s] not in (MOUNTAIN, FOREST) or 6600 < s or s < 90: continue
-    for side in (1, -1):
-        for q in (3.0, 3.8, 4.6):
-            p = place(s, side * (HALF[s] + q)); rise = abs(float(ground(*p)) - Y[s])
-            if not railed(s, side, 2) and not in_way(s, side, 3) and not cutting[side][s] and rise < 1.2 and pick(grass, *p) > 0.4 and free(p, 0.7): spots.append((pick(grass, *place(s, side * (HALF[s] + 14))) - 0.5 * rise - 0.05 * q, s, side, q))
-if spots:
-    _, s, side, q = max(spots); p = place(s, side * (HALF[s] + q)); add('cross', p, angle(-RIGHT[s] * side)); stand('cross', p, 0.15, 3.2, s, side, HALF[s] + q); print('cross', s, side, 'of', len(spots))
 for k in range(1, 7):                             # kilometre stones
     for t in range(0, 40, 4):
         s = k * 1000 - 40 + t
@@ -503,7 +494,7 @@ for r in rails:
     q = np.array([C(place(r['s0'] + 2 * k, r['side'] * w)) for k, w in enumerate(r['lat'])]); cv2.polylines(im, [q.reshape(-1, 1, 2)], False, (255, 255, 0), 2)
 for f in fences: cv2.polylines(im, [np.array([C(p) for p in f['p']]).reshape(-1, 1, 2)], False, (0, 140, 255) if f['kind'] == 'wood' else (0, 255, 255), 2)
 for l in lines: cv2.polylines(im, [np.array([C(p) for p in l]).reshape(-1, 1, 2)], False, (255, 0, 255), 2)
-col = dict(bale=(0, 220, 255), sign=(0, 0, 255), chevron=(80, 80, 255), hay=(0, 255, 160), logs=(40, 90, 160), rock=(200, 200, 200), bench=(255, 100, 0), marshal=(0, 120, 255), hike=(0, 255, 0), cross=(255, 255, 255), stone=(255, 0, 0), barrier=(120, 0, 255))
+col = dict(bale=(0, 220, 255), sign=(0, 0, 255), chevron=(80, 80, 255), hay=(0, 255, 160), logs=(40, 90, 160), rock=(200, 200, 200), bench=(255, 100, 0), marshal=(0, 120, 255), hike=(0, 255, 0), stone=(255, 0, 0), barrier=(120, 0, 255))
 for k, c in col.items():
     for q in items.get(k, []): cv2.circle(im, C(q[:2]), 5 if k != 'bale' else 2, c, -1)
 cv2.imwrite(f'{WORK}/roadside.jpg', cv2.resize(im[1300:4700, 1700:4300], None, fx=0.75, fy=0.75, interpolation=cv2.INTER_AREA))

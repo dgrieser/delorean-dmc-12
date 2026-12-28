@@ -21,7 +21,7 @@ function materialOf(e, list, source, course, stones) {
   if (e.material) return e.material;
   if (e.kind) {
     if (['rail', 'flagpole', 'sign', 'iron'].includes(e.kind)) return 'metal';
-    if (['fence', 'logs', 'barrier', 'cross', 'gantry', 'pole', 'board', 'picket'].includes(e.kind)) return 'wood';
+    if (['fence', 'logs', 'barrier', 'gantry', 'pole', 'board', 'picket'].includes(e.kind)) return 'wood';
     if (e.kind === 'hedge') return 'hedge';
     if (['hay', 'straw'].includes(e.kind)) return 'straw';
   }

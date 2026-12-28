@@ -238,7 +238,7 @@ export function bindControls3D(controls, { camera, dom, rig, actions: A, ui, hel
       notch: (x, y) => { if (y) A.wipe(step(WIPE, W.mode, y)); else if (x < 0) A.wash(true); }, end: () => A.wash(false) },
     // Off, Acc, On with one tap each; held at On it cranks, a short tap there turns it back
     key: { label: () => tr(`Ignition key · ${IGNITION[sim.ignition]}${sim.running ? ' · tap: engine off' : sim.ignition >= 2 ? ' · hold: start, tap: off' : ' · tap: turn'}`,
-      `Zündschlüssel · ${['Schlüssel steckt','Zubehör','Zündung ein','Start'][sim.ignition]}${sim.running ? ' · zum Abstellen tippen' : sim.ignition >= 2 ? ' · zum Starten halten, zum Ausschalten tippen' : ' · zum Drehen tippen'}`), hold: (on, _, ms) => {
+      `Zündschlüssel · ${['Schlüssel steckt','Zünd (Zubehör)','Zündung ein','Start'][sim.ignition]}${sim.running ? ' · zum Abstellen tippen' : sim.ignition >= 2 ? ' · zum Starten halten, zum Ausschalten tippen' : ' · zum Drehen tippen'}`), hold: (on, _, ms) => {
       if (!on) { const back = sim.ignition === 3 && !sim.running && ms < 300; A.start(false, true, back); if (back) A.ign(0, true); return; }
       if (sim.running) A.ign(0, true); else if (sim.ignition >= 2) A.start(true, true); else A.ign(sim.ignition + 1, true); } },
     lights: { label: () => tr(`Light switch · ${['off', 'parking lamps', 'headlamps', 'headlamps, main beam'][L.headlights]} · push`,

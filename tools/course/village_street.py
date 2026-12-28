@@ -91,14 +91,12 @@ def chapel(h, ground):
                     oy = f0 + 8.7; w_ = [cc * [1, 0, 1] + u * x + UP * (oy + y) for x, y in arch(.95, 1.35, 6 if lod == 0 else 3)]
                     m.flat(w_, SIDING, (.055, .045, .035), size=(1.9, 1.3)); r = .52; a = np.arange(16) / 16 * 2 * np.pi; cy = f0 + 10.72
                     if lod < 2: m.add([cc * [1, 0, 1] + u * np.cos(v) * r + UP * (cy + np.sin(v) * r) + w * .02 for v in a], [(0, i, i + 1) for i in range(1, 15)], [((832 + np.cos(v) * 60) * K.PX, (704 - np.sin(v) * 60) * K.PX) for v in a], ATLAS, (1, 1, 1), 60, w)
-        # eight-sided onion, shingled dark, gilt ball and cross
+        # eight-sided onion, shingled dark, gilt ball
         seg = 8 if lod < 2 else 6; pr = [(2.35, 0), (2.02, .30), (1.55, .62), (1.38, .95), (1.62, 1.45), (1.78, 1.95), (1.62, 2.5), (1.18, 3.05), (.66, 3.55), (.34, 4.05), (.17, 4.6), (.07, 5.15)]
         if lod == 2: pr = pr[::2] + [pr[-1]]
         m.lathe(P(3.0, 0, top), pr, seg if lod else 16, SHINGLE, (.135, .125, .115), turn=np.pi / 8 + np.arctan2(A[1], A[0]))
         m.lathe(P(3.0, 0, top - .02), [(0, 0), (2.33, 0.01)], 8, BOARDS, (.14, .08, .045))
         gold = (.80, .55, .14); m.lathe(P(3.0, 0, top + 5.1), [(.02, 0), (.17, .14), (.19, .22), (.10, .36), (0, .40)], 8 if lod == 0 else 5, PLASTER, gold, METAL)
-        m.box(P(3.0, 0, top + 5.4) + V(-.025, -.025), V(.05, 0), (0, 1.1, 0), V(0, .05) if np.cross(V(1, 0), UP) @ V(0, 1) > 0 else V(0, .05), PLASTER, gold, gloss=METAL) if lod < 2 else None
-        m.box(P(3.0, 0, top + 6.0) + V(-.025, -.30), V(.05, 0), (0, .05, 0), V(0, .60), PLASTER, gold, gloss=METAL) if lod < 2 else None
         # round-headed windows, door with steps
         def opening(a, b, da, db, w, hh, y, door=False):
             n = unit(V(da, db)); u = unit(np.cross(UP, n)); c = P(a, b, 0)

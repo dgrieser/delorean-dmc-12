@@ -51,11 +51,13 @@ try {
     const label = sel => page.locator(sel).textContent().then(s => s.trim());
     assert.equal(await page.locator('html').getAttribute('lang'), 'de');
     assert.equal(await label('#help-title'), 'Steuerung');
+    assert.equal(await label('[data-ign="1"]'), 'Zünd');
     assert.equal(await label('#trim b'), 'Schwarz');
     await page.locator('#trim').tap();
     assert.equal(await label('#trim b'), 'Grau');
     await page.locator('[data-lang="en"]').tap();
     assert.equal(await label('#trim b'), 'Grey');
+    assert.equal(await label('[data-ign="1"]'), 'Acc');
     await page.reload(); await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
     assert.equal(await label('#lang [aria-pressed=true]'), 'EN', 'The explicit choice must survive a reload');
     await page.locator('[data-lang="de"]').tap();
@@ -104,6 +106,26 @@ try {
         return [tree, driveInto((x+u)/2, (z+v)/2, (v-z)/length, (x-u)/length, base + 1)];
       });
       assert.deepEqual(contacts, ['wood', 'stone']);
+      // Scrubbing back into a clearing restores the poses without playing the intervening frames.
+      const fields = await page.evaluate(() => {
+        const { course, world, game } = app.race, part = world.parts.meadows, mesh = part.group;
+        function sample(s, clock) {
+          const p = course.at(s), camera = { position: new THREE.Vector3(p.x, p.y + 2, p.z) };
+          part.update({ camera, game: { player: game.player, clock } });
+          const poses = [];
+          for (let id = 0; id < mesh.instanceCount; id++) if (mesh.getVisibleAt(id)) {
+            const m = mesh.getMatrixAt(id, new THREE.Matrix4());
+            if (camera.position.distanceTo(new THREE.Vector3().setFromMatrixPosition(m)) < 30) poses.push(m.toArray());
+          }
+          return poses;
+        }
+        return [221, 2046].map(s => [sample(s, 1), sample(s, 5), sample(s, 1)]);
+      });
+      for (const [first, later, back] of fields) {
+        assert(first.length >= 2 && first.flat().every(Number.isFinite));
+        assert.notDeepEqual(first, later);
+        assert.deepEqual(first, back);
+      }
     }
     // the menu by keyboard alone
     assert.equal(await page.evaluate(() => document.activeElement.dataset.act), 'start', 'Start is not focused');

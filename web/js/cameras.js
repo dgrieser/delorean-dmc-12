@@ -7,7 +7,16 @@ const EYE = { driver: new THREE.Vector3(-0.44, 0.985, -0.37), passenger: new THR
 // Points on the controls and on the moving parts in the body frame (metres).
 // Include both ends of a gesture in the shot, even from the opposite seat.
 const MAX_SEAT_FOV = 115;
+const GLANCE_FOV = { hood: 46, lid: 30, doorL: 68, doorR: 68, gear: 32, handbrake: 35, stalk: 30, wipe: 54, windowL: 66, windowR: 66 };
 const GLANCES = {
+  hood: [[1.55, 0.99, 0]],
+  lid: [[-0.94, 1.045, 0]],
+  doorL: [[-0.015, 0.75, -0.8], [-0.015, 1.31, -0.8]],
+  doorR: [[-0.015, 0.75, 0.8], [-0.015, 1.31, 0.8]],
+  handbrake: [[0.04, 0.38, -0.67], [0.23, 0.53, -0.63]],
+  gear: [[0.14, 0.53, -0.02], [0.14, 0.71, -0.02]],
+  stalk: [[0.25, 0.69, -0.57], [0.27, 0.71, -0.49]],
+  hazard: [[0.34, 0.59, 0.053], [0.36, 0.76, -0.36]],
   wipe: [[0.24, 0.67, -0.17], [0.72, 0.97, 0]],
   windowL: [[-0.055, 0.53, -0.048], [-0.035, 0.88, -0.77]],
   windowR: [[-0.055, 0.53, 0.025], [-0.035, 0.88, 0.77]],
@@ -122,13 +131,25 @@ export class CameraRig {
   glance(name) {
     if (!EYE[this.mode] || !GLANCES[name]) return;
     const cam = this.camera, driver = this.mode === 'driver', side = driver ? 1 : -1;
-    const window = name.startsWith('window');
     if (this.glancing === name && this.glanceAspect === cam.aspect) return;
     this.glancing = name; this.glanceAspect = cam.aspect;
     this.leaning.time = this.leaning.k = 0;
-    const reach = name === 'wipe' || name === 'lights';
-    this.offset.set(window ? -0.055 : 0, window ? -0.025 : 0, side * (window ? 0.11 : reach ? 0.18 : 0.055));
-    const eye = this.seatEye().add(this.offset);
+    const seat = this.seatEye(), eye = seat.clone();
+    const door = name === 'doorL' || name === 'doorR';
+    // Lean between the headrests for the rear glass and below the roof
+    // rail for the far door. The brake is beside the driver's sill.
+    if (door) {
+      const near = (name === 'doorL') === driver;
+      eye.set(-0.27, near ? 0.96 : 0.86, -side * (near ? 0.35 : 0.035));
+    } else if (name === 'lid') eye.set(-0.295, 0.675, -side * 0.035);
+    else if (name === 'hood') eye.set(seat.x, 0.96, -side * 0.30);
+    else if (name === 'handbrake') eye.set(-0.17, 1.01, driver ? -0.52 : -0.02);
+    else if (name === 'stalk') {
+      if (driver) eye.set(-0.2, 0.89, -0.64);
+      else eye.set(-0.16, 1.02, 0.04);
+    } else if (name.startsWith('window')) eye.add(new THREE.Vector3(-0.055, -0.025, side * 0.11));
+    else eye.z += side * (['wipe', 'lights', 'hazard'].includes(name) ? 0.18 : 0.055);
+    this.offset.subVectors(eye, seat);
     const rays = GLANCES[name].map(p => new THREE.Vector3(...p).sub(eye).normalize());
     const centre = rays[0].clone().add(rays.at(-1)).normalize();
     this.yaw = Math.atan2(-centre.z, centre.x);
@@ -137,14 +158,18 @@ export class CameraRig {
     const up = new THREE.Vector3().crossVectors(right, centre);
     // Keep room for the panel on the right, or below on a portrait phone.
     const portrait = cam.aspect < 0.9;
-    let tan = Math.tan((window ? 66 : name === 'wipe' ? 54 : 42) * Math.PI / 360);
-    for (const r of rays) {
+    let tan = Math.tan((GLANCE_FOV[name] || 42) * Math.PI / 360);
+    // Follow the gull-wing through its arc instead of fitting the whole
+    // sweep in a single very wide shot.
+    this.doorPitch = door ? rays.map(r => Math.asin(r.y)) : null;
+    if (!door) for (const r of rays) {
       const depth = r.dot(centre);
       tan = Math.max(tan, (Math.abs(r.dot(right)) / depth + 0.14) / (cam.aspect * (portrait ? 0.94 : 0.56)),
         (Math.abs(r.dot(up)) / depth + 0.18) / (portrait ? 0.48 : 0.84));
     }
     this.fov = Math.min(MAX_SEAT_FOV, Math.atan(tan) * 360 / Math.PI);
-    this.tween = { from: { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov }, dur: 0.48, t: 0 };
+    const quick = name === 'gear' || name === 'stalk' || name === 'handbrake';
+    this.tween = { from: { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov }, dur: quick ? 0.26 : 0.48, t: 0 };
   }
 
   seatEye() {
@@ -163,8 +188,8 @@ export class CameraRig {
 
   clampLook() {
     if (this.mode === 'driver' || this.mode === 'passenger') {
-      this.yaw = Math.max(-2.75, Math.min(2.75, this.yaw));
-      this.pitch = Math.max(-1.1, Math.min(0.9, this.pitch));
+      this.yaw = Math.max(-Math.PI, Math.min(Math.PI, this.yaw));
+      this.pitch = Math.max(-1.35, Math.min(0.9, this.pitch));
     } else this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
   }
 
@@ -259,6 +284,10 @@ export class CameraRig {
     } else if (this.mode === 'driver' || this.mode === 'passenger') {
       const M = this.bodyMatrix();
       if (this.glancing && this.glanceAspect !== cam.aspect) this.glance(this.glancing);
+      if (this.glancing && this.doorPitch) {
+        const lift = this.car.panels[this.glancing].amount;
+        this.pitch = THREE.MathUtils.lerp(this.doorPitch[0], this.doorPitch[1], Math.min(1, lift));
+      }
       // leaning past the wheel hub: the head moves over and the eyes go to the lock, then both come back
       const L = this.leaning, on = L.time > 0 && this.mode === 'driver';
       L.time -= dt; L.k += ((on ? 1 : 0) - L.k) * Math.min(1, dt * (on ? 5 : 3.2));

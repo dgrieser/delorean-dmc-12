@@ -1,5 +1,5 @@
 // Control rack + keyboard bindings. Smooths pedal inputs, auto-clutch, hold-to-crank key.
-import { tr, changeLanguage } from './language.js';
+import { tr, changeLanguage, loadingText } from './language.js';
 import { buildRack, translateGarage } from './rack.js';
 import { initPanel } from './panel.js';
 import { Car } from './car.js';
@@ -84,11 +84,11 @@ export function bindUI(ctx) {
       car.setToll(k, t.target < 0.5); rig.glance('window' + k);
       audio.switchClick(); refresh();
     },
-    lights: v => {
+    lights: (v, view = 'lights') => {
       v = +v;
       // main beam sits on the left stalk, the other steps on the push button
       if (Math.min(v, 2) === Math.min(lamps.state.headlights, 2)) audio.stalk(); else audio.switchClick();
-      lamps.state.headlights = v; rig.glance('lights'); refresh();
+      lamps.state.headlights = v; rig.glance(view); refresh();
     },
     cabin: v => { lamps.state.interior = v; rig.glance('cabin'); audio.switchClick(); refresh(); },
     wipe: v => { if (v === car.wipers.mode) return; if (v !== 'off') { wiperPower(); rig.glance('wipe'); } car.wipers.setMode(v); audio.stalk(); refresh(); },
@@ -121,11 +121,11 @@ export function bindUI(ctx) {
     fan: v => {
       rig.glance('fan');
       if (+v && !controls.hvac.mode) controls.hvac.mode = 4;                 // the blower rests while the mode knob is off
-      A.hvac('fan', +v); if (+v && !sim.accessory) flashNote(tr('The blower needs ignition Acc or On', 'Für das Gebläse Zündung auf Acc oder Ein stellen')); refresh();
+      A.hvac('fan', +v); if (+v && !sim.accessory) flashNote(tr('The blower needs ignition Acc or On', 'Für das Gebläse den Schlüssel auf „Zünd“ oder „Ein“ stellen')); refresh();
     },
     defrost: () => {
       controls.defrost = !controls.defrost;
-      if (controls.defrost && !sim.accessory) flashNote(tr('Rear window heating needs ignition Acc or On', 'Für die Heckscheibenheizung Zündung auf Acc oder Ein stellen'));
+      if (controls.defrost && !sim.accessory) flashNote(tr('Rear window heating needs ignition Acc or On', 'Für die Heckscheibenheizung den Schlüssel auf „Zünd“ oder „Ein“ stellen'));
       audio.switchClick(); refresh();
     },
     flap: k => {
@@ -183,7 +183,7 @@ export function bindUI(ctx) {
     audio.setLoading(!error && p < 1);
     box.hidden = !error && p >= 1; $('#race-load-close').hidden = !error;
     if (error) { $('#race-load-msg').textContent = tr('The course could not be loaded. Check the connection and try again.', 'Strecke konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.'); $('#race-load-close').focus(); return; }
-    box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = `${tr('Loading the Jochstrasse', 'Jochstraße wird geladen')}, ${Math.round(p * 100)} %`;
+    box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = loadingText(p);
   };
 
   let returnFocus;
@@ -208,11 +208,11 @@ export function bindUI(ctx) {
     if (!b) return;
     const d = b.dataset;
     if (d.cam) A.cam(d.cam);
-    else if (d.panel) A.panel(d.panel);
+    else if (d.panel) { rig.glance(d.panel); A.panel(d.panel); }
     else if (d.toll) A.toll(d.toll);
     else if (d.ign !== undefined) A.ign(d.ign);
-    else if (d.gear) A.gear(d.gear);
-    else if (d.lights !== undefined) A.lights(d.lights);
+    else if (d.gear) { rig.glance('gear'); A.gear(d.gear); }
+    else if (d.lights !== undefined) A.lights(d.lights, d.lights === '3' ? 'stalk' : 'lights');
     else if (d.cabin) A.cabin(d.cabin);
     else if (d.wipe) A.wipe(d.wipe);
     else if (d.fan !== undefined) A.fan(d.fan);
@@ -224,10 +224,9 @@ export function bindUI(ctx) {
     else if (b.id === 'trim') A.trim(state.trim === 'black' ? 'grey' : 'black');
     else if (d.rain !== undefined) A.rain(d.rain);
     else if (d.shot) A.shot(d.shot);
-    else if (b.id === 'turnL') A.turn(-1);
-    else if (b.id === 'turnR') A.turn(1);
-    else if (b.id === 'hazard') A.hazard();
-    else if (b.id === 'hbrake') A.handbrake();
+    else if (b.id === 'turnL' || b.id === 'turnR') { rig.glance('stalk'); A.turn(b.id === 'turnL' ? -1 : 1); }
+    else if (b.id === 'hazard') { rig.glance('hazard'); A.hazard(); }
+    else if (b.id === 'hbrake') { rig.glance('handbrake'); A.handbrake(); }
     else if (b.id === 'race') A.race();
     else if (b.id === 'race-load-close') $('#race-load').hidden = true;
     else if (b.id === 'snd') A.sound();
@@ -263,7 +262,15 @@ export function bindUI(ctx) {
   for (const [k, sel] of Object.entries(holdMap)) {
     const b = $(sel);
     if (!b) continue;
-    const on = e => { e.preventDefault(); b.classList.add('active'); if (k === 'wash') { A.wash(true); return; } held[k] = true; if (k === 'start') startKey(true); if (k === 'horn') A.horn(true); if (k === 'flash') audio.stalk(); };
+    const on = e => {
+      e.preventDefault(); b.classList.add('active');
+      if (k === 'wash') { A.wash(true); return; }
+      held[k] = true;
+      if (k === 'start') startKey(true);
+      if (k === 'horn' || k === 'flash') rig.glance('stalk');
+      if (k === 'horn') A.horn(true);
+      if (k === 'flash') audio.stalk();
+    };
     const off = () => { if (!held[k]) return; if (k === 'wash') A.wash(false); held[k] = false; b.classList.remove('active'); if (k === 'start') startKey(false); if (k === 'horn') A.horn(false); };
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);

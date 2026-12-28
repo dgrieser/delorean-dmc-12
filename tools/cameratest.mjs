@@ -216,6 +216,33 @@ try {
       check(()=>A.flap('glove'),[.58,.7,.38]);
       check(()=>A.flap('visor'),[.05,1.04,-.27],[.05,1.04,.27]);
       check(()=>A.radio('power'),[.36,.64,0]);
+      const menu = (selector, ...points) => {
+        const button=document.querySelector(selector), hold=button.classList.contains('hold');
+        check(()=>hold ? button.dispatchEvent(new PointerEvent('pointerdown')) : button.click(), ...points);
+        if(hold) button.dispatchEvent(new PointerEvent('pointerup'));
+        if(a.rig.mode!==seat || !a.rig.inside) failures.push([selector,'left seat']);
+      };
+      menu('#hbrake',[.17,.43,-.65]);
+      menu('[data-gear="2"]',[.14,.53,-.02],[.1,.69,-.02]);
+      menu('[data-gear="R"]',[.10,.68,-.06]);
+      menu('[data-lights="2"]',[.34,.59,-.075],[.4,.76,-.4]);
+      menu('#turnL',[.25,.67,-.57]);
+      menu('#hazard',[.34,.59,.053]);
+      menu('#turnR',[.25,.71,-.57]);
+      menu('[data-lights="3"]',[.25,.69,-.57]);
+      menu('#flash',[.25,.69,-.57]);
+      menu('#horn',[.25,.69,-.57]);
+      for (const [part,point] of [['hood',[1.4,1.25,0]],['lid',[-.94,1.02,0]]]) {
+        menu('[data-panel="'+part+'"]',point);
+        menu('[data-panel="'+part+'"]',point);
+      }
+      for (const side of ['L','R']) {
+        const selector='[data-panel="door'+side+'"]', z=side==='L'?-.8:.8;
+        menu(selector,[0,1.31,z]);
+        const up=a.rig.pitch;
+        menu(selector,[0,.75,z]);
+        if(up-a.rig.pitch<.4) failures.push([selector,'did not follow the door']);
+      }
       return failures;
     },seat);
     assert.deepEqual(bad,[],seat+' cockpit framing');
