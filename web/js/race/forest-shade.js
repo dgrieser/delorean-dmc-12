@@ -78,6 +78,15 @@ export const PLANT_LIGHT = /* glsl */`
 varying vec3 vAround, vClear, vAirGlow;
 ${COURSE_GLSL}
 ${NOISE}
+// Coverage over successive jittered frames in the single-sample phone pass.
+// Keep the threshold independent of the complementary tree LOD fades.
+bool masked( float a, float g ) {
+  #ifdef SINGLE_SAMPLE
+    return a < 0.06 + 0.88 * fract( 5.0 * g + 0.31 );
+  #else
+    return a < 0.04;
+  #endif
+}
 #define TAPS( far ) ( far < 18.0 ? 4 : 2 )
 struct DirectionalLight { vec3 direction; vec3 color; };
 #if NUM_DIR_LIGHTS > 0
@@ -234,7 +243,7 @@ void main() {
     if ( leaf > 0.5 ) { vec2 q = at * 2.1 + vAir.z * 3.0; float rough = 2.0 * mix( texture2D( tGrain, q ).g, texture2D( tGrain, q ).r, THIN ); full += ( rough - 1.0 ) * mix( 0.14, 0.30, THIN ); t.rgb *= mix( 1.0, rough, mix( 0.25, 0.50, THIN ) ); }
   #endif
   float a = covered( full, lod, g );
-  if ( a < 0.04 || g >= vFade.x || g < vFade.y ) discard;
+  if ( masked( a, g ) || g >= vFade.x || g < vFade.y ) discard;
   if ( side < 0.0 ) n = - n;
   vec3 soft = normalize( vSoft );
   #ifdef BUMP
@@ -260,7 +269,8 @@ const NOBARK = [new THREE.Vector4(), new THREE.Vector4()];
 
 /** Material of trees and bushes at one level of detail. span: Vector4, see uSpan. */
 export function treeMaterial({ map, grain, normals, bark = NOBARK, tall, span, lite, grainy = false, gain = [1, 1, 1], thin = 1.0 }) {
-  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: true });
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: !lite });
+  if (lite) m.defines.SINGLE_SAMPLE = 1;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, LIGHT, WIND, { uNoiseFrame: SHADE.uNoiseFrame, tPlant: { value: map }, tPlantN: { value: normals }, tGrain: { value: grain }, uTall: { value: tall }, uSpan: { value: span }, uBark: { value: bark } });
     sh.vertexShader = airy(sh, TREE_VERT); sh.fragmentShader = `${normals ? '#define BUMP\n' : ''}${grainy ? '#define GRAINY\n' : ''}#define SHADOW_SPAN ${lite ? '2.2' : '3.2'}\n#define GAIN vec3( ${gain.map(v => v.toFixed(3))} )\n#define THIN ${thin.toFixed(2)}\n${TONE}` + TREE_FRAG;
@@ -317,14 +327,19 @@ export function captureMaterial({ map, normals, bark }) {
 }
 
 const FAR_VERT = /* glsl */`
-attribute vec4 aSpot; attribute vec4 aForm; attribute vec2 aRoom;            // aRoom.y: which kind of tree
+attribute float aTree; uniform highp sampler2D tRecords;
 uniform vec4 uSpan, uLeafy; uniform vec4 uKind[ 8 ];                                   // height, half width and half height of its pictures, 1 if it has leaves
 varying vec2 vAt; varying vec3 vWorld, vRight, vUp, vTo; varying vec4 vLeaf; varying vec3 vAir; varying float vFade; varying vec3 vPick; varying float vGone; varying vec2 vWall;
 void main() {
+  int id = int( aTree ), row = textureSize( tRecords, 0 ).x / 3;
+  ivec2 at = ivec2( 3 * ( id % row ), id / row );
+  vec4 aSpot = texelFetch( tRecords, at, 0 );
+  vec2 aRoom = texelFetch( tRecords, at + ivec2( 2, 0 ), 0 ).xy;
   vec4 K = uKind[ int( aRoom.y + 0.5 ) ];
   float s = aSpot.w, d = distance( aSpot.xz, cameraPosition.xz );
   vec4 S = aRoom.y < 3.5 ? uSpan : uLeafy; vFade = clamp( ( d - S.x ) / ( S.y - S.x ), 0.0, 1.0 ); vGone = smoothstep( uSpan.z, uSpan.w, d );
   if ( vFade <= 0.0 || vGone >= 1.0 ) { gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 ); return; }
+  vec4 aForm = texelFetch( tRecords, at + ivec2( 1, 0 ), 0 );
   vec3 c = aSpot.xyz + vec3( 0.0, K.x * 0.5 * s, 0.0 ), to = normalize( cameraPosition - c );
   vec3 right = normalize( vec3( to.z, 0.0, - to.x ) ), up = cross( to, right );
   float el = degrees( asin( to.y ) );
@@ -363,7 +378,7 @@ void main() {
   vec4 fine = texture2D( tGrain, vWall ), wide = texture2D( tGrain, vWall * 0.31 + 0.37 );
   float rough = 2.0 * ( leafy ? fine.r : fine.g );
   float a = clamp( ( t.a * ( 1.0 + 0.16 * max( lod, 0.0 ) ) + ( rough - 1.0 ) * ( leafy ? 0.30 : 0.44 ) - 0.42 ) / 0.36 + 0.5, 0.0, 1.0 );
-  if ( a < 0.04 ) discard;
+  if ( masked( a, g ) ) discard;
   vec3 c = t.rgb / max( t.a, 0.02 ); c *= c * mix( 1.0, rough, leafy ? 0.62 : 0.80 );
   vec3 m = textureGrad( tTreesN, uv, dx, dy ).rgb / max( t.a, 0.02 ); vec2 b = m.xy * 2.0 - 1.0;
   vec3 n = normalize( vRight * b.x + vUp * b.y + vTo * sqrt( max( 0.0, 1.0 - dot( b, b ) ) ) );
@@ -376,14 +391,15 @@ void main() {
 `;
 
 /** Pictures of trees; grain: foliage(), the detail that they lack. */
-export function farMaterial({ colour, slope, grain, span, leafy = span, kinds, rounds, gain }) {
-  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: true });
+export function farMaterial({ records, lite, colour, slope, grain, span, leafy = span, kinds, rounds, gain }) {
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: !lite });
+  if (lite) m.defines.SINGLE_SAMPLE = 1;
   m.defines = { ...m.defines, VIEWS, RINGS: rounds.rings, RING0: rounds.low.toFixed(1), RING_STEP: rounds.step.toFixed(1) };
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, LIGHT, { uNoiseFrame: SHADE.uNoiseFrame, tTrees: { value: colour }, tTreesN: { value: slope }, uSpan: { value: span }, uLeafy: { value: leafy }, uKind: { value: kinds }, uCells: { value: new THREE.Vector2(VIEWS * 2, rounds.rings * 4) }, tGrain: { value: grain } });
+    Object.assign(sh.uniforms, LIGHT, { uNoiseFrame: SHADE.uNoiseFrame, tRecords: { value: records }, tTrees: { value: colour }, tTreesN: { value: slope }, uSpan: { value: span }, uLeafy: { value: leafy }, uKind: { value: kinds }, uCells: { value: new THREE.Vector2(VIEWS * 2, rounds.rings * 4) }, tGrain: { value: grain } });
     sh.vertexShader = airy(sh, FAR_VERT); sh.fragmentShader = `#define SHADOW_SPAN 2.0\n#define THIN ( vPick.z < 3.5 ? 0.15 : 1.0 )\n#define GAIN ( vPick.z < 3.5 ? vec3( ${gain.conifer.map(v => v.toFixed(3))} ) : vec3( ${gain.broad.map(v => v.toFixed(3))} ) )\n${TONE}` + FAR_FRAG;
   };
-  m.customProgramCacheKey = () => `fartrees${rounds.rings}`;
+  m.customProgramCacheKey = () => `fartrees${rounds.rings}${lite}`;
   return m;
 }
 export { TINT, NOISE };

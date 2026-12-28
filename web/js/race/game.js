@@ -16,6 +16,7 @@
 //     { type: 'sector', sector, time, delta (s to the best lap, or null) }
 //     { type: 'lap', lap, time, best (a new best lap), last (the last lap starts) }
 //     { type: 'finish', position, time }, { type: 'position', position, was }
+//     { type: 'landing', rate (m/s), rear, surface, x, y, z }
 //     { type: 'impact', strength 0..1, x, y, z, material, car (the other one, or null) }
 //     { type: 'wrongway', on }, { type: 'stuck', on }, { type: 'cut' }, { type: 'reset' }
 //   All of them are about the player. While the race is paused step() is not called.
@@ -114,6 +115,7 @@ export class RaceGame {
     player.step(dt, phase === 'finished' ? entries[0].driver.input : input);
     for (let i = 1; i < entries.length; i++) entries[i].car.step(dt, entries[i].driver.input);
     for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) collide(cars[i], cars[j]);
+    if (player.landing) this.events.push(player.landing);
     this._bump -= dt;
     if (player.impact > 0.02 && (this._bump <= 0 || player.impact > this._hard * 1.5)) {
       const h = player.hit; this._bump = 0.085; this._hard = player.impact;

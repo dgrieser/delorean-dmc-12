@@ -201,13 +201,13 @@ void kerbSurface( vec3 P, vec3 eye, inout vec4 colour ) {
 `;
 
 function material(U, { frag, call, key, lite, defines = {} }) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, alphaToCoverage: true });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, alphaToCoverage: !lite });
   m.defines = { ...m.defines, ...defines, ...(lite ? { GROUND_LITE: '' } : {}) };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U, { uRoadWet: WET.uWet });
     sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad; vInfo = aInfo; vRight = aRight; vUp = normal;');
     sh.fragmentShader = 'uniform vec4 uRoadWet;\n' + GROUND_GLSL + frag + sh.fragmentShader
-      .replace('#include <map_fragment>', `${call}( vCourse, cameraPosition, diffuseColor ); diffuseColor.rgb *= 1.0 - 0.32 * uRoadWet.x;`)
+      .replace('#include <map_fragment>', `${call}( vCourse, cameraPosition, diffuseColor ); ${lite ? 'if ( diffuseColor.a < 0.5 ) discard;' : ''} diffuseColor.rgb *= 1.0 - 0.32 * uRoadWet.x;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( roadRough, 0.33, uRoadWet.x );')
       .replace('#include <normal_fragment_maps>', NORMALS)
       .replace('#include <aomap_fragment>', `

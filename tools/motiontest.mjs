@@ -121,6 +121,7 @@ try {
     P.temporal = true; P.maxFrames = 48;
     await a.setDrive(true);
     const R = a.race, result = [];
+    if (P.scenePass.samples !== 0) throw new Error('Phone race still multisamples the scene');
     R.game.restart({ rivals: 3 }); R.game.phase = 'race'; R.cams.set('chase');
     const capture = () => {
       P.draw(P.final, null);
@@ -130,6 +131,7 @@ try {
     };
     for (const q of [1, 0.67]) {
       P.quality = q; P.setSize(innerWidth, innerHeight, 1); P.cut();
+      if (P.scenePass.samples !== 0) throw new Error('Resizing changed the mobile race target');
       R.game.player.reset(4350, 0, 26); R.cams.cut();
       for (let i = 0; i < 8; i++) a.frame();
       if (!material.defines.NATIVE_SIZE || material.uniforms.uBlend.value >= 1) throw new Error('Mobile history filter inactive');
@@ -142,6 +144,8 @@ try {
       result.push(sum / native.length);
       material.defines.NATIVE_SIZE = 1; material.needsUpdate = true;
     }
+    await a.setDrive(false);
+    if (P.scenePass.samples !== 4) throw new Error('Lost showroom antialiasing on return');
     return result;
   });
   assert.deepEqual(errors, []);

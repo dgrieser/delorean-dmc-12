@@ -47,7 +47,7 @@ export class Replay {
     const frame = this.frames[this.next] ||= { cars: [], events: [] };
     frame.cars.length = game.cars.length;
     frame.time = game.clock; frame.events.length = 0;
-    for (const e of game.events) if (e.type === 'impact' || e.type === 'reset') frame.events.push({ ...e, car: null });
+    for (const e of game.events) if (e.type === 'impact' || e.type === 'landing' || e.type === 'reset') frame.events.push({ ...e, car: null });
     if (reset && !frame.events.some(e => e.type === 'reset')) frame.events.push({ type: 'reset' });
     for (let i = 0; i < game.cars.length; i++) {
       const c = game.cars[i], d = frame.cars[i] ||= car();

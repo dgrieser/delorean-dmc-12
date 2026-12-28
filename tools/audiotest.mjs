@@ -168,12 +168,31 @@ try {
   // delayed material recording can hide behind a prompt chassis thump.
   const attacks = await page.evaluate(() => {
     const s = app.race.garage.sound, samples = s.audio.foley.samples;
-    return Object.fromEntries(['chassis', 'bump', 'metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge', 'crush'].map(name => {
+    return Object.fromEntries(['tire', 'grit', 'strutStop', 'chassis', 'bump', 'metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge', 'crush'].map(name => {
       const buf = samples[name], i = buf.getChannelData(0).findIndex(v => Math.abs(v) > 0.1);
       return [name, i / buf.sampleRate];
     }));
   });
   for (const [name, t] of Object.entries(attacks)) assert(t >= 0 && t < 0.018, name + ' attack at ' + t);
+  // Drive the real contact path, including the road mixer just after a
+  // jump. The suspension may lag the tire, but no curb hits should stack.
+  const touchdown = await page.evaluate(async () => {
+    const [{ Foley }, { RoadAudio }, { RaceSound }] = await Promise.all([import('./js/foley.js'), import('./js/race/road-audio.js'), import('./js/race/sound.js')]);
+    const ctx = new OfflineAudioContext(1, 9600, 48000), noise = ctx.createBuffer(1, 96000, ctx.sampleRate);
+    const foley = new Foley(ctx, noise), hits = [], car = app.race.game.player;
+    foley.samples = app.race.garage.sound.audio.foley.samples;
+    foley.hit = (_, name, level, pitch, delay = 0) => hits.push({ name, level, delay });
+    const road = new RoadAudio({ ctx, noise, foley }, ctx.destination, ctx.createGain(), ctx.createGain(), ctx.destination, ctx.createGain());
+    const step = wheels => road.update({ ...car, speed: 15, wheels }, { d: 5, pan: 0, doppler: 1 }, 1 / 60, 1, false, 0);
+    step(car.wheels);
+    const drop = (surface, rate) => RaceSound.prototype.tell.call({ road }, { events: [{ ...car.pose, type: 'landing', surface, rate }] }, app.camera);
+    drop('road', 1.1); drop('ground', 5.2);
+    step(car.wheels.map(w => ({ ...w, air: false, travel: 0.1 })));
+    return hits;
+  });
+  assert.deepEqual(touchdown.map(h => h.name), ['tire', 'grit', 'strutStop']);
+  assert(touchdown[1].level > touchdown[0].level && touchdown[0].delay === 0 && touchdown[1].delay === 0);
+  assert(touchdown[2].delay > 0 && touchdown[2].delay < 0.05);
   const race = await page.evaluate(async () => {
     const a = window.app, r = a.race, s = r.garage.sound, c = s.ctx, meter = c.createAnalyser();
     s.out.connect(meter);

@@ -221,6 +221,34 @@ tests.handbrake = () => {
   ok(slide.final < 1, 'release catches the slide');
 };
 
+tests.landing = () => {
+  function drop(height, speed, dt, kind = 'road', paved = false) {
+    class Pad extends Flat {
+      surface(...args) { return Object.assign(super.surface(...args), { kind, paved }); }
+    }
+    const g = new RaceGame(new Pad(), { rivals: 0, seed: 1 }), c = g.player, tape = new Replay(), land = [];
+    g.phase = 'race'; c.reset(100, 0, speed); c._y += height;
+    for (let t = 0; t < 1.6; t += dt) {
+      g.step(dt); tape.record(g);
+      for (const e of g.events) if (e.type === 'landing') land.push(e);
+    }
+    return { g, land, tape };
+  }
+  const { g, land, tape } = drop(0.65, 0, DT);
+  ok(land.length === 1 && land[0].rate > 3 && land[0].surface === 'road', 'a vertical drop groups four wheels at first contact');
+  const low = drop(0.23, 18, DT).land, high = drop(1.3, 18, 1 / 15).land;
+  ok(low.length && high[0]?.rate > low[0].rate * 2, 'severity follows suspension closing speed even at 15 fps');
+  ok(drop(0.5, 0, DT, 'ground').land[0]?.surface === 'ground' &&
+    drop(0.5, 0, DT, 'verge', true).land[0]?.surface === 'road', 'landings distinguish dirt and paved shoulders');
+  ok(!drop(0.095, 20, DT).land.length, 'momentary wheel lift does not count as a jump');
+  tape.start(g); let hits = 0;
+  while (!tape.paused) hits += tape.advance(1 / 240).events.filter(e => e.type === 'landing').length;
+  tape.seek(tape.end);
+  ok(hits === 1 && !tape.game.events.length, 'slow motion crosses a landing once and seeking stays silent');
+  g.player._y += 1; g.step(0.1); g.player.reset(100); g.step(DT);
+  ok(!g.player.landing, 'resetting from midair clears wheel flight');
+};
+
 tests.crashes = async () => {
   class Meadow extends Flat {
     at(s, o) { const p = super.at(s, o); p.half = 4; return p; }

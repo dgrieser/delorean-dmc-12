@@ -138,12 +138,14 @@ export class RaceCar {
     this.slip = this.offroad = this.impact = this.scrape = 0; this.shifting = this.limiter = false;
     this.tumbling = false; this.overturned = this._rollTime = this.drift = 0;
     this.hit.car = null; this.scrapeMaterial = null;
+    this.landing = null; this._settle = 0;
+    for (const q of this._w) q.flight = 0;
     this._acc = this._side = 0; this._off = 0; this.resets++;
     this._ground(true); this._keep(); this._publish(1);
   }
 
   step(dt, input) {
-    this.impact = 0; this.hit.car = null; this.scrape = Math.max(0, this.scrape - dt * 6);
+    this.landing = null; this.impact = 0; this.hit.car = null; this.scrape = Math.max(0, this.scrape - dt * 6);
     this.ghost = Math.max(0, this.ghost - dt);
     this._acc = Math.min(this._acc + dt, 0.1);
     const v0 = this.speed, t0 = this._acc;
@@ -157,8 +159,18 @@ export class RaceCar {
     this._publish(this._acc / this.h);
   }
 
+  // The strike belongs to the first loaded spring, before the damper
+  // slows the body. Group near-simultaneous wheels into one sound.
+  _land(q, rate, rear) {
+    if (this._settle > 0 && !this.landing) return;
+    if (this.landing && this.landing.rate >= rate) return;
+    this.landing = { type: 'landing', rate, rear, x: q.x, y: q.y, z: q.z, surface: q.paved ? 'road' : q.kind };
+    this._settle = 0.065;
+  }
+
   // --- one fixed step
   _advance(h, input) {
+    this._settle -= h;
     if (this.tumbling) { this._tumble(h); return; }
     this._pedals(h, input);
     const slide = !this.hold && !this.ai && this.speed > 5 && (input.drift || (input.brake > 0.65 && input.throttle > 0.65));
@@ -176,6 +188,13 @@ export class RaceCar {
       let f = REST[i] + SPRING[i] * comp + DAMP[i] * clamp(rate, -2, 2) + ROLLBAR[i >> 1] * (comp - other);
       if (comp > BUMP) f += SPRING[i] * 4 * (comp - BUMP);
       if (comp < -DROOP || f < 0) f = 0;
+      if (!this.ai) {
+        if (comp < -DROOP) q.flight += h;
+        else {
+          if (q.flight >= 0.055 && rate > 0.65 && f > 0) this._land(q, rate, i >= 2);
+          q.flight = 0;
+        }
+      }
       f = Math.min(f, 67000);
       q.comp = comp; q.f = f; sumF += f; mp += f * PX[i]; mr -= f * PZ[i];
     }
@@ -267,6 +286,7 @@ export class RaceCar {
   }
 
   _tip(rate) {
+    for (const q of this._w) q.flight = 0;
     this.tumbling = true; this._rollTime = this.overturned = 0;
     this._roll = Math.atan(this._roll); this._vr = rate;
     this.shifting = this.limiter = false; this._side = 0;
@@ -285,14 +305,14 @@ export class RaceCar {
     const c = Math.cos(this._yaw), sn = Math.sin(this._yaw);
     this._bounds(h, c, sn, {}); this._ground(false);
     const cr = Math.cos(this._roll), sr = Math.sin(this._roll);
-    let deep = 0, arm = 0, below = 0, along = 0, paved = false;
+    let deep = 0, arm = 0, below = 0, along = 0, paved = false, wheel = -1;
     // Find the lowest corner relative to its own patch of terrain.
     for (const [width, height] of HULL) for (let i = 0; i < 4; i++) {
       const w = i % 2 ? width : -width;
       const side = w * cr + height * sr, forward = PX[i];
       const y = this._y + HCG + forward * this._pitch + height * cr - w * sr;
       const floor = this.course.surface(this._x + c * forward + sn * side, this._z - sn * forward + c * side, this.s, this._o);
-      if (floor.y - y > deep) { deep = floor.y - y; arm = side; below = w * sr - height * cr; along = forward; paved = floor.kind === 'road' || floor.paved; }
+      if (floor.y - y > deep) { deep = floor.y - y; arm = side; below = w * sr - height * cr; along = forward; wheel = height === -HCG ? i : -1; paved = floor.kind === 'road' || floor.paved; }
     }
     if (deep) {
       this._y += Math.min(0.23, deep);
@@ -312,7 +332,9 @@ export class RaceCar {
         this._vr -= k * jt * below / IX;
         this.push(c * along + sn * arm, -sn * along + c * arm, k * (sn * jt + c * jf), k * (c * jt - sn * jf));
         this.yawRate *= Math.exp(-1.6 * h);
-        if (vn < -1.5) {
+        if (vn < -1.5 && wheel >= 0 && cr > 0.9) {
+          this._land(this._w[wheel], -vn, wheel >= 2);
+        } else if (vn < -1.5) {
           this._mark(c * along + sn * arm, -sn * along + c * arm, 0, 0, Math.min(1, -vn / 10), 0, paved ? 'stone' : 'earth');
         }
       }

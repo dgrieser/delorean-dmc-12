@@ -171,7 +171,7 @@ void main() {
   // from the side a fern's top would be a line
   a *= mix( 1.0, smoothstep( 0.10, 0.30, abs( toEye.y ) ), vFlat.x );
   // looking down on a tuft its cards would show as a star
-  a *= mix( smoothstep( 0.20, 0.55, abs( dot( normalize( vN ), toEye ) ) ), 1.0, vFlat.x ); if ( a < 0.05 ) discard;
+  a *= mix( smoothstep( 0.20, 0.55, abs( dot( normalize( vN ), toEye ) ) ), 1.0, vFlat.x ); if ( masked( a, g ) ) discard;
   vec3 n = normalize( vN ); if ( dot( n, toEye ) < 0.0 ) n = - n;
   
   #ifdef BUMP
@@ -224,7 +224,8 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
   // sow one plant; returns 1 if something grows here
   function sow(x, z, o, order, rnd, lone) {
     const f = forest.at(x, z), grass = forest.d[f] / 255, wood = forest.d[f + 1] / 255, lush = forest.d[f + 2] / 255, l = land.at(x, z), stone = land.d[l + 1] / 255, paved = land.d[l + 2] / 255;
-    if (!lone) { course.locate(x, z, undefined, q); course.at(q.s, p); } const off = lone ? 20 : abs(q.lateral) - p.half;
+    if (!lone) course.locate(x, z, undefined, q, p);
+    const off = lone ? 20 : abs(q.lateral) - p.half;
     if (off < 0.5 || p.zone === 1 && off < 3.5 || p.zone === 3 && off < 2.4) return 0;
     const y = course.ground(x, z), sx = course.ground(x + 0.6, z) - course.ground(x - 0.6, z), sz = course.ground(x, z + 0.6) - course.ground(x, z - 0.6), steep = hypot(sx, sz) / 1.2;
     const verge = p.zone === 3 ? 0 : 1 - smooth(2.2, 4.2, off), a = rnd();
@@ -261,7 +262,7 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
     let s = hash(C.i, C.j) || 1; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296, o0 = C.slot * MANY * STRIDE;
     let n = 0; C.lo = 1e9; C.hi = -1e9;
     // far enough from the road its place need not be looked up for every plant
-    course.locate((C.i + 0.5) * CELL, (C.j + 0.5) * CELL, undefined, q); course.at(q.s, p); const lone = q.d > CELL * 0.71 + p.half + 6;
+    course.locate((C.i + 0.5) * CELL, (C.j + 0.5) * CELL, undefined, q, p); const lone = q.d > CELL * 0.71 + p.half + 6;
     for (let k = 0; k < MANY; k++) {
       const o = o0 + n * STRIDE; if (!sow((C.i + rnd()) * CELL, (C.j + rnd()) * CELL, o, k / MANY, rnd, lone)) continue;
       C.lo = min(C.lo, store[o + 1]); C.hi = max(C.hi, store[o + 1]); n++;
@@ -270,7 +271,8 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
   }
 
   const uRects = [...NAMES, 'ferntop'].map(n => new THREE.Vector4(...rects[n])), uSizes = NAMES.map(n => new THREE.Vector2(...CARDS[n])), uMeans = NAMES.map(n => new THREE.Vector3(...MEAN[n])); uSizes.push(new THREE.Vector2(1, 1)); uMeans.push(uMeans[ID.fern]);
-  const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: true }), uReach = { value: new THREE.Vector4(NEAR, FAR, LEFT, REACH) }, from = new THREE.Vector3();
+  const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, alphaToCoverage: !lite }), uReach = { value: new THREE.Vector4(NEAR, FAR, LEFT, REACH) }, from = new THREE.Vector3();
+  if (lite) material.defines.SINGLE_SAMPLE = 1;
   const meadow = { ...LIGHT, ...WIND, uFrom: { value: from }, uNoiseFrame: SHADE.uNoiseFrame, uSizes: { value: uSizes }, uReach };
   const shade = `#define SHADOW_SPAN ${lite ? '2.0' : '2.6'}\n#define THIN 0.7\n`;
   material.onBeforeCompile = sh => {
@@ -296,7 +298,7 @@ export async function buildGround({ course, lite, grain, rects, map, normals, ba
   for (let s = 0; s < course.length; s += 2.2) {
     course.at(s, p); if (p.zone === 1 || p.zone === 3) continue;
     const lat = (p.half + 2.6 + 26 * rnd() ** 1.4) * (rnd() < 0.5 ? -1 : 1), where = rnd(), what = rnd(), size = rnd(), turn = rnd() * 6.283;
-    course.point(s, lat, 0, v); course.locate(v.x, v.z, undefined, q); course.at(q.s, p); if (abs(q.lateral) < p.half + 2.2) continue;      // a bend further on may be close
+    course.point(s, lat, 0, v); course.locate(v.x, v.z, undefined, q, p); if (abs(q.lateral) < p.half + 2.2) continue;      // a bend further on may be close
     const f = forest.at(v.x, v.z), l = land.at(v.x, v.z), wood = forest.d[f + 1] / 255, stone = land.d[l + 1] / 255; if (where > max(wood * 0.75, stone * 0.5)) continue;
     const y = course.ground(v.x, v.z), steep = hypot(course.ground(v.x + 1, v.z) - course.ground(v.x - 1, v.z), course.ground(v.x, v.z + 1) - course.ground(v.x, v.z - 1)) / 2; if (steep > 1) continue;
     const k = wood < 0.4 || what < 0.62 ? floor4(what * 7.1) : what < 0.80 && steep < 0.45 ? 4 : 5, w = k < 4 ? 0.14 + 0.42 * size * size : k === 4 ? 0.8 + 0.6 * size : 0.5 + 0.35 * size;

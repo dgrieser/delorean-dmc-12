@@ -15,7 +15,7 @@ import { KINDS, model, SAPLING, BEECH, MAPLE, HAZEL } from './forest-models.js';
 import { treeMaterial, treeShadow, captureMaterial, farMaterial, foliage, WIND, VIEWS, HIGH, LOW } from './forest-shade.js';
 import { buildGround } from './forest-ground.js';
 
-const BASE = 'assets/course/forest/', STRIDE = 10, CHUNK = 100;
+const BASE = 'assets/course/forest/', STRIDE = 12, ROW = 512, CHUNK = 100;
 const breathe = () => new Promise(r => setTimeout(r));
 
 export async function picture(name, { srgb = false, aniso = 4 } = {}) {
@@ -45,16 +45,35 @@ export class Flock {
     if (first >= this.count * this.stride) return;
     const u = this.buffer.updateRanges;
     // Another update may still be waiting for its first draw.
+    const pending = u.length ? this.range.start + this.range.count : 0;
     this.range.start = u.length ? Math.min(first, this.range.start) : first;
-    this.range.count = this.count * this.stride - this.range.start;
+    this.range.count = Math.max(this.count * this.stride, pending) - this.range.start;
     u.length = 0; u.push(this.range); this.buffer.needsUpdate = true;
   }
 }
-export const TREE_LAYOUT = [['aSpot', 4, 0], ['aForm', 4, 4], ['aRoom', 1, 8]], FAR_LAYOUT = [['aSpot', 4, 0], ['aForm', 4, 4], ['aRoom', 2, 8]];
+// Trees only change when the list of visible instances changes. Keep
+// the previous order for each view and skip uploading identical prefixes.
+class Trees extends Flock {
+  constructor(...args) {
+    super(...args);
+    this.ids = new Int32Array(this.capacity).fill(-1);
+  }
+  clear() { super.clear(); this.first = this.capacity; }
+  take(all, i) {
+    if (this.count === this.capacity) return;
+    if (this.ids[this.count] === i) { this.count++; return; }
+    this.first = Math.min(this.first, this.count);
+    this.ids[this.count] = i;
+    super.take(all, i);
+  }
+  done() { super.done(this.first * this.stride); }
+}
+
+export const TREE_LAYOUT = [['aSpot', 4, 0], ['aForm', 4, 4], ['aRoom', 1, 8]], FAR_LAYOUT = [['aTree', 1, 0]];
 
 // All trees as instance data: foot, size | turn, width, tint, shaded part | neighbours, kind
 function unpack(bin, meta, course, kinds) {
-  const n = meta.count, U = new Uint16Array(bin, 0, n * 3), B = new Uint8Array(bin, n * 6), all = new Float32Array(n * STRIDE), g = course.grid;
+  const n = meta.count, U = new Uint16Array(bin, 0, n * 3), B = new Uint8Array(bin, n * 6), all = new Float32Array(Math.ceil(n / ROW) * ROW * STRIDE), g = course.grid;
   let s = 4711; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
   // cells of 20 m that lie by the road
   const by = new Uint8Array(150 * 150), v = new THREE.Vector3();
@@ -75,7 +94,7 @@ function unpack(bin, meta, course, kinds) {
     all[o] = x; all[o + 1] = inside ? foot(x, z, h) : U[2 * n + i] / 50 - 100; all[o + 2] = z; all[o + 3] = h / kinds[kind].h;
     all[o + 4] = rnd() * Math.PI * 2; all[o + 5] = wide; all[o + 6] = B[3 * n + i] / 255; all[o + 7] = B[4 * n + i] / 200; all[o + 8] = B[5 * n + i] / 200; all[o + 9] = kind;
   }
-  return all;
+  return all.subarray(0, n * STRIDE);
 }
 
 // Photograph every kind of tree from all sides, into one atlas of 16 pictures by 12 or 8.
@@ -146,16 +165,16 @@ export async function build(ctx) {
     for (let l = 0; l < 3; l++) {
       const shape = model(k, l, rects[K.atlas], l === 1 && !lite ? { dense: 1.15 } : RICH(K.atlas)); if (l === 0) near.push(shape);
       if (l === 2) {
-        const f = new Flock(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), lite ? 460 : 920, STRIDE, TREE_LAYOUT), g = f.geometry;
+        const f = new Trees(shape, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), lite ? 460 : 920, STRIDE, TREE_LAYOUT), g = f.geometry;
         // only for the sun: the list is empty again when the camera's turn comes
         f.mesh.castShadow = true; f.mesh.customDepthMaterial = treeShadow({ map: A.map, tall: K.h });
         f.mesh.onBeforeRender = () => { g.instanceCount = 0; };
         f.mesh.onBeforeShadow = () => { g.instanceCount = f.count; }; f.mesh.onAfterShadow = () => { g.instanceCount = 0; }; shades.push(f); group.add(f.mesh);
       }
       if (l === 2) continue;
-      const f = new Flock(shape, treeMaterial({ ...A, grain, grainy: l === 1, tall: K.h, span: span[K.atlas][l], lite, gain: gain[K.atlas], thin: K.atlas === 'broad' ? 1 : 0.15 }), CAP[l], STRIDE, TREE_LAYOUT);
+      const f = new Trees(shape, treeMaterial({ ...A, grain, grainy: l === 1, tall: K.h, span: span[K.atlas][l], lite, gain: gain[K.atlas], thin: K.atlas === 'broad' ? 1 : 0.15 }), CAP[l], STRIDE, TREE_LAYOUT);
       f.mesh.renderOrder = l; f.mesh.name = `tree ${k}.${l}`; row.push(f); group.add(f.mesh); forward(f);
-      if (l === 1) { const b = new Flock(lite ? shape : model(k, 1, rects[K.atlas], { dense: 0.8 }), treeMaterial({ ...A, grain, grainy: true, tall: K.h, span: rear[K.atlas], lite, gain: gain[K.atlas], thin: K.atlas === 'broad' ? 1 : 0.15 }), lite ? 120 : 400, STRIDE, TREE_LAYOUT); b.mesh.renderOrder = 1; b.mesh.name = `tree ${k} in mirrors`; astern(b); behind.push(b); group.add(b.mesh); }
+      if (l === 1) { const b = new Trees(lite ? shape : model(k, 1, rects[K.atlas], { dense: 0.8 }), treeMaterial({ ...A, grain, grainy: true, tall: K.h, span: rear[K.atlas], lite, gain: gain[K.atlas], thin: K.atlas === 'broad' ? 1 : 0.15 }), lite ? 120 : 400, STRIDE, TREE_LAYOUT); b.mesh.renderOrder = 1; b.mesh.name = `tree ${k} in mirrors`; astern(b); behind.push(b); group.add(b.mesh); }
     }
     flocks.push(row); await breathe();
   }
@@ -163,11 +182,17 @@ export async function build(ctx) {
   const wildlife = course.wildlife = new Wildlife(course, all, STRIDE); group.add(wildlife.mesh);
   const rounds = lite ? LOW : HIGH, shots = photograph(renderer, near, atlases, rounds, lite); step(); await breathe();
   const quad = new THREE.BufferGeometry(); quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); quad.setIndex([0, 1, 2, 0, 2, 3]);
-  const wide = new Flock(quad, farMaterial({ ...shots, rounds, grain, gain, span: span.conifer[2], leafy: span.broad[2], kinds: shots.kinds }), lite ? 26000 : meta.count, STRIDE, FAR_LAYOUT); wide.mesh.renderOrder = 3; wide.mesh.name = 'far trees'; group.add(wide.mesh);
+  // Share the static records with the vertex shader. Three RGBA texels
+  // per tree, padded only at the end of the last row. For distant trees
+  // both the main view and the mirrors now stream just one index per tree.
+  const records = new THREE.DataTexture(new Float32Array(all.buffer), ROW * 3, Math.ceil(meta.count / ROW), THREE.RGBAFormat, THREE.FloatType);
+  records.needsUpdate = true;
+  const ids = Float32Array.from({ length: meta.count }, (_, i) => i);
+  const wide = new Flock(quad, farMaterial({ ...shots, records, lite, rounds, grain, gain, span: span.conifer[2], leafy: span.broad[2], kinds: shots.kinds }), lite ? 26000 : meta.count, 1, FAR_LAYOUT); wide.mesh.renderOrder = 3; wide.mesh.name = 'far trees'; group.add(wide.mesh);
   // Each mirror has a much narrower field than the cockpit. Cull its
   // own rows just before drawing it, leaving the forward lists untouched.
   forward(wide);
-  const distant = new Flock(quad, wide.mesh.material, lite ? 14000 : 40000, STRIDE, FAR_LAYOUT);
+  const distant = new Flock(quad, wide.mesh.material, lite ? 14000 : 40000, 1, FAR_LAYOUT);
   distant.mesh.layers.set(7); distant.mesh.renderOrder = 3; distant.mesh.name = 'far trees in mirrors'; group.add(distant.mesh);
 
   // chunks of 100 m: place, reach, their part of the list
@@ -210,7 +235,7 @@ export async function build(ctx) {
         if (!frustum.intersectsBox(c.box)) continue;
         const d = Math.hypot(Math.max(0, Math.abs(c.x - ex) - CHUNK / 2), Math.max(0, Math.abs(c.z - ez) - CHUNK / 2));
         if (d >= SPAN[2][3]) continue;
-        distant.takeRun(all, c.from, d < SPARSE ? c.n : Math.ceil(c.n * Math.max(0.45, SPARSE / d)));
+        distant.takeRun(ids, c.from, d < SPARSE ? c.n : Math.ceil(c.n * Math.max(0.45, SPARSE / d)));
         if (d > REACH1) continue;
         for (let i = c.from; i < c.from + c.n; i++) {
           const o = i * STRIDE, x = all[o], z = all[o + 2], k = all[o + 9];
@@ -245,11 +270,11 @@ export async function build(ctx) {
         // The trees in each chunk are static. Only repack from the first changed
         // chunk, and keep a view of each run for native bulk copies.
         if (share !== C.share) {
-          if (dirty < 0) dirty = (wide.capacity - remaining) * STRIDE;
+          if (dirty < 0) dirty = wide.capacity - remaining;
           C.share = share;
-          C.run = share ? all.subarray(C.from * STRIDE, (C.from + share) * STRIDE) : null;
+          C.run = share ? ids.subarray(C.from, C.from + share) : null;
         }
-        if (dirty >= 0 && share) wide.data.set(C.run, (wide.capacity - remaining) * STRIDE);
+        if (dirty >= 0 && share) wide.data.set(C.run, wide.capacity - remaining);
         remaining -= share;
         if (d > REACH) continue;
         for (let i = C.from, e = C.from + C.n; i < e; i++) {
@@ -280,7 +305,7 @@ export async function build(ctx) {
       wildlife.update(view);
     },
     dispose() {
-      distant.geometry.dispose();
+      distant.geometry.dispose(); records.dispose();
       wildlife.dispose();
       for (const f of [...flocks.flat(), ...behind, ...shades, wide]) if (f) { f.geometry.dispose(); f.mesh.material.dispose(); f.mesh.customDepthMaterial?.dispose(); }
       for (const a of Object.values(atlases)) { a.map.dispose(); a.normals?.dispose(); } for (const t of shots.targets) t.dispose(); grain.dispose(); ground.dispose();

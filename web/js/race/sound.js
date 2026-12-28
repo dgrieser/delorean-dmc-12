@@ -116,7 +116,7 @@ export class RaceSound {
     this.set(this.out.gain, paused ? 0 : 1.15, 0.06);
     this.set(this.impacts.gain, paused ? 0 : 1, 0.006);
     if (paused) return;
-    this.tell(game, view.camera);
+    this.tell(game, view.camera, view.inside);
     const cam = view.camera, me = game.player, q = me.pose, inside = view.inside ? 1 : 0, v = Math.abs(me.speed), own = this.hear(this.rel[0], q.x, q.y + 0.4, q.z, cam, dt), away = step01(9, 26, own.d), near = 1 - away;
 
     // --- engines
@@ -178,13 +178,14 @@ export class RaceSound {
   }
 
   // --- single events
-  tell(game, camera) {
+  tell(game, camera, inside) {
     for (const e of game.events) {
       if (e.type === 'light') this.tone([523], 0.24, 0.20);
       else if (e.type === 'go') this.tone([1046], 0.62, 0.22);
       else if (e.type === 'lap' && !e.last) this.tone(e.best ? [784, 988, 1175] : [784], 0.16, 0.10, 0.085);
       else if (e.type === 'lap') this.tone([784, 784], 0.12, 0.11, 0.16);
       else if (e.type === 'finish') this.tone([523, 659, 784, 1046], 0.34, 0.13, 0.12);
+      else if (e.type === 'landing') this.road.land(e, camera, inside, this.state?.rain || 0);
       else if (e.type === 'impact') this.road.crash(e, camera);
     }
   }

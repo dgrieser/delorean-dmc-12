@@ -399,6 +399,7 @@ export class Pipeline {
     this.tick = 0;
     this.shadowLift = 0;                              // softer contrast inside the cabin, 0..1
     this.adapt = 1;                                   // exposure adaptation (cabin / outside)
+    this.racing = false;
     this.quality = 1;                                 // resolution scale, set by the governor in main.js
     this.lastView = new THREE.Matrix4(); this.lastProj = new THREE.Matrix4();
     this.before = { vp: new THREE.Matrix4(), cars: Array.from({ length: CARS }, () => new THREE.Matrix4()), n: 0, eye: new THREE.Vector3(), seat: new THREE.Vector3(), dir: new THREE.Vector3() };
@@ -431,11 +432,14 @@ export class Pipeline {
     const at = k => [Math.max(2, Math.round(w * dpr * k)), Math.max(2, Math.round(h * dpr * k))];
     const [W, H] = at(this.quality), [OW, OH] = at(this.lite || !this.temporal ? this.quality : 1);
     const hdr = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
-    if (W !== this.W || H !== this.H) {
+    // On a phone the race already integrates jittered samples across frames.
+    // Avoid a second multisample HDR + depth pair and its full-screen resolve.
+    const samples = this.lite && this.racing ? 0 : 4;
+    if (W !== this.W || H !== this.H || samples !== this.scenePass?.samples) {
       this.W = W; this.H = H;
       this.scenePass?.depthTexture?.dispose(); this.scenePass?.dispose(); this.ao?.forEach(t => t.dispose());
       const depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
-      this.scenePass = new THREE.WebGLRenderTarget(W, H, { ...hdr, depthBuffer: true, samples: 4, depthTexture });
+      this.scenePass = new THREE.WebGLRenderTarget(W, H, { ...hdr, depthBuffer: true, samples, depthTexture });
       // Only visibility and linear depth pass between the two bilateral filters.
       const aoOpt = { ...hdr, format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
       this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(Math.ceil(W / 2), Math.ceil(H / 2), aoOpt));

@@ -373,11 +373,13 @@ async function setDrive(on) {
     } catch (e) { state.drive = false; ui?.raceProgress(0, e); ui?.refresh(); throw e; }
     document.title = 'DeLorean DMC-12 · Jochpass Race';
     readyCar(true); KEY.spec.value = 1;                         // the course's reflections hold no sun, so the highlights come from its light
+    if (LITE) switchPace(true);
     if (LITE) await lighten(true).catch(e => console.warn('Pictures stay large:', e.message));
     await race.warm(rehearse).catch(e => console.warn('Not everything is ready:', e.message));
   } else {
     document.title = garageTitle;
     rain.dry(); race.leave?.(); readyCar(false); rest(false);
+    if (LITE) switchPace(false);
     await setEnv(state.env);
     rig.setMode(seen.mode, true);
     Object.assign(rig, { yaw: seen.yaw, pitch: seen.pitch, fov: seen.fov }); rig.orbit.target.copy(seen.target); camera.fov = seen.fov; camera.updateProjectionMatrix();
@@ -516,7 +518,19 @@ function activity() {
 
 // Resolution governor: hold the display's frame rate while things move; stills refine at full size.
 // It must not seesaw: a finer picture that turned out too slow is tried again only after a wait that grows.
-const pace = { ms: new Float32Array(40), n: 0, quality: 1, hold: 0, wait: 12, raised: 99, from: 1, rest: 0, idle: 20, was: null, odd: 0 };
+const pacing = frames => ({ ms: new Float32Array(frames), n: 0, quality: 1, hold: 0, wait: 12, raised: 99, from: 1, rest: 0, idle: 20, was: null, odd: 0, cap: 0 });
+// Remember separate sustainable sizes. A capped showroom must not lock
+// the course out of adapting, or leave it waiting 40 slow frames to react.
+const showroomPace = pacing(40), racePace = pacing(20);
+let pace = showroomPace;
+function switchPace(racing) {
+  pace = racing ? racePace : showroomPace;
+  pace.n = pace.odd = 0;
+  pace.was = null;
+  pipeline.racing = racing;
+  pipeline.quality = pace.quality;
+  pipeline.setSize(innerWidth, innerHeight, DPR);
+}
 function govern(dt) {
   const resize = q => { pipeline.quality = q; pipeline.setSize(innerWidth, innerHeight, DPR); }, set = q => { pace.quality = q; pace.hold = pace.wait; resize(q); };
   if (pipeline.count >= 4 && pipeline.quality < 1) { resize(1); pipeline.count = 1; return; }     // at rest: every pixel
@@ -533,7 +547,11 @@ function govern(dt) {
   const least = race?.active && ms > 30 ? (LITE ? 0.45 : 0.5) : LITE ? 0.55 : 0.67;       // rather a softer picture than under 30 a second
   if (ms <= 20.5) pace.was = null;
   if (ms > 20.5 && pace.quality > least) {
-    if (pace.rest > 0) return;
+    // A cap at 30 Hz says nothing about a new stretch running much slower.
+    if (pace.rest > 0) {
+      if (pace !== racePace || ms <= pace.cap * 1.25) return;
+      pace.rest = 0;
+    }
     if (pace.raised < 10) { pace.raised = 99; pace.wait = Math.min(180, pace.wait * 2.5); set(pace.from); return; }      // the last step up was one too many
     pace.was ||= { ms, quality: pace.quality };
     set(Math.max(least, pace.quality * Math.min(0.9, Math.max(0.65, Math.sqrt(17 / ms)))));
@@ -541,7 +559,7 @@ function govern(dt) {
     // Even the fewest pixels brought no speed, so something else is the brake (a phone that saves its battery
     // shows 30 a second, whatever it draws): take the sharpness back, and do not ask again soon.
     // Judged only at the end, since a display shows whole steps of 16.7 ms and hides a gain in between.
-    const q = pace.was.quality; pace.was = null; pace.rest = pace.idle; pace.idle = Math.min(600, pace.idle * 3); set(q);
+    const q = pace.was.quality; pace.cap = ms; pace.was = null; pace.rest = pace.idle; pace.idle = Math.min(600, pace.idle * 3); set(q);
   } else if (ms < 17.4 && pace.quality < 1 && pace.hold < 0) { pace.from = pace.quality; pace.raised = 0; set(Math.min(1, pace.quality * 1.12)); }
 }
 
@@ -631,7 +649,7 @@ window.view = (c, t, f, mode) => {
   frame();
 };
 window.THREE = THREE;
-window.app = { ready: false, tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get race() { return race; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, pace, state, setTrimColor, setDrive, env, scene, camera, renderer };
+window.app = { ready: false, tick, activity, watched, get cluster() { return cluster; }, get displays() { return displays; }, pipeline, bloom, SHADE, extraActivity, get car() { return car; }, get race() { return race; }, get rain() { return rain; }, get mirrors() { return mirrors; }, get controls() { return controls; }, sim, get lamps() { return lamps; }, get rig() { return rig; }, get ui() { return ui; }, setEnv, frame, get pace() { return pace; }, state, setTrimColor, setDrive, env, scene, camera, renderer };
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;

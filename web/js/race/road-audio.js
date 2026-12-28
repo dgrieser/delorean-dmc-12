@@ -73,7 +73,7 @@ export class RoadAudio {
         // The deck in road.js has a joint every 20 m. Each axle crosses
         // separately, with steel end seals and quieter poured joints.
         const pier = Math.floor((w.s - 3755) / 20);
-        if (!reset && weight && pier !== last.pier && Math.abs(pier - last.pier) === 1) {
+        if (!reset && !last.air && weight && pier !== last.pier && Math.abs(pier - last.pier) === 1) {
           const joint = Math.max(last.pier, pier);
           if (joint >= 0 && joint <= 11) {
             const steel = joint === 0 || joint === 11;
@@ -83,11 +83,11 @@ export class RoadAudio {
         }
         last.pier = pier;
         const velocity = (w.travel - last.travel) / Math.max(dt, 0.005);
-        last.cooldown -= dt;
-        if (!reset && !w.air && v > 1 && last.cooldown <= 0) {
+        last.cooldown = reset ? 0 : last.cooldown - dt;
+        if (!reset && !w.air && !last.air && v > 1 && last.cooldown <= 0) {
           const edge = last.kind !== w.kind;
-          if (edge || velocity > 1.05 || last.air) {
-            const amount = clamp(0.13 + Math.max(0, velocity) * 0.18 + (last.air ? 0.27 : 0));
+          if (edge || velocity > 1.05) {
+            const amount = clamp(0.13 + Math.max(0, velocity) * 0.18);
             this.foley.hit(side.axle, 'bump', amount * audible, 1.2 - k * 0.06);
             this.foley.hit(side.axle, 'shell', amount * 0.29 * audible, 1, 0.023);
             last.cooldown = 0.08;
@@ -141,13 +141,38 @@ export class RoadAudio {
     target(this.brush.level, contact.hard <= 0.5 ? abrasion * 0.89 : 0, t, 0.025);
   }
 
-  crash(event, camera) {
-    const { strength, material } = event, m = CONTACT[material] || CONTACT.stone;
+  contact(event, camera) {
     const e = camera.matrixWorld.elements, x = event.x - e[12], z = event.z - e[14];
     const d = Math.max(1, Math.hypot(x, event.y - e[13], z));
     const at = pan(this.ctx, this.impacts, (x * e[0] + z * e[2]) / d);
     at.connect(this.send);
-    const near = 1 / (1 + Math.max(0, d - 6) / 11);
+    return { at, near: 1 / (1 + Math.max(0, d - 6) / 11) };
+  }
+
+  land(event, camera, inside, rain) {
+    // Mute the ordinary road-edge bumps as the springs take up the load.
+    for (const w of this.wheels) w.cooldown = 0.17;
+    const { at, near } = this.contact(event, camera);
+    const { rate, surface, rear } = event, road = surface === 'road';
+    const heavy = rise(rate, 1.7, 5.8), hit = near * (0.13 + 0.86 * clamp(rate / 5.8));
+    const pitch = (rear ? 1 : 1.09) - 0.19 * heavy;
+    const samples = this.foley.samples;
+    const tread = road ? 'tire' : 'grit';
+    this.foley.hit(at, samples[tread] ? tread : 'thud', hit * (inside ? 0.62 : 0.91), pitch);
+    if (!road || rain > 0) {
+      const grit = surface === 'verge';
+      this.foley.burst(at, hit * (road ? rain * 0.22 : grit ? 0.42 : 0.18), road ? 4300 : grit ? 2100 : 780, 0.6, 0.26);
+    }
+    // Time to the bump stops decreases with the suspension closing speed.
+    if (heavy > 0) {
+      this.foley.hit(at, samples.strutStop ? 'strutStop' : 'shell',
+        hit * heavy * (inside ? 0.88 : 0.59), pitch * 1.16, Math.max(0.014, 0.16 / rate));
+    }
+  }
+
+  crash(event, camera) {
+    const { strength, material } = event, m = CONTACT[material] || CONTACT.stone;
+    const { at, near } = this.contact(event, camera);
     const v = (0.18 + Math.sqrt(strength)) * near;
     // A short dip keeps the engine from masking the first few cycles. Hold
     // the current gain on repeated hits to avoid clicks in a pile-up.

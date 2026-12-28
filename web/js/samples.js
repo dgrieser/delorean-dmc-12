@@ -76,6 +76,9 @@ export const RACE = {
   brook: 1441862,
   chassis: 1458502,
   signal: 1480302,
+  tire: 1493422,
+  grit: 1510062,
+  strutStop: 1533742,
 };
 
 export async function decode(ctx, file) {

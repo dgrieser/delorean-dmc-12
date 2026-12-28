@@ -41,6 +41,7 @@ export class Course {
     }
     // coarse index for locate() without a hint: centre-line metres by 32 m cell
     this.cells = new Map();
+    this._l = {}; this._s = {}; this._nearby = [];
     for (let i = 0; i < this.n; i += 4) {
       const k = (Math.floor(line[i * this.stride] / 32) + 512) * 4096 + Math.floor(line[i * this.stride + 2] / 32) + 512;
       if (!this.cells.has(k)) this.cells.set(k, []);
@@ -71,25 +72,40 @@ export class Course {
 
   // Nearest place on the centre line: { s, lateral, d }. `hint` (an s close by) makes it cheap and keeps
   // it on the right branch where hairpins run side by side.
-  locate(x, z, hint, out = {}) {
+  // Optionally keep the interpolated centre line for surface and vegetation queries.
+  locate(x, z, hint, out = {}, line = this._l) {
     const L = this.line, k = this.stride, n = this.n;
     let best = Infinity, at = 0;
     if (hint !== undefined) {
-      for (let i = -14, h = Math.round(hint); i <= 14; i++) { const j = wrap(h + i, n), u = L[j * k] - x, v = L[j * k + 2] - z, d = u * u + v * v; if (d < best) { best = d; at = j; } }
+      let j = wrap(Math.round(hint) - 14, n);
+      for (let i = 0; i < 29; i++) {
+        const u = L[j * k] - x, v = L[j * k + 2] - z, d = u * u + v * v;
+        if (d < best) { best = d; at = j; }
+        if (++j === n) j = 0;
+      }
     } else {
       const visit = i => { const d = (L[i * k] - x) ** 2 + (L[i * k + 2] - z) ** 2; if (d < best) { best = d; at = i; } };
-      const cx = Math.floor(x / 32) + 512, cz = Math.floor(z / 32) + 512;
-      for (let r = 0; r < 4 && best === Infinity; r++) for (let a = -r - 1; a <= r + 1; a++) for (let b = -r - 1; b <= r + 1; b++)
-        for (const i of this.cells.get((cx + a) * 4096 + cz + b) || []) visit(i);
+      // Hundreds of plants in one patch share a road search. Reuse its
+      // candidate list, including both legs of a hairpin in the original order.
+      const cell = (Math.floor(x / 32) + 512) * 4096 + Math.floor(z / 32) + 512;
+      const nearby = this._nearby;
+      if (cell !== this._cell) {
+        this._cell = cell; nearby.length = 0;
+        for (let r = 1; r <= 4 && !nearby.length; r++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+          const points = this.cells.get(cell + a * 4096 + b);
+          if (points) for (const i of points) nearby.push(i);
+        }
+      }
+      for (let j = 0; j < nearby.length; j++) visit(nearby[j]);
       // Beyond the road corridor, an expanding grid search can take
       // hundreds of thousands of probes. Bound it by one coarse lap.
       if (best === Infinity) for (let i = 0; i < n; i += 4) visit(i);
       const c = at; for (let i = -4; i <= 4; i++) visit(wrap(c + i, n));
     }
-    const p = this.at(at, this._l || (this._l = {})), dx = x - p.x, dz = z - p.z;
+    const p = this.at(at, line), dx = x - p.x, dz = z - p.z;
     const along = dx * p.tx + dz * p.tz;
     const ds = along / Math.max(0.3, 1 - p.kappa * (dz * p.tx - dx * p.tz));
-    const q = this.at(at + Math.max(-2, Math.min(2, ds)), this._l);
+    const q = this.at(at + Math.max(-2, Math.min(2, ds)), line);
     out.s = q.s; out.lateral = (z - q.z) * q.tx - (x - q.x) * q.tz; out.d = Math.sqrt((x - q.x) * (x - q.x) + (z - q.z) * (z - q.z));
     // Far from the hinted bend the tangent alone can put a car back on
     // imaginary asphalt. Keep the actual distance until we find a closer leg.
@@ -111,7 +127,7 @@ export class Course {
 
   // What a wheel stands on at (x, z): { y, kind: 'road' | 'verge' | 'ground', s, lateral }.
   surface(x, z, hint, out = {}) {
-    const q = this.locate(x, z, hint, out), p = this.at(q.s, this._s || (this._s = {})), off = Math.abs(q.lateral) - p.half;
+    const p = this._s, q = this.locate(x, z, hint, out, p), off = Math.abs(q.lateral) - p.half;
     out.paved = off <= VERGE && (p.zone === 1 || p.zone === 3);
     // The bridge's outer beam ends 52 cm beyond the pavement. Beyond
     // that edge the wheels have only the ground below the bridge.
