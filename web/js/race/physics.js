@@ -86,7 +86,8 @@ export const engineTorque = rpm => table(BASE_TQ, rpm);
 
 // During a rollover the suspension is unloaded. Contact switches to the
 // outer edges of the wheels, sills and roof, measured from the centre of mass.
-const HULL = [[0.79, -HCG], [0.93, -0.22], [0.83, 0.26], [0.61, 0.75]];
+const ROOF = 0.75;
+const HULL = [[0.79, -HCG], [0.93, -0.22], [0.83, 0.26], [0.61, ROOF]];
 const TAU = Math.PI * 2;
 
 /**
@@ -142,6 +143,25 @@ export class RaceCar {
     for (const q of this._w) q.flight = 0;
     this._acc = this._side = 0; this._off = 0; this.resets++;
     this._ground(true); this._keep(); this._publish(1);
+  }
+
+  // Stand up at this spot, even far from the centre line. Retain the
+  // heading and centre of mass, then fit the wheel plane to the terrain.
+  flip() {
+    const { _x, _z, _yaw } = this;
+    this.reset(this.s, this.lateral);
+    this._x = _x; this._z = _z; this._yaw = _yaw;
+    this._ground(true);
+    const [fl, fr, rl, rr] = this._w;
+    this._pitch = clamp((fl.y + fr.y - rl.y - rr.y) / (2 * BASE), -0.75, 0.75);
+    this._roll = clamp((fl.y + rl.y - fr.y - rr.y) / (4 * 0.7945), -0.55, 0.55);
+    this._y = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      const q = this._w[i];
+      this._y = Math.max(this._y, q.y - PX[i] * this._pitch + PZ[i] * this._roll);
+      q.slip = 0; q.f = REST[i];
+    }
+    this._keep(); this._publish(1);
   }
 
   step(dt, input) {
@@ -287,7 +307,7 @@ export class RaceCar {
 
   _tip(rate) {
     for (const q of this._w) q.flight = 0;
-    this.tumbling = true; this._rollTime = this.overturned = 0;
+    this.tumbling = true; this._rollTime = this.overturned = 0; this._hullAir = Infinity;
     this._roll = Math.atan(this._roll); this._vr = rate;
     this.shifting = this.limiter = false; this._side = 0;
     this._vy = clamp(Math.max(this._vy, 0.37 * Math.abs(rate)), 0.8, 4);
@@ -305,16 +325,20 @@ export class RaceCar {
     const c = Math.cos(this._yaw), sn = Math.sin(this._yaw);
     this._bounds(h, c, sn, {}); this._ground(false);
     const cr = Math.cos(this._roll), sr = Math.sin(this._roll);
-    let deep = 0, arm = 0, below = 0, along = 0, paved = false, wheel = -1;
+    let deep = -Infinity, arm = 0, below = 0, along = 0, paved = false, wheel = -1, roof = false;
     // Find the lowest corner relative to its own patch of terrain.
     for (const [width, height] of HULL) for (let i = 0; i < 4; i++) {
       const w = i % 2 ? width : -width;
       const side = w * cr + height * sr, forward = PX[i];
       const y = this._y + HCG + forward * this._pitch + height * cr - w * sr;
       const floor = this.course.surface(this._x + c * forward + sn * side, this._z - sn * forward + c * side, this.s, this._o);
-      if (floor.y - y > deep) { deep = floor.y - y; arm = side; below = w * sr - height * cr; along = forward; wheel = height === -HCG ? i : -1; paved = floor.kind === 'road' || floor.paved; }
+      if (floor.y - y > deep) {
+        deep = floor.y - y; arm = side; below = w * sr - height * cr; along = forward;
+        wheel = height === -HCG ? i : -1; roof = height === ROOF;
+        paved = floor.kind === 'road' || floor.paved;
+      }
     }
-    if (deep) {
+    if (deep > 0) {
       this._y += Math.min(0.23, deep);
       const vn = this._vy + along * this._vp - arm * this._vr;
       if (vn < 0) {
@@ -335,7 +359,7 @@ export class RaceCar {
         if (vn < -1.5 && wheel >= 0 && cr > 0.9) {
           this._land(this._w[wheel], -vn, wheel >= 2);
         } else if (vn < -1.5) {
-          this._mark(c * along + sn * arm, -sn * along + c * arm, 0, 0, Math.min(1, -vn / 10), 0, paved ? 'stone' : 'earth');
+          this._mark(c * along + sn * arm, -sn * along + c * arm, 0, 0, Math.min(1, -vn / 10), 0, paved ? 'stone' : 'earth', null, roof);
         }
       }
       if (paved && cr < 0.4) {
@@ -347,7 +371,11 @@ export class RaceCar {
         this._was[5] = this._roll;
       }
     }
-    this.overturned = cr < 0.3 && Math.abs(this._vr) < 1.6 ? this.overturned + h : 0;
+    // Do not offer recovery in mid-air. Allow small contact gaps as the
+    // chassis comes to rest alternately on its two lowest corners.
+    this._hullAir = deep > 0 ? 0 : this._hullAir + h;
+    this.overturned = this.tumbling && cr < 0.5 && Math.abs(this._vr) < 1.6 && deep > -0.02 && this._hullAir < 0.05
+      ? this.overturned + h : 0;
     this.speed = this.vx * c - this.vz * sn;
   }
 
@@ -440,7 +468,7 @@ export class RaceCar {
   push(rx, rz, jx, jz) { this.vx += jx / MASS; this.vz += jz / MASS; this.yawRate = clamp(this.yawRate + (rz * jx - rx * jz) / IZ, -3, 3); }
   // Several contacts can land in one frame. Keep the point and material of the
   // strongest impact together, independent of the loudest sliding contact.
-  _mark(rx, rz, nx, nz, hard, rub, material, car = null) {
+  _mark(rx, rz, nx, nz, hard, rub, material, car = null, roof = false) {
     if (rub > 0 && rub >= this.scrape) {
       this.scrape = rub; this.scrapeMaterial = material;
       const p = this.scrapePoint;
@@ -450,7 +478,7 @@ export class RaceCar {
     this.impact = hard;
     const k = this.hit;
     k.x = this._x + rx; k.z = this._z + rz; k.y = this._y + 0.45;
-    k.nx = nx; k.nz = nz; k.material = material; k.car = car;
+    k.nx = nx; k.nz = nz; k.material = material; k.car = car; k.roof = roof;
   }
 
   // --- driver's side

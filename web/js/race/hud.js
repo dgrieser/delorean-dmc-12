@@ -8,8 +8,8 @@ const RPM_MAX = 7, RED = 6, A0 = 222, A1 = -42;               // thousand rpm; d
 const GEARS = ['R', 'N', '1', '2', '3', '4', '5'];
 const PLACES = ['Viaduct', 'Bad Oberdorf'];                    // what begins where the first and the second sector end
 const HINTS = {
-  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>F</b> handbrake, <b>V</b> replay, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
-  pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>X</b> handbrake, <b>Y</b> camera, <b>LB</b> look back, <b>View</b> back to the road',
+  keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>F</b> handbrake, <b>V</b> replay, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>U</b> flip car, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
+  pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>X</b> handbrake, <b>Y</b> camera, <b>LB</b> look back, <b>D-pad up</b> flip car, <b>View</b> back to the road',
   touch: 'Left thumb steers, right thumb accelerates and brakes. Press both pedals for a handbrake slide.',
 };
 const ORDINAL = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
@@ -82,7 +82,10 @@ export class RaceHud {
             <div class="rh-bend" hidden aria-hidden="true"><svg viewBox="0 0 100 90"><path class="rim" d="M50 9 91 81H9Z"/><path class="arrow" d=""/><path class="head" d=""/></svg><b></b></div>
             <div class="rh-sign" hidden role="status"><b></b><span></span></div>
             <div class="rh-note" hidden role="status"></div>
-            <button type="button" class="rh-back" data-act="reset" hidden>Back to the road</button>
+            <div class="rh-recovery">
+              <button type="button" class="rh-flip" data-act="flip" aria-keyshortcuts="U" hidden>Flip car</button>
+              <button type="button" class="rh-back" data-act="reset" hidden>Back to the road</button>
+            </div>
           </div>
         </div>
         <div class="rm" hidden></div>
@@ -92,7 +95,7 @@ export class RaceHud {
     const $ = s => el.querySelector(s);
     this.t = Object.fromEntries([...el.querySelectorAll('[data-t]')].map(e => [e.dataset.t, e]));
     this.dom = { sound: $('[data-act=sound]'), race: $('.rh'), map: $('.rh-map'), needle: $('.rh-needle'), gear: $('.rh-gear i'), gap: $('.rh-gap'), lights: $('.rh-lights'), lamps: [...el.querySelectorAll('.rh-lights i')],
-      sign: $('.rh-sign'), bend: $('.rh-bend'), note: $('.rh-note'), back: $('.rh-back'), menu: $('.rm'), veil: $('.rh-veil'), dial: $('.rh-dial'), board: $('.rh-board') };
+      sign: $('.rh-sign'), bend: $('.rh-bend'), note: $('.rh-note'), back: $('.rh-back'), flip: $('.rh-flip'), menu: $('.rm'), veil: $('.rh-veil'), dial: $('.rh-dial'), board: $('.rh-board') };
     el.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) this.act(b.dataset.act); });
     // a tap on a button must not leave it focused: Space would press it again instead of braking
     el.addEventListener('pointerup', e => { if (!this.open) e.target.closest?.('button')?.blur(); });
@@ -161,6 +164,7 @@ export class RaceHud {
       this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.start(go);
     } else if (name === 'again') { this.tilt(); this.finished = false; this.closeMenu(); this.hush(); this.shown = {}; A.restart(); }
     else if (name === 'resume') { this.tilt(); A.resume(); }
+    else if (name === 'flip') A.flip();
     else if (name === 'reset') { if (this.open === 'pause') A.resume(); A.reset(); }
     else if (name === 'replay') A.replay();
     else if (name === 'pause') { if (A.pause) A.pause(); }
@@ -198,6 +202,7 @@ export class RaceHud {
       this.put('place', game.position); this.put('field', '/' + game.cars.length); this.put('lap', Math.min(Math.max(1, game.lap), laps) + '/' + laps);
       this.put('time', clock(Math.max(0, game.time), 1)); this.put('best', clock(game.bestLap));
       this.gap(game); this.bend(game, car);
+      const flip = game.offerFlip && !this.open; if (flip !== S.flip) { S.flip = flip; this.dom.flip.hidden = !flip; }
       const back = game.offerReturn && !this.open; if (back !== S.back) { S.back = back; this.dom.back.hidden = !back; }
       if (this.open === 'finish') this.results();
     }
@@ -267,7 +272,7 @@ export class RaceHud {
   sign(title, text = '', ms = 3200) { const s = this.dom.sign; s.firstElementChild.textContent = title; s.lastElementChild.textContent = text; s.hidden = false; this.signUntil = performance.now() + ms; }
   wrong() { this.say('Wrong way: turn round', 1e6); this.dom.note.classList.add('stop'); }
   say(text, ms = 2200) { const n = this.dom.note; n.classList.remove('stop'); n.textContent = text; n.hidden = false; this.until = performance.now() + ms; }
-  hush() { this.until = this.signUntil = 0; this.dom.note.hidden = this.dom.sign.hidden = this.dom.back.hidden = this.dom.bend.hidden = true; this.shown.bend = undefined; this.shown.back = undefined; }
+  hush() { this.until = this.signUntil = 0; this.dom.note.hidden = this.dom.sign.hidden = this.dom.flip.hidden = this.dom.back.hidden = this.dom.bend.hidden = true; this.shown.bend = undefined; this.shown.flip = this.shown.back = undefined; }
 
   // ---- the lap from above, north up
   drawMap(course) {

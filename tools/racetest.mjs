@@ -249,6 +249,44 @@ tests.landing = () => {
   ok(!g.player.landing, 'resetting from midair clears wheel flight');
 };
 
+tests.flip = () => {
+  const pad = new Flat(), game = new RaceGame(pad, { rivals: 0, solids: new Solids(pad) });
+  const c = game.player, tape = new Replay(), e = game.entries[0];
+  game.phase = 'race'; c.reset(350, 28); game.step(DT);
+  ok(!game.flipPlayer(), 'upright cars cannot use flip');
+  c._tip(0); c._yaw = 0.43; c._roll = Math.PI; c._y = 1.5; c._vy = -3;
+  let roofs = 0;
+  for (let i = 0; i < 120; i++) {
+    game.step(DT); tape.record(game);
+    roofs += game.events.filter(v => v.type === 'impact' && v.roof).length;
+    if (i === 8) ok(!game.offerFlip, 'no recovery prompt in mid-air');
+  }
+  ok(roofs === 1 && game.offerFlip && game.offerReturn, 'one roof strike and two recovery choices');
+  const x = c._x, z = c._z, yaw = c._yaw, dist = e.dist;
+  e.cut = game.cut = true; e.at = dist + 120;
+  ok(game.flipPlayer() && !game.offerFlip && !c.tumbling, 'flip returns to wheel contact');
+  game.step(DT); tape.record(game);
+  ok(Math.hypot(c._x - x, c._z - z) < 0.001 && Math.abs(c._yaw - yaw) < 0.001 && !c.wheels.some(w => w.air), 'location and heading retained');
+  ok(e.dist === dist && e.cut && game.cut && game.offerReturn, 'flip grants no progress or shortcut clearance');
+  ok(tape.at(tape.count - 1).events.some(v => v.type === 'reset'), 'replay cuts at the recovery');
+  c._tip(0); c._roll = Math.PI / 2; c._y = 0.45; c._vy = 0;
+  for (let i = 0; i < 24; i++) game.step(DT);
+  ok(game.offerFlip, 'a car resting on its side can flip too');
+  // Slide over a ledge after coming to rest on the roof.
+  c._roll = Math.PI; c._vr = 0;
+  for (let i = 0; i < 120; i++) game.step(DT);
+  ok(game.offerFlip, 'ready to recover on the upper surface');
+  const ledge = c._x + 2;
+  pad.surface = function (x, z, hint, o) {
+    const floor = Flat.prototype.surface.call(this, x, z, hint, o);
+    if (x > ledge) floor.y -= 20;
+    return floor;
+  };
+  c.vx = 20;
+  for (let i = 0; i < 32; i++) game.step(DT);
+  ok(c._x > ledge + 2 && c._vy < -1 && !game.offerFlip && !game.flipPlayer(), 'no flip in free fall after leaving a ledge');
+};
+
 tests.crashes = async () => {
   class Meadow extends Flat {
     at(s, o) { const p = super.at(s, o); p.half = 4; return p; }

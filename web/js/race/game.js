@@ -61,7 +61,7 @@ export class RaceGame {
     this.phase = menu ? 'grid' : 'countdown'; this.countdown = COUNTDOWN; this.lights = 0;
     this.clock = this.time = this.lapTime = 0; this.lap = 1; this.sector = 0; this.lastLap = null; this.splits = [];
     this.position = this.order.length; this._was = this.position; this._pos = 0;
-    this.wrongWay = this.stuck = this.cut = false; this._wrong = this._still = this._bump = this._hard = 0;
+    this.wrongWay = this.stuck = this.cut = false; this._wrong = this._still = this._bump = this._hard = this._roof = 0;
     this.player.ai = false; this.events.length = 0;
     this.form = { easy: 0.48, medium: 0.55, hard: 0.70 }[o.level];     // the player's pace, a guess until he has shown it (_help)
     const L = this.course.length, marks = Math.ceil(o.laps * L / MARK) + 2;
@@ -79,6 +79,19 @@ export class RaceGame {
   get bestSplits() { return this.record?.splits ?? null; }
 
   _put(e, dist, lateral, speed) { e.car.reset(wrap(dist, this.course.length), lateral, speed); e.resets = e.car.resets; e.s = e.car.s; e.at = e.dist = dist; e.cut = false; }
+
+  get offerFlip() { return this.phase === 'race' && this.player.overturned > 0.12; }
+
+  flipPlayer() {
+    if (!this.offerFlip) return false;
+    this.player.flip();
+    // Replay needs a cut, but _progress must not award distance, erase
+    // a shortcut or count a lap for a recovery in place.
+    this.entries[0].resets = this.player.resets;
+    this.stuck = false; this._still = this._roof = this._bump = 0;
+    this.events.push({ type: 'reset' });
+    return true;
+  }
 
   // Back onto the road where it was left, clear of the others.
   resetPlayer() {
@@ -116,10 +129,13 @@ export class RaceGame {
     for (let i = 1; i < entries.length; i++) entries[i].car.step(dt, entries[i].driver.input);
     for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) collide(cars[i], cars[j]);
     if (player.landing) this.events.push(player.landing);
-    this._bump -= dt;
-    if (player.impact > 0.02 && (this._bump <= 0 || player.impact > this._hard * 1.5)) {
-      const h = player.hit; this._bump = 0.085; this._hard = player.impact;
-      this.events.push({ type: 'impact', strength: player.impact, x: h.x, y: h.y, z: h.z, material: h.material, car: h.car });
+    this._bump -= dt; this._roof -= dt;
+    const h = player.hit;
+    if (player.impact > 0.02 && (h.roof ? this._roof <= 0 : this._bump <= 0 || player.impact > this._hard * 1.5)) {
+      // The corners of the same roof strike can hit on successive steps.
+      if (h.roof) this._roof = 0.26;
+      this._bump = 0.085; this._hard = player.impact;
+      this.events.push({ type: 'impact', strength: player.impact, x: h.x, y: h.y, z: h.z, material: h.material, car: h.car, roof: h.roof });
     }
     for (const e of entries) this._progress(e, dt);
     this._rank(dt);

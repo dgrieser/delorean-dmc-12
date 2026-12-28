@@ -183,6 +183,16 @@ export class RoadAudio {
     g.linearRampToValueAtTime(this.driveLevel * (1 - depth), t + 0.006);
     g.setTargetAtTime(this.driveLevel, t + 0.045, 0.08 + strength * 0.085);
 
+    // A broad roof panel buckles once, then resonates. Let the scrape
+    // loop follow the actual slide instead of adding crash debris.
+    if (event.roof && this.foley.samples.roofSlam) {
+      const soft = material === 'earth', pitch = 1.17 - 0.26 * strength;
+      this.foley.hit(at, 'roofSlam', v * (soft ? 0.83 : 1.1), pitch * (soft ? 0.91 : 1));
+      this.foley.hit(at, 'roofSnap', v * (soft ? 0.24 : 0.46), pitch * 0.86);
+      this.foley.hit(at, 'thud', v * (0.28 + 0.39 * strength), 0.94);
+      if (soft) this.foley.hit(at, 'grit', v * 0.49, 0.86);
+      return;
+    }
     // The attacks start on contact. Only the rebound and debris lag.
     this.foley.hit(at, 'chassis', v * (0.34 + m.hard * 0.48), 1.24 - 0.46 * strength);
     this.foley.hit(at, 'thud', v * (0.24 + 0.62 * strength), 1.18 - strength * 0.24);

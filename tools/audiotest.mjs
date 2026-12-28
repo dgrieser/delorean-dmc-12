@@ -168,7 +168,7 @@ try {
   // delayed material recording can hide behind a prompt chassis thump.
   const attacks = await page.evaluate(() => {
     const s = app.race.garage.sound, samples = s.audio.foley.samples;
-    return Object.fromEntries(['tire', 'grit', 'strutStop', 'chassis', 'bump', 'metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge', 'crush'].map(name => {
+    return Object.fromEntries(['tire', 'grit', 'strutStop', 'roofSlam', 'roofSnap', 'chassis', 'bump', 'metal', 'stone', 'car', 'straw', 'earth', 'wood', 'hedge', 'crush'].map(name => {
       const buf = samples[name], i = buf.getChannelData(0).findIndex(v => Math.abs(v) > 0.1);
       return [name, i / buf.sampleRate];
     }));
@@ -188,9 +188,10 @@ try {
     const drop = (surface, rate) => RaceSound.prototype.tell.call({ road }, { events: [{ ...car.pose, type: 'landing', surface, rate }] }, app.camera);
     drop('road', 1.1); drop('ground', 5.2);
     step(car.wheels.map(w => ({ ...w, air: false, travel: 0.1 })));
+    road.crash({ ...car.pose, material: 'stone', strength: 0.66, roof: true }, app.camera);
     return hits;
   });
-  assert.deepEqual(touchdown.map(h => h.name), ['tire', 'grit', 'strutStop']);
+  assert.deepEqual(touchdown.map(h => h.name), ['tire', 'grit', 'strutStop', 'roofSlam', 'roofSnap', 'thud']);
   assert(touchdown[1].level > touchdown[0].level && touchdown[0].delay === 0 && touchdown[1].delay === 0);
   assert(touchdown[2].delay > 0 && touchdown[2].delay < 0.05);
   const race = await page.evaluate(async () => {

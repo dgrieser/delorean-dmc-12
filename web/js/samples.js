@@ -79,6 +79,8 @@ export const RACE = {
   tire: 1493422,
   grit: 1510062,
   strutStop: 1533742,
+  roofSlam: 1567342,
+  roofSnap: 1582702,
 };
 
 export async function decode(ctx, file) {

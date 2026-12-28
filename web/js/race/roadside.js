@@ -233,11 +233,13 @@ const THINGS = {
   },
   hay([size], fine) {
     const n = fine ? 22 : 8, r = 0.64 * size, w = 0.6; skin(HAY, [1.08, 1.0, 0.82]); const o = rnd(), y0 = r * 0.96;
+    // Match the irregular wrap at both ends, including the flattened base.
+    const radius = a => r * (1 + 0.025 * Math.sin(a * 3 + o * 9)) * (Math.sin(a) < -0.8 ? 0.97 : 1);
     let a0, b0;
-    for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), q = r * (1 + 0.025 * Math.sin(a * 3 + o * 9)) * (s < -0.8 ? 0.97 : 1);
+    for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), q = radius(a);
       const a1 = put(c * q, y0 + s * q, w, c, s, 0, 0.5 * i / n * 7 + o, 0), b1 = put(c * q, y0 + s * q, -w, c, s, 0, 0.5 * i / n * 7 + o, 1); if (i) { M.tri(a0, b0, a1); M.tri(a1, b0, b1); } a0 = a1; b0 = b1; }
     for (const sg of [1, -1]) { let p; for (let j = 0; j < (fine ? 3 : 1); j++) { const J = fine ? 3 : 1, r0 = r * j / J, r1 = r * (j + 1) / J; p = [];
-      for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI * sg, c = Math.cos(a), s = Math.sin(a), bulge = q => w + 0.05 * (1 - (q / r) ** 2); p.push(put(c * r0, y0 + s * r0, sg * bulge(r0), 0, 0, sg, i / n * 2 * (j + 0.6), j * 0.3), put(c * r1, y0 + s * r1, sg * bulge(r1), 0, 0, sg, i / n * 2 * (j + 0.6), j * 0.3 + 0.25)); if (i) { const k = p.length; M.tri(p[k - 4], p[k - 3], p[k - 1]); if (j) M.tri(p[k - 4], p[k - 1], p[k - 2]); } } } }
+      for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI * sg, c = Math.cos(a), s = Math.sin(a), edge = j + 1 === J ? radius(a) : r1, bulge = q => w + 0.05 * (1 - (q / r) ** 2); p.push(put(c * r0, y0 + s * r0, sg * bulge(r0), 0, 0, sg, i / n * 2 * (j + 0.6), j * 0.3), put(c * edge, y0 + s * edge, sg * bulge(r1), 0, 0, sg, i / n * 2 * (j + 0.6), j * 0.3 + 0.25)); if (i) { const k = p.length; M.tri(p[k - 4], p[k - 3], p[k - 1]); if (j) M.tri(p[k - 4], p[k - 1], p[k - 2]); } } } }
   },
   bale([up], fine) { F.y += up * 0.355; bale(fine); },
   logs([sd, side], fine) {                                             // felled spruce, stacked along the road
@@ -264,11 +266,13 @@ function bale(fine) {
   const zs = [-L, -L + e, -0.16, 0.16, L - e, L]; let prev; let per = [0, 0.4, 0.42, 0.72, 0.8, 1.15, 1.2, 1.5];
   zs.forEach((z, r) => { const end = r === 0 || r === 5, tight = r === 2 || r === 3 ? 0.014 : 0, jag = ring(z, end ? 0.05 : tight).map(p => [p[0] + j(), Math.max(0, p[1] + j()), p[2] + j()]);
     const id = jag.map((p, k) => { const n = N[k], ez = end ? Math.sign(z) * 0.5 : 0, l = Math.hypot(n[0], n[1], ez); return put(...p, n[0] / l, n[1] / l, ez / l, z / t + o, per[k] / t * 0.62 + q); }); id.push(put(...jag[0], ...N[0], z / t + o, 1.7 / t * 0.62 + q));
-    if (prev) for (let k = 1; k < 8; k++) { M.tri(prev[k], id[k], prev[k + 1]); M.tri(prev[k + 1], id[k], id[k + 1]); }
+    if (prev) for (let k = 0; k < 8; k++) { M.tri(prev[k], id[k], prev[k + 1]); M.tri(prev[k + 1], id[k], id[k + 1]); }
     if (end) { const f = jag.map(p => put(...p, 0, 0, Math.sign(z), p[0] / t + o + 0.3, p[1] / t + q)); for (let k = 2; k < 8; k++) z > 0 ? M.tri(f[0], f[k - 1], f[k]) : M.tri(f[0], f[k], f[k - 1]); }
     prev = id; });
   skin(PAINT, [0.55, 0.16, 0.05], 1.5);                                // baler twine
-  for (const x of [-0.10, 0.10]) { quad([[x - 0.004, H + 0.006, L], [x + 0.004, H + 0.006, L], [x + 0.004, H + 0.006, -L], [x - 0.004, H + 0.006, -L]], [0, 1, 0], [[0, 0], [0, 0], [0, 1], [0, 1]]);
+  for (const x of [-0.10, 0.10]) {
+    quad([[x - 0.004, 0, L + 0.012], [x + 0.004, 0, L + 0.012], [x + 0.004, 0, -L - 0.012], [x - 0.004, 0, -L - 0.012]], [0, -1, 0], [[0, 0], [0, 0], [0, 1], [0, 1]]);
+    quad([[x - 0.004, H + 0.006, L], [x + 0.004, H + 0.006, L], [x + 0.004, H + 0.006, -L], [x - 0.004, H + 0.006, -L]], [0, 1, 0], [[0, 0], [0, 0], [0, 1], [0, 1]]);
     for (const s of [1, -1]) quad(s > 0 ? [[x - 0.004, 0, L + 0.012], [x + 0.004, 0, L + 0.012], [x + 0.004, H + 0.006, L + 0.004], [x - 0.004, H + 0.006, L + 0.004]] : [[x + 0.004, 0, -L - 0.012], [x - 0.004, 0, -L - 0.012], [x - 0.004, H + 0.006, -L - 0.004], [x + 0.004, H + 0.006, -L - 0.004]], [0, 0, s], [[0, 0], [0, 0], [0, 1], [0, 1]]); }
 }
 

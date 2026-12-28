@@ -82,7 +82,9 @@
 .rh-note.stop[hidden] { display: none; }
 .rh-note.stop::before { content: ''; width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(#fff, #fff) center / 28px 8px no-repeat #c81e1e; box-shadow: 0 0 0 2px #fff; }
 .rh-note { padding: 8px 14px; background: var(--face); border: 1px solid var(--hair); border-radius: 8px; font-size: 18px; font-weight: 600; text-align: center; }
-#race-ui .rh-back { pointer-events: auto; padding: 14px 20px; font-size: 18px; background: var(--sign); border: 0; color: var(--ink); border-radius: 8px; }
+.rh-recovery { display: flex; gap: 8px; }
+#race-ui .rh-recovery button { pointer-events: auto; padding: 14px 20px; font-size: 18px; background: var(--sign); border: 0; color: var(--ink); border-radius: 8px; }
+#race-ui .rh-flip:not([hidden]) + .rh-back { background: var(--face); color: var(--print); box-shadow: inset 0 0 0 1px var(--hair); }
 .rh-veil { position: absolute; inset: 0; background: #000; opacity: 0; z-index: -1; }
 
 /* ---- touch controls, and the display moved out of the thumbs' way */
@@ -130,6 +132,7 @@
   .rh-note { font-size: 16px; padding: 6px 12px; }
   .rh-note.stop { font-size: 20px; padding: 7px 14px 7px 9px; } .rh-note.stop::before { width: 30px; height: 30px; background-size: 21px 6px; }
   .rh-top { max-width: 300px; }
+  #race-ui .rh-recovery button { min-height: 44px; padding: 8px 13px; font-size: 16px; }
   .rt-track { width: 184px; height: 66px; border-radius: 33px; } .rt-knob { width: 54px; height: 54px; margin: -27px; }
   .rt-arrow { width: 88px; height: 100px; } .rt-gas { width: 84px; height: 146px; } .rt-brake { right: calc(var(--r) + 94px); width: 90px; height: 100px; }
 }

@@ -4,7 +4,7 @@ import { TouchControls } from './touch.js';
 
 const KEYS = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake',
-  KeyV: 'replay', KeyF: 'drift', KeyC: 'camera', KeyR: 'reset', KeyB: 'lookBack', KeyH: 'horn', KeyP: 'pause', Escape: 'pause',
+  KeyV: 'replay', KeyF: 'drift', KeyC: 'camera', KeyR: 'reset', KeyU: 'flip', KeyB: 'lookBack', KeyH: 'horn', KeyP: 'pause', Escape: 'pause',
 };
 const MENU = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Escape: 'back' };
 // standard gamepad mapping
@@ -17,7 +17,7 @@ const toward = (v, to, step) => v < to ? Math.min(to, v + step) : Math.max(to, v
 export class RaceInput {
   constructor() {
     this.on = false; this.held = {}; this.hits = new Set();
-    this.state = { steer: 0, throttle: 0, brake: 0, horn: false, lookBack: false, camera: false, reset: false, pause: false };
+    this.state = { steer: 0, throttle: 0, brake: 0, horn: false, lookBack: false, camera: false, reset: false, flip: false, pause: false };
     this.key = { steer: 0, gas: 0, brake: 0 };
     this.pad = { index: -1, was: new Float32Array(32), rest: new Float32Array(32), now: new Float32Array(32), n: 0, polled: 0, repeat: 0, dir: '', steer: 0, used: false, fresh: true };
     this.touch = new TouchControls(this);
@@ -67,7 +67,7 @@ export class RaceInput {
     s.steer = K.steer; s.throttle = K.gas; s.brake = K.brake; s.horn = !menu && this.down('horn'); s.lookBack = !menu && this.down('lookBack');
     if (live.device === 'pad' && this.pad.index >= 0) this.readPad(s, dt, menu);
     if (live.device === 'touch') this.touch.read(s, dt, menu);
-    s.camera = this.hit('camera') && !menu; s.reset = this.hit('reset') && !menu;
+    s.camera = this.hit('camera') && !menu; s.reset = this.hit('reset') && !menu; s.flip = this.hit('flip') && !menu;
     s.away = this.hit('pause!') && !menu; s.pause = this.hit('pause') && !menu;
     s.play = this.hit('play'); s.skip = (+this.hit('forward') - this.hit('back')) * 2; s.slow = this.hit('slow');
     return s;
@@ -106,6 +106,7 @@ export class RaceInput {
         for (const [k, key] of [[PAD.a, 'play'], [PAD.x, 'slow'], [PAD.b, 'pause'], [PAD.left, 'back'], [PAD.right, 'forward']])
           if (this.press(k)) this.hits.add(key);
       } else if (this.press(PAD.view)) this.hits.add('reset');
+      else if (this.press(PAD.up)) this.hits.add('flip');
       if (this.press(PAD.menu)) this.hits.add('pause');
     }
   }

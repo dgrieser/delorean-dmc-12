@@ -60,7 +60,7 @@ export class Race {
         this.replay.paused = !this.replay.paused;
       },
       slow: () => this.slow(), nextAngle: () => this.nextAngle(), exit: () => this.closeReplay(),
-      resume: () => this.pause(false), pause: () => this.pause(true), quit: () => this.ctx.leave(), reset: () => this.reset(), sound: this.ctx.toggleSound,
+      resume: () => this.pause(false), pause: () => this.pause(true), quit: () => this.ctx.leave(), reset: () => this.reset(), flip: () => this.flip(), sound: this.ctx.toggleSound,
       camera: () => { this.cams.next(); this.ctx.pipeline.cut(); }, view: v => { this.cams.set(v); this.ctx.pipeline.cut(); } });
     this.world = world; this.draft = null;
   }
@@ -141,6 +141,7 @@ export class Race {
     if (this.replay.active) { this.replay.paused = on; return; }
     this.paused = on; this.hud?.pause(on); }
   reset() { this.game.resetPlayer(); this.cut(); }
+  flip() { if (!this.paused && !this.replay.active && this.game.flipPlayer()) this.cut(); }
 
   // jump to a place on the lap (development and tests)
   place(s, lateral = 0) { if (this.game.phase === 'grid') this.game.phase = 'race'; this.game.player.reset(s, lateral); this.cams.cut(); this.step(1 / 60); this.ctx.pipeline.cut(); }
@@ -170,6 +171,7 @@ export class Race {
       if (input.away) this.pause(true); else if (input.pause) this.pause(!this.paused);
       if (input.camera) { this.cams.next(); this.ctx.pipeline.cut(); }
       if (input.reset) this.reset();
+      else if (input.flip) this.flip();
       if (this.paused) game.events.length = 0;
       else { game.step(dt, input); r.record(game); }
     } else game.events.length = 0;

@@ -218,6 +218,14 @@ try {
     await set(4, 1); assert((await P.state()).input.lookBack); await set(4, 0);
     await P.place(1000, 7, 14); await P.tick(30); assert(await page.evaluate(() => window.pad.rumbles) > 0, 'No rumble on the verge');
     await press(8); assert(Math.abs((await P.state()).lateral) < 3, 'View does not lead back to the road');
+    await P.place(3765, 0);
+    await page.evaluate(() => { const c = app.race.game.player; c._tip(0); c._roll = Math.PI; c._y += 0.6; });
+    await P.tick(120);
+    assert(await shown(P, '.rh-flip'), 'No flip available on gamepad');
+    const overturned = await P.state();
+    await press(12);
+    assert(!await page.evaluate(() => app.race.game.player.tumbling) && Math.abs((await P.state()).s - overturned.s) < 1,
+      'D-pad up did not flip the car in place');
     await press(9); S = await P.state(); assert(S.paused && S.menu === 'pause', 'Menu does not pause'); await press(1); assert(!(await P.state()).paused, 'B does not resume');
     // unplugged in the middle of the race: wait for the driver
     await page.evaluate(() => { window.unplugged = true; const e = new Event('gamepaddisconnected'); e.gamepad = { index: 0 }; dispatchEvent(e); }); await P.tick(2); S = await P.state();
@@ -253,6 +261,16 @@ try {
     const left = await box('.rt-arrow:first-child'), right = await box('.rt-arrow:last-child');
     await touch('touchStart', [[...left, 1]]); await P.tick(4); assert((await P.state()).input.steer > -0.6, 'A tap on the button is full lock'); await P.tick(24); near((await P.state()).input.steer, -1); await touch('touchMove', [[...right, 1]]); await P.tick(28); near((await P.state()).input.steer, 1, 'The thumb cannot roll from one button to the other');
     const pedal = await box('.rt-brake'); await touch('touchStart', [[...right, 1], [...pedal, 2]]); await P.tick(2); S = await P.state(); assert(S.input.brake === 1 && S.input.throttle === 0, 'The brake does not end automatic acceleration'); await touch('touchEnd', []);
+    await P.place(3765, 0);
+    await page.evaluate(() => { const c = app.race.game.player; c._tip(0); c._roll = Math.PI; c._y += 0.6; });
+    await P.tick(120);
+    assert(await shown(P, '.rh-flip') && await shown(P, '.rh-back'), 'Missing rollover recovery controls');
+    await P.shot('flip');
+    const beforeFlip = await P.state();
+    await page.locator('.rh-flip').tap(); await P.tick(9);
+    const afterFlip = await P.state();
+    assert(!await shown(P, '.rh-flip') && Math.abs(afterFlip.s - beforeFlip.s) < 1 &&
+      Math.abs(afterFlip.lateral - beforeFlip.lateral) < 1, 'Flip moved the car to the road');
     // tilt, held at an angle of 40 degrees in landscape
     await page.locator('[data-act="pause"]').tap(); await P.tick(2); await page.locator('[data-row="steering"] [data-val="tilt"]').tap(); await page.locator('[data-act="resume"]').tap(); await P.tick(2);
     const tilt = async roll => {                                         // the phone leans back 40 degrees and is turned like a wheel by `roll`, zero at 6
