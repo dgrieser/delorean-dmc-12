@@ -32,7 +32,8 @@ studio reference photos (`ref/studio`). The camera sees a separate white cyclora
   (`backdropCurve: "soft"`), so the sun and lamps keep their brightness. `web/js/groundproj.js`
   undoes the curve.
 - `ground`: `[azimuth, metres, degrees above the horizon]` of the walls, posts and trees round the
-  photo's ground. The backdrop is projected on a flat floor out to there and stands upright beyond.
+  photo's ground. Each preset in `env.js` uses a safe radius from these measurements for the
+  flat area. Outside that circle the photo wraps around a vertical cylinder.
 
 Direction convention: three.js equirect lookup (`u = atan2(z, x) / 2π + 0.5`, top row = +Y);
 car front = +X. A preset with `keyAzimuth` turns its map (`environmentRotation` /

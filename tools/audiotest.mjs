@@ -64,7 +64,12 @@ try {
     return Array.from({ length: 7 }, (_, i) => result.getChannelData(i).some(x => Math.abs(x) > 0.01));
   });
   assert(fallback.every(Boolean), 'All engine channels work without AudioWorklet');
-  await page.locator('.fab #snd').click();
+  assert.equal(await page.locator('.rail #snd').getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-cam="orbit"]').click();
+  await page.waitForFunction(() => app.controls.audio.ctx?.state === 'running');
+  await page.locator('#snd').click();
+  assert.equal(await page.locator('#snd').getAttribute('aria-pressed'), 'false');
+  await page.locator('#snd').click();
   assert.equal(await page.locator('#snd').getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('y');
   const levels = await page.evaluate(async () => {

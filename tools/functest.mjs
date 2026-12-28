@@ -49,7 +49,7 @@ await click('[data-cam="passenger"]'); await tick(1.2); await snap('passenger ca
 await click('[data-cam="free"]'); await key('KeyW', 1.5); await snap('free cam');
 await click('[data-cam="cinematic"]'); await tick(2); await snap('cinematic');
 await click('[data-env="night"]'); await tick(0.5); await page.waitForTimeout(3000); await snap('night');
-await click('[data-trim="black"]'); await tick(0.2); await snap('black trim');
+await click('#trim'); await tick(0.2); await snap('grey trim');
 await key('KeyK'); await tick(0.2);
 await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', shiftKey: true }))); await tick(2); await snap('ign off');
 const cam = await page.evaluate(() => window.app.camera.position.toArray().map(v => +v.toFixed(2)));

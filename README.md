@@ -59,12 +59,15 @@ Sources are the 1981 owner's manual, the workshop and training manuals and the
 [DeLorean owners' knowledge base](https://delorean.smartertrack.com/kb/). `web/js/controls.js`
 holds the mapping.
 
-Press `?` in the app for the full keyboard map. The control panel has a latch on top: drag it
-to any height, all the way down so only the latch shows, and tap it to fold or unfold.
+Press `?` for the keyboard map. Drag **Controls** to resize the panel or tap it to fold or
+unfold. The header keeps the race flag, language, sound, help and visibility buttons within
+reach when folded. Use **EN** or **DE** to override the browser language. The choice is saved
+on this device. **Body** includes the switch between black and grey leather.
 
 ## Sound and radio
 
-Use **Sound** beside Help, the speaker button in the race, or **M**. They share one setting
+Sound is on by default and starts on the first interaction allowed by the browser.
+Use the speaker button in the panel or race, or press **M**. They share one setting
 until you reload the page. Try the starter from the driver's seat and again behind the car.
 
 The stock PRV sound is an approximation. The original effects and radio music were generated

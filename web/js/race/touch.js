@@ -1,3 +1,4 @@
+import { tr, translate } from '../language.js';
 // Touch controls of the race: steering on the left, pedals on the right, both read by where the thumbs
 // are, not by where they first came down. Also lies over the 3D view so that no stray touch or drag
 // reaches the garage's camera and cabin controls.
@@ -16,13 +17,13 @@ export class TouchControls {
     const el = this.el = document.createElement('div');
     el.id = 'race-touch'; el.hidden = true;
     el.innerHTML = `
-      <div class="rt-steer" aria-label="Steering">
+      <div class="rt-steer" aria-label="Steering" data-label-de="Lenkung">
         <div class="rt-track"><i class="rt-knob"></i></div>
-        <div class="rt-arrows"><div class="rt-arrow" role="button" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5"/></svg></div><div class="rt-arrow" role="button" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="M8.5 4.5 16 12l-7.5 7.5"/></svg></div></div>
+        <div class="rt-arrows"><div class="rt-arrow" role="button" aria-label="Steer left" data-label-de="Links lenken"><svg viewBox="0 0 24 24"><path d="M15.5 4.5 8 12l7.5 7.5"/></svg></div><div class="rt-arrow" role="button" aria-label="Steer right" data-label-de="Rechts lenken"><svg viewBox="0 0 24 24"><path d="M8.5 4.5 16 12l-7.5 7.5"/></svg></div></div>
       </div>
       <div class="rt-pedals">
-        <div class="rt-pedal rt-brake" role="button" aria-label="Brake"><span>Brake</span></div>
-        <div class="rt-pedal rt-gas" role="button" aria-label="Accelerate"><span>Gas</span></div>
+        <div class="rt-pedal rt-brake" role="button" aria-label="Brake" data-label-de="Bremse"><span data-de="Bremse">Brake</span></div>
+        <div class="rt-pedal rt-gas" role="button" aria-label="Accelerate" data-label-de="Gas geben"><span>Gas</span></div>
       </div>`;
     document.body.append(el);
     const $ = s => el.querySelector(s);
@@ -42,7 +43,7 @@ export class TouchControls {
     live.tilt = { ask: () => this.askTilt(), centre: () => { this.tilt.zero = null; } };
   }
 
-  enable(on) { this.on = on; this.el.hidden = !on; this.release(); if (on) this.dress(); this.listen(); }
+  enable(on) { this.on = on; this.el.hidden = !on; this.release(); if (on) { translate(this.el); this.dress(); } this.listen(); }
 
   // The pads have no size while a menu hides them, so they are measured when they are next used.
   dress() { this.el.dataset.steering = options.steering; this.el.classList.toggle('rt-auto', options.auto); this.measured = false; }
@@ -136,7 +137,7 @@ export class TouchControls {
     const D = window.DeviceOrientationEvent;
     if (!D?.requestPermission) return !!D;
     try { if (await D.requestPermission() === 'granted') return true; } catch { /* refused earlier, or no tap */ }
-    this.noTilt('The browser does not allow tilt steering. Steer with the slide pad.'); return false;
+    this.noTilt(tr('The browser does not allow tilt steering. Steer with the slide pad.', 'Der Browser blockiert die Neigungssteuerung. Lenke durch Wischen.')); return false;
   }
   noTilt(why) { setOption('steering', 'slide'); live.say(why, 4500); }
   lean(e) {
@@ -149,7 +150,7 @@ export class TouchControls {
   }
   tiltCheck(dt) {
     const T = this.tilt;
-    if (!T.seen) { T.wait = (T.wait || 0) + dt; if (T.wait > 1.5) { T.wait = -1e9; this.noTilt('This device reports no tilt. Steer with the slide pad.'); } return; }
+    if (!T.seen) { T.wait = (T.wait || 0) + dt; if (T.wait > 1.5) { T.wait = -1e9; this.noTilt(tr('This device reports no tilt. Steer with the slide pad.', 'Keine Neigung erkannt. Lenke durch Wischen.')); } return; }
     T.value += ((T.want || 0) - T.value) * Math.min(1, dt * 14);
   }
 }

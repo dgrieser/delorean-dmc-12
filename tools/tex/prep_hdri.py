@@ -10,8 +10,8 @@ Only the light around the brightest spot becomes the DirectionalLight (`cone`): 
 dozen lamps clip, and the mean direction of all of them points at the empty sky. The other lamps
 stay in the map, where they belong as reflections, clamped at `lamps` so they do not sparkle.
 
-Backdrops are projected onto a flat floor by web/js/groundproj.js. So that walls, posts and trees stand
-upright instead of being smeared over it, `ground` lists where the photo's ground ends: pairs of
+The flat part of the projection in web/js/groundproj.js uses a radius chosen in web/js/env.js
+from these measurements. `ground` records the edge of the photographed floor as pairs of
 (azimuth, degrees below the horizon[, degrees the top of what stands there reaches above it]) read off
 the source panorama. They are written to env.json as (azimuth in the turned map, metres, top),
 together with the capture height they were computed for.

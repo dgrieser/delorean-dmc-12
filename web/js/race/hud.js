@@ -1,3 +1,4 @@
+import { tr, translate } from '../language.js';
 // Race display and menus. The rev counter speaks the language of the car's own instruments, messages
 // about the road come as the yellow signs of a German road. Nothing is written to the page unless it changed.
 import { VIEWS, VIEW_NAMES } from './cams.js';
@@ -7,6 +8,14 @@ import { raceLine } from './rivals.js';
 const RPM_MAX = 7, RED = 6, A0 = 222, A1 = -42;               // thousand rpm; degrees, counter-clockwise from 3 o'clock
 const GEARS = ['R', 'N', '1', '2', '3', '4', '5'];
 const PLACES = ['Viaduct', 'Bad Oberdorf'];                    // what begins where the first and the second sector end
+const viewsDE = { chase: 'Verfolger', far: 'Fernansicht', bonnet: 'Haube', bumper: 'Stoßstange', cockpit: 'Cockpit', tv: 'Strecke' };
+const viewName = id => tr(VIEW_NAMES, viewsDE)[id];
+const zonesDE = { mountain: 'Pass', viaduct: 'Viadukt', forest: 'Wald', village: 'Dorf' };
+const hintsDE = {
+  keys: '<b>Pfeiltasten</b> oder <b>WASD</b> fahren, <b>Leertaste</b> bremsen, <b>F</b> Handbremse, <b>V</b> Wiederholung, <b>C</b> Kamera, <b>B</b> Rückblick, <b>R</b> zurück auf die Straße, <b>U</b> Auto aufrichten, <b>H</b> Hupe, <b>Y</b> Radio, <b>Umschalt+Y</b> Suchlauf, <b>Esc</b> Pause',
+  pad: '<b>Linker Stick</b> lenkt, <b>RT</b> oder <b>A</b> Gas, <b>LT</b> oder <b>B</b> Bremse, <b>X</b> Handbremse, <b>Y</b> Kamera, <b>LB</b> Rückblick, <b>Steuerkreuz oben</b> Auto aufrichten, <b>View</b> zurück auf die Straße',
+  touch: 'Links lenken, rechts Gas geben und bremsen. Für die Handbremse beide Pedale gleichzeitig drücken.',
+};
 const HINTS = {
   keys: '<b>Arrow keys</b> or <b>WASD</b> drive, <b>Space</b> brakes, <b>F</b> handbrake, <b>V</b> replay, <b>C</b> camera, <b>B</b> look back, <b>R</b> back to the road, <b>U</b> flip car, <b>H</b> horn, <b>Y</b> radio, <b>Shift+Y</b> scan, <b>Esc</b> pause',
   pad: '<b>Left stick</b> steers, <b>RT</b> or <b>A</b> accelerates, <b>LT</b> or <b>B</b> brakes, <b>X</b> handbrake, <b>Y</b> camera, <b>LB</b> look back, <b>D-pad up</b> flip car, <b>View</b> back to the road',
@@ -66,25 +75,25 @@ export class RaceHud {
         <div class="rh">
           <div class="rh-board" aria-hidden="true">
             <div class="rh-place"><b data-t="place">1</b><span data-t="field">/1</span></div>
-            <dl><div><dt>Lap</dt><dd data-t="lap">1/1</dd></div><div><dt>Time</dt><dd data-t="time">0:00.0</dd></div><div class="rh-best"><dt>Best</dt><dd data-t="best">–:––</dd></div><div class="rh-gap" hidden><dt data-t="gapname">Ahead</dt><dd data-t="gap"></dd></div></dl>
+            <dl><div><dt data-de="Runde">Lap</dt><dd data-t="lap">1/1</dd></div><div><dt data-de="Zeit">Time</dt><dd data-t="time">0:00.0</dd></div><div class="rh-best"><dt data-de="Bestzeit">Best</dt><dd data-t="best">–:––</dd></div><div class="rh-gap" hidden><dt data-t="gapname">Ahead</dt><dd data-t="gap"></dd></div></dl>
           </div>
           <div class="rh-map" aria-hidden="true"></div>
           <div class="rh-buttons">
-            <button type="button" data-act="sound" aria-label="Sound" aria-keyshortcuts="M" aria-pressed="false" title="Toggle sound (M)">
+            <button type="button" data-act="sound" aria-label="Sound (M)" data-label-de="Ton (M)" aria-keyshortcuts="M" aria-pressed="false" title="Sound (M)">
               <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 9q3 3 0 6M19 6q6 6 0 12"/><path class="muted" d="m16 10 5 5m0-5-5 5"/></svg>
             </button>
-            <button type="button" data-act="camera" aria-label="Next camera"><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button>
+            <button type="button" data-act="camera" aria-label="Next camera" data-label-de="Nächste Kamera"><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2L8.8 5h6.4l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></svg></button>
             <button type="button" data-act="fullscreen"><svg viewBox="0 0 24 24"><path/></svg></button>
             <button type="button" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button></div>
           <div class="rh-dial" aria-hidden="true">${dialFace()}<i class="rh-needle"></i><div class="rh-speed"><b data-t="speed">0</b><span>km/h</span></div><div class="rh-gear"><i>${GEARS.map(g => `<span>${g}</span>`).join('')}</i></div></div>
           <div class="rh-top">
-            <div class="rh-lights" hidden role="img" aria-label="Start lights">${'<i></i>'.repeat(3)}</div>
+            <div class="rh-lights" hidden role="img" aria-label="Start lights" data-label-de="Startampel">${'<i></i>'.repeat(3)}</div>
             <div class="rh-bend" hidden aria-hidden="true"><svg viewBox="0 0 100 90"><path class="rim" d="M50 9 91 81H9Z"/><path class="arrow" d=""/><path class="head" d=""/></svg><b></b></div>
             <div class="rh-sign" hidden role="status"><b></b><span></span></div>
             <div class="rh-note" hidden role="status"></div>
             <div class="rh-recovery">
-              <button type="button" class="rh-flip" data-act="flip" aria-keyshortcuts="U" hidden>Flip car</button>
-              <button type="button" class="rh-back" data-act="reset" hidden>Back to the road</button>
+              <button type="button" class="rh-flip" data-act="flip" aria-keyshortcuts="U" hidden data-de="Aufrichten">Flip car</button>
+              <button type="button" class="rh-back" data-act="reset" hidden data-de="Zurück zur Straße">Back to the road</button>
             </div>
           </div>
         </div>
@@ -121,7 +130,7 @@ export class RaceHud {
   // ---- entering and leaving
   show(on) {
     this.on = on; this.el.hidden = !on; this.shown = {}; this.finished = false; this.closeMenu(); this.hush();
-    if (on) this.stayAwake(); else {
+    if (on) { translate(this.dom.race); this.syncScreen(); this.stayAwake(); } else {
       this.lock?.release().catch(() => {}); this.lock = null;
       if (this.full && document.fullscreenElement) this.exitScreen();
       live.menu = null;
@@ -130,14 +139,14 @@ export class RaceHud {
   async stayAwake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* battery saver, or not supported */ } }
   syncScreen() {
     const full = !!document.fullscreenElement, b = this.screenButton;
-    b.title = full ? 'Exit fullscreen' : 'Enter fullscreen';
+    b.title = full ? tr('Exit fullscreen', 'Vollbild verlassen') : tr('Enter fullscreen', 'Vollbild');
     b.setAttribute('aria-label', b.title);
     b.querySelector('path').setAttribute('d', full ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
   }
   async fillScreen(auto = false) {
     if (this.screenButton.hidden || document.fullscreenElement) return;
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); }
-    catch { if (!auto) this.say('Fullscreen unavailable'); return; }
+    catch { if (!auto) this.say(tr('Fullscreen unavailable', 'Vollbild nicht verfügbar')); return; }
     this.full = !!document.fullscreenElement;
     if (!this.on && this.full) return this.exitScreen();
     if (auto && this.full) {
@@ -148,11 +157,11 @@ export class RaceHud {
     const owned = this.full;
     this.full = false;
     try { await document.exitFullscreen(); }
-    catch { this.full = owned && !!document.fullscreenElement; if (this.on) this.say('Could not exit fullscreen'); }
+    catch { this.full = owned && !!document.fullscreenElement; if (this.on) this.say(tr('Could not exit fullscreen', 'Vollbild konnte nicht beendet werden')); }
   }
   device() {
     this.el.dataset.device = live.device;
-    const hint = this.el.querySelector('.rm-hint'); if (hint) hint.innerHTML = HINTS[live.device];
+    const hint = this.el.querySelector('.rm-hint'); if (hint) hint.innerHTML = tr(HINTS, hintsDE)[live.device];
     for (const r of this.el.querySelectorAll('[data-touch]')) r.hidden = live.device !== 'touch';
   }
 
@@ -187,7 +196,7 @@ export class RaceHud {
     if (phase === 'finished' && !this.finished) { this.finished = true; this.finishAt = 2.2; }
     if (phase !== 'finished') this.finished = false;
     if (this.finishAt > 0 && this.finished && !this.open && (this.finishAt -= dt) <= 0) this.openMenu('finish');
-    if (view.view !== S.view) { if (S.view && phase !== 'grid' && !this.open) this.say(VIEW_NAMES[view.view] || view.view, 1100); S.view = view.view; }
+    if (view.view !== S.view) { if (S.view && phase !== 'grid' && !this.open) this.say(viewName(view.view) || view.view, 1100); S.view = view.view; }
     const veil = Math.round((live.veil || 0) * 20) / 20; if (veil !== S.veil) { S.veil = veil; this.dom.veil.style.opacity = veil; }
 
     this.put('speed', Math.round(Math.abs(car.speed) * 3.6));
@@ -220,7 +229,7 @@ export class RaceHud {
     const show = list.length > 1 && game.phase === 'race';
     if (show !== S.gapOn) { S.gapOn = show; this.dom.gap.hidden = !show; }
     if (!show) return;
-    this.put('gapname', i ? 'Ahead' : 'Behind'); this.put('gap', list[i || 1].interval.toFixed(1) + ' s');
+    this.put('gapname', i ? tr('Ahead', 'Voraus') : tr('Behind', 'Dahinter')); this.put('gap', list[i || 1].interval.toFixed(1) + ' s');
   }
 
   // The next sharp bend, in time to brake for it; the plate changes colour when it is time to.
@@ -254,12 +263,12 @@ export class RaceHud {
   events(game, dt) {
     const car = game.player, speed = Math.abs(car.speed);
     for (const e of game.events) {
-      const delta = e.delta === null || e.delta === undefined ? '' : `, ${Math.abs(e.delta).toFixed(2)} s ${e.delta < 0 ? 'faster' : 'slower'}`;
-      if (e.type === 'sector' && e.sector < 2) this.sign(PLACES[e.sector], clock(e.time) + delta);
-      else if (e.type === 'lap' && game.phase === 'race') this.sign(e.last ? 'Last lap' : `Lap ${e.lap + 1}`, clock(e.time) + (e.best ? ', best lap' : ''), 4000);
-      else if (e.type === 'finish') this.sign('Finish', clock(e.time), 4000);
+      const delta = e.delta === null || e.delta === undefined ? '' : `, ${Math.abs(e.delta).toFixed(2)} s ${e.delta < 0 ? tr('faster', 'schneller') : tr('slower', 'langsamer')}`;
+      if (e.type === 'sector' && e.sector < 2) this.sign(e.sector ? PLACES[1] : tr(PLACES[0], 'Viadukt'), clock(e.time) + delta);
+      else if (e.type === 'lap' && game.phase === 'race') this.sign(e.last ? tr('Last lap', 'Letzte Runde') : `${tr('Lap', 'Runde')} ${e.lap + 1}`, clock(e.time) + (e.best ? tr(', best lap', ', Bestzeit') : ''), 4000);
+      else if (e.type === 'finish') this.sign(tr('Finish', 'Ziel'), clock(e.time), 4000);
       else if (e.type === 'wrongway') { if (e.on) this.wrong(); else this.until = 1; }
-      else if (e.type === 'cut') this.say('Shortcut. Return to the course to resume the lap.', 4000);
+      else if (e.type === 'cut') this.say(tr('Shortcut. Return to the course to resume the lap.', 'Abgekürzt. Zurück auf die Strecke, um die Runde fortzusetzen.'), 4000);
       else if (e.type === 'impact') live.rumble(e.strength * 1.3, e.strength, 90 + e.strength * 220);
     }
     // gravel and kerbs through the light motor, a slide barely
@@ -270,7 +279,7 @@ export class RaceHud {
 
   // ---- messages
   sign(title, text = '', ms = 3200) { const s = this.dom.sign; s.firstElementChild.textContent = title; s.lastElementChild.textContent = text; s.hidden = false; this.signUntil = performance.now() + ms; }
-  wrong() { this.say('Wrong way: turn round', 1e6); this.dom.note.classList.add('stop'); }
+  wrong() { this.say(tr('Wrong way: turn round', 'Falsche Richtung! Bitte wenden'), 1e6); this.dom.note.classList.add('stop'); }
   say(text, ms = 2200) { const n = this.dom.note; n.classList.remove('stop'); n.textContent = text; n.hidden = false; this.until = performance.now() + ms; }
   hush() { this.until = this.signUntil = 0; this.dom.note.hidden = this.dom.sign.hidden = this.dom.flip.hidden = this.dom.back.hidden = this.dom.bend.hidden = true; this.shown.bend = undefined; this.shown.flip = this.shown.back = undefined; }
 
@@ -333,40 +342,41 @@ export class RaceHud {
   }
 
   startMenu() {
-    const P = this.profile, L = P.length;
+    const P = this.profile, L = P.length, km = (L / 1000).toFixed(1), climb = Math.round(P.climb);
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
-      <header><h2 id="rm-title" class="rm-sign"><span>Jochstrasse</span><i aria-label="Federal road 308">308</i></h2>
-        <p>${(L / 1000).toFixed(1)} km a lap: ${Math.round(P.climb)} m up the pass, over the gorge and down through the forest to the village.</p></header>
-      <figure class="rm-profile" aria-label="Height of the road round the lap"><svg viewBox="0 0 1000 156" preserveAspectRatio="none"><path class="fill" d="M0 156L${P.line}L1000 156Z"/><path class="line" d="M${P.line}"/></svg>
-        <figcaption>${P.sections.filter(s => s.to - s.from > 200).map(s => `<span${s.to - s.from < 500 ? ' class="left"' : ''} style="left:${(s.from / L * 100).toFixed(1)}%">${s.name[0].toUpperCase() + s.name.slice(1)}</span>`).join('')}</figcaption></figure>
+      <header><h2 id="rm-title" class="rm-sign"><span>${tr('Jochstrasse', 'Jochstraße')}</span><i aria-label="${tr('Federal road 308', 'Bundesstraße 308')}">308</i></h2>
+        <p>${tr(`Each ${km} km lap climbs ${climb} m, crosses the gorge and descends through the forest to the village.`,
+          `Pro Runde ${km.replace('.', ',')} km und ${climb} Höhenmeter über den Pass, durch die Schlucht und durch den Wald zurück ins Dorf.`)}</p></header>
+      <figure class="rm-profile" aria-label="${tr('Height of the road round the lap', 'Höhenprofil der Strecke')}"><svg viewBox="0 0 1000 156" preserveAspectRatio="none"><path class="fill" d="M0 156L${P.line}L1000 156Z"/><path class="line" d="M${P.line}"/></svg>
+        <figcaption>${P.sections.filter(s => s.to - s.from > 200).map(s => `<span${s.to - s.from < 500 ? ' class="left"' : ''} style="left:${(s.from / L * 100).toFixed(1)}%">${tr(s.name[0].toUpperCase() + s.name.slice(1), zonesDE[s.name])}</span>`).join('')}</figcaption></figure>
       <div class="rm-rows">
-        ${this.row('laps', 'Laps', [[1, '1'], [2, '2'], [3, '3']])}
-        ${this.row('rivals', 'Opponents', [0, 1, 2, 3, 4, 5].map(n => [n, n || 'None']))}
-        ${this.row('level', 'Level', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']])}
+        ${this.row('laps', tr('Laps', 'Runden'), [[1, '1'], [2, '2'], [3, '3']])}
+        ${this.row('rivals', tr('Opponents', 'Gegner'), [0, 1, 2, 3, 4, 5].map(n => [n, n || tr('None', 'Keine')]))}
+        ${this.row('level', tr('Level', 'Stufe'), [['easy', tr('Easy', 'Leicht')], ['medium', tr('Medium', 'Mittel')], ['hard', tr('Hard', 'Schwer')]])}
         ${this.settings()}
       </div>
-      <div class="rm-acts"><button type="button" class="rm-go" data-act="start">Start the race</button><button type="button" data-act="quit">Back to the car</button></div>
-      <p class="rm-turn">Turn the phone sideways to see more of the road.</p>
+      <div class="rm-acts"><button type="button" class="rm-go" data-act="start">${tr('Start the race', 'Rennen starten')}</button><button type="button" data-act="quit">${tr('Back to the car', 'Zurück zum Auto')}</button></div>
+      <p class="rm-turn">${tr('Turn the phone sideways to see more of the road.', 'Drehe das Handy quer, um mehr von der Straße zu sehen.')}</p>
       <p class="rm-hint"></p>
     </section>`;
   }
   replayButton() {
-    return this.actions.available() ? '<button type="button" data-act="replay">Instant replay</button>' : '';
+    return this.actions.available() ? `<button type="button" data-act="replay">${tr('Instant replay', 'Wiederholung')}</button>` : '';
   }
 
   openReplay(r) {
     const bar = this.bar = document.createElement('section'), A = this.actions;
-    bar.className = 'rr'; bar.setAttribute('aria-label', 'Instant replay');
+    bar.className = 'rr'; bar.setAttribute('aria-label', tr('Instant replay', 'Wiederholung'));
     bar.innerHTML = `<div class="rr-time"><strong>REPLAY</strong>
-      <input type="range" min="${r.from}" max="${r.end}" step="any" aria-label="Replay position">
+      <input type="range" min="${r.from}" max="${r.end}" step="any" aria-label="${tr('Replay position', 'Position in der Wiederholung')}">
       <output></output></div>
       <div class="rr-row">
-        <button type="button" aria-label="Rewind 5 seconds">« 5s</button>
+        <button type="button" aria-label="${tr('Rewind 5 seconds', '5 Sekunden zurück')}">« 5s</button>
         <button type="button" class="rr-play">Pause</button>
-        <button type="button" aria-label="Fast forward 5 seconds">5s »</button>
-        <button type="button" aria-label="Replay speed" title="Change playback speed"></button>
-        <button type="button" aria-label="Replay camera" title="Change camera"></button>
-        <button type="button" class="rr-exit">Exit</button>
+        <button type="button" aria-label="${tr('Fast forward 5 seconds', '5 Sekunden vor')}">5s »</button>
+        <button type="button" aria-label="${tr('Replay speed', 'Geschwindigkeit')}" title="${tr('Change playback speed', 'Geschwindigkeit ändern')}"></button>
+        <button type="button" aria-label="${tr('Replay camera', 'Kamera')}" title="${tr('Change camera', 'Kamera wechseln')}"></button>
+        <button type="button" class="rr-exit">${tr('Exit', 'Ende')}</button>
       </div>`;
     this.el.append(bar);
     document.body.classList.add('replaying');
@@ -409,52 +419,52 @@ export class RaceHud {
     this.slider.value = r.time;
     const text = (r.time - r.end).toFixed(1) + ' s';
     if (this.counter.textContent !== text) this.counter.textContent = text;
-    const label = r.paused ? 'Play' : 'Pause';
+    const label = r.paused ? tr('Play', 'Start') : 'Pause';
     if (this.play.textContent !== label) this.play.textContent = label;
     const speed = r.rate === 1 ? '1×' : r.rate === 0.5 ? '½×' : '¼×';
     if (this.rate.textContent !== speed) this.rate.textContent = speed;
   }
 
-  replayAngle(view) { this.angle.textContent = VIEW_NAMES[view]; }
+  replayAngle(view) { this.angle.textContent = viewName(view); }
 
   closeReplay() { this.bar.remove(); document.body.classList.remove('replaying'); }
 
   pauseMenu() {
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
-      <header><h2 id="rm-title">Paused</h2></header>
-      <div class="rm-acts"><button type="button" class="rm-go" data-act="resume">Resume</button><button type="button" data-act="reset">Back to the road</button><button type="button" data-act="again">Restart the race</button><button type="button" data-act="quit">Quit to the car</button>${this.replayButton()}</div>
+      <header><h2 id="rm-title">${tr('Paused', 'Pause')}</h2></header>
+      <div class="rm-acts"><button type="button" class="rm-go" data-act="resume">${tr('Resume', 'Weiter')}</button><button type="button" data-act="reset">${tr('Back to the road', 'Zurück zur Straße')}</button><button type="button" data-act="again">${tr('Restart the race', 'Neustart')}</button><button type="button" data-act="quit">${tr('Quit to the car', 'Zurück zum Auto')}</button>${this.replayButton()}</div>
       <div class="rm-rows">${this.settings()}</div>
       <p class="rm-hint"></p>
-      <p class="rm-credit">Terrain and buildings: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, edited</p>
+      <p class="rm-credit">${tr('Terrain and buildings by', 'Gelände und Gebäude von')} Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0, ${tr('edited', 'bearbeitet')}</p>
     </section>`;
   }
   finishMenu() {
     const list = this.game.standings(), place = list.findIndex(r => r.player) + 1;
     return `<section class="rm-panel" role="dialog" aria-modal="true" aria-labelledby="rm-title">
-      <header><h2 id="rm-title">${list.length > 1 ? (place === 1 ? 'You won' : ORDINAL[place] + ' place') : 'Finished'}</h2></header>
-      <table><thead><tr><th scope="col"><span>Place</span></th><th scope="col">Driver</th><th scope="col">Time</th><th scope="col">Best lap</th></tr></thead><tbody>${this.table = this.resultRows()}</tbody></table>
-      <div class="rm-acts"><button type="button" class="rm-go" data-act="again">Race again</button><button type="button" data-act="setup">Change the race</button><button type="button" data-act="quit">Back to the car</button>${this.replayButton()}</div>
+      <header><h2 id="rm-title">${list.length > 1 ? (place === 1 ? tr('You won', 'Gewonnen') : tr(ORDINAL[place] + ' place', place + '. Platz')) : tr('Finished', 'Im Ziel')}</h2></header>
+      <table><thead><tr><th scope="col"><span>${tr('Place', 'Platz')}</span></th><th scope="col">${tr('Driver', 'Fahrer')}</th><th scope="col">${tr('Time', 'Zeit')}</th><th scope="col">${tr('Best lap', 'Beste Runde')}</th></tr></thead><tbody>${this.table = this.resultRows()}</tbody></table>
+      <div class="rm-acts"><button type="button" class="rm-go" data-act="again">${tr('Race again', 'Erneut fahren')}</button><button type="button" data-act="setup">${tr('Change the race', 'Rennen ändern')}</button><button type="button" data-act="quit">${tr('Back to the car', 'Zurück zum Auto')}</button>${this.replayButton()}</div>
     </section>`;
   }
   // the others are still coming in while the table is up
   results() { const rows = this.resultRows(); if (rows !== this.table) { this.table = rows; const b = this.dom.menu.querySelector('tbody'); if (b) b.innerHTML = rows; } }
   resultRows() {
     const list = this.game.standings(), first = list[0].time;
-    return list.map((r, i) => `<tr${r.player ? ' class="me"' : ''}><td>${i + 1}</td><th scope="row">${r.name}</th><td>${!r.finished ? 'still racing' : i ? '+' + (r.time - first).toFixed(2) + ' s' : clock(r.time)}</td><td>${r.best ? clock(r.best) : '–'}</td></tr>`).join('');
+    return list.map((r, i) => `<tr${r.player ? ' class="me"' : ''}><td>${i + 1}</td><th scope="row">${r.player ? tr(r.name, 'Du') : r.name}</th><td>${!r.finished ? tr('still racing', 'unterwegs') : i ? '+' + (r.time - first).toFixed(2) + ' s' : clock(r.time)}</td><td>${r.best ? clock(r.best) : '–'}</td></tr>`).join('');
   }
 
   settings() {
-    return `${this.stepper('view', 'Camera', VIEWS.map(v => [v, VIEW_NAMES[v]]))}
-      ${this.row('steering', 'Steering', [['slide', 'Slide'], ['buttons', 'Buttons'], ['tilt', 'Tilt']], true)}
-      ${this.row('auto', 'Accelerator', [[false, 'Pedal'], [true, 'Automatic']], true)}
-      ${this.actions.sound ? this.row('sound', 'Sound', [[true, 'On'], [false, 'Off']]) : ''}`;
+    return `${this.stepper('view', tr('Camera', 'Kamera'), VIEWS.map(v => [v, viewName(v)]))}
+      ${this.row('steering', tr('Steering', 'Lenkung'), [['slide', tr('Slide', 'Wischen')], ['buttons', tr('Buttons', 'Tasten')], ['tilt', tr('Tilt', 'Neigen')]], true)}
+      ${this.row('auto', tr('Accelerator', 'Gas'), [[false, 'Pedal'], [true, tr('Automatic', 'Automatik')]], true)}
+      ${this.actions.sound ? this.row('sound', tr('Sound', 'Ton'), [[true, tr('On', 'An')], [false, tr('Off', 'Aus')]]) : ''}`;
   }
   row(key, label, list, touch) {
     return `<div class="rm-row" data-row="${key}"${touch ? ' data-touch' : ''}><span id="rm-${key}">${label}</span><div class="rm-seg" role="radiogroup" aria-labelledby="rm-${key}">${list.map(([v, n]) => `<button type="button" role="radio" data-val="${v}">${n}</button>`).join('')}</div></div>`;
   }
   stepper(key, label, list) {
     (this.lists ||= {})[key] = list;
-    return `<div class="rm-row" data-row="${key}"><span id="rm-${key}">${label}</span><div class="rm-step" role="group" aria-labelledby="rm-${key}"><button type="button" data-step="-1" tabindex="-1" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg></button><output aria-live="polite"></output><button type="button" data-step="1" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button></div></div>`;
+    return `<div class="rm-row" data-row="${key}"><span id="rm-${key}">${label}</span><div class="rm-step" role="group" aria-labelledby="rm-${key}"><button type="button" data-step="-1" tabindex="-1" aria-label="${tr('Previous', 'Zurück')}"><svg viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6"/></svg></button><output aria-live="polite"></output><button type="button" data-step="1" aria-label="${tr('Next', 'Weiter')}"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button></div></div>`;
   }
   // The showroom button, M and this menu all control the same master.
   syncSound(on) {

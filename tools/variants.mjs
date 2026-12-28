@@ -1,13 +1,13 @@
 // usage: node variants.mjs out_prefix W H "cam:cx,cy,cz:tx,ty,tz:fov" "name1|js1" "name2|js2" ...
 import { chromium } from 'playwright-core';
 const [,, out, w, h, camSpec, ...vars] = process.argv;
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: +w, height: +h } });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 page.on('console', m => { if (m.type() === 'error' || m.text().includes('context')) console.log('[console]', m.text().slice(0, 300)); });
 await page.goto('http://localhost:8123/web/index.html?still=1' + (process.env.QS || ''));
 await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
-await page.evaluate(() => { for (const id of ['rack', 'hud']) { const e = document.getElementById(id); if (e) e.style.display = 'none'; } document.querySelector('.fab').style.display = 'none'; document.querySelector('.brand').style.display = 'none'; });
+await page.addStyleTag({ content: '#rack, #ui-show, .brand, #loader { display: none !important; }' });
 const [, c, t, f] = camSpec.split(':');
 await page.evaluate(() => { for (let i = 0; i < 4; i++) window.app.frame(); });
 await page.waitForTimeout(1500);

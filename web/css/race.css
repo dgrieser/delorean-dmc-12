@@ -11,7 +11,7 @@
 }
 #race-ui { z-index: 12; pointer-events: none; }
 #race-touch { z-index: 11; touch-action: none; }
-.racing :is(.brand, .hud, .fab, .tools, .rack, #help, #note, #tip, #ui-toggle) { display: none !important; }
+.racing :is(.brand, .rack, #help, #note, #tip, #ui-show) { display: none !important; }
 #race-ui button { flex: 0 0 auto; font-family: inherit; touch-action: manipulation; }
 #race-ui button:focus-visible, #race-ui .rm-step:focus-within { outline: 3px solid var(--sign); outline-offset: 2px; }
 
@@ -228,11 +228,6 @@
 #race-load p { margin: 0; font-size: 19px; font-weight: 500; }
 #race-load button { flex: none; padding: 13px 20px; font-size: 16px; }
 
-/* ---- the way in, on the garage's panel */
-.sec.race { padding: 0; border: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-#race { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 16px; background: #f6c400; color: #101112; border: 0; border-radius: 10px; box-shadow: inset 0 0 0 2px #f6c400, inset 0 0 0 4px #101112; font-size: 21px; letter-spacing: 0; text-align: left; }
-#race small { font-size: 14px; font-weight: 600; white-space: normal; text-align: right; line-height: 1.15; }
-#race:hover { background: #ffd638; } #race[disabled] { opacity: 0.6; cursor: default; }
 @media (prefers-reduced-motion: reduce) { #race-ui *, #race-touch *, #race-load * { transition: none !important; } }
 
 /* Instant replay */

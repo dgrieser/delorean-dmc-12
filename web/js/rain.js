@@ -16,7 +16,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { SHADE } from './shading.js';
 import { WET } from './wet.js';
 import { LAMP } from './lamp-optics.js';
-import { groundEnd } from './groundproj.js';
+import { floorRadius } from './groundproj.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -309,7 +309,7 @@ void main() {
 }`;
 
 // Wet ground: darker, glossy, mirror-like in the puddles, broken by the rings of falling drops.
-const GROUND_V = 'attribute float rim; varying vec3 vW; varying float vRim; varying float vZ; void main() { vRim = rim; vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; vZ = gl_Position.w; }';
+const GROUND_V = 'varying vec3 vW; varying float vRim; varying float vZ; void main() { vRim = length( position.xz ); vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; vZ = gl_Position.w; }';
 const GROUND_F = /* glsl */`
 precision highp float;
 varying vec3 vW; varying float vRim; varying float vZ;
@@ -867,7 +867,8 @@ export class Rain {
 
     // wet ground
     const gm = over(GROUND_V, GROUND_F, { SSR_STEPS: lite ? 9 : 16 }); this.envMats.push(gm);
-    this.groundMesh = put(new THREE.Mesh(new THREE.BufferGeometry(), gm), 0);
+    const disc = new THREE.CircleGeometry(1, 120).rotateX(-Math.PI / 2);
+    this.groundMesh = put(new THREE.Mesh(disc, gm), 0);
 
     // windows
     const wm = over(GLASS_V, GLASS_F, { PANES: PANES.length }); this.envMats.push(wm);
@@ -891,21 +892,6 @@ export class Rain {
     // the headlamps have no three.js lights of their own (lamps.js): cones as wide as the beams' cores
     this.lampList = !this.lamps ? [] : [['lowL', -1], ['lowR', 1], ['highL', -1], ['highR', 1]].map(([k, side]) => ({ light: this.lamps.lights[k], side,
       cone: Math.cos(k[0] === 'l' ? 0.52 : 0.28), dir: k[0] === 'l' ? [20, -0.65, 0] : [20, -0.15, 0] }));
-  }
-
-  // The wet floor reaches to where the photographed ground ends (walls, kerbs), or 60 m on an open one.
-  shapeGround() {
-    const { env } = this, key = env.current + !!env.onCourse; if (key === this.groundKey) return;
-    this.groundKey = key;
-    const M = !env.onCourse && env.preset.backdrop ? env.metaCache?.[env.current] || {} : {}, [ox, oz] = M.offset || [0, 0], N = 120, rings = [0, 0.3, 0.7, 0.96, 1], pos = [], rim = [], idx = [];
-    for (let c = 0; c <= N; c++) {
-      const az = c / N * 360 - 180, a = az * Math.PI / 180, end = M.ground?.length ? Math.min(groundEnd(M.ground, az), 60) : 60;
-      for (const f of rings) { pos.push(ox + end * f * Math.cos(a), 0, oz + end * f * Math.sin(a)); rim.push(f); }
-      if (c < N) for (let k = 0, i = c * rings.length; k < rings.length - 1; k++) idx.push(i + k, i + k + 1, i + k + rings.length, i + k + 1, i + k + 1 + rings.length, i + k + rings.length);
-    }
-    const g = this.groundMesh.geometry; g.dispose();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('rim', new THREE.Float32BufferAttribute(rim, 1)); g.setIndex(idx);
-    this.groundMoves = !M.ground;
   }
 
   // Random points on the upward faces of the shell, as [x, y, z, frame] in the frame of the panel they
@@ -1020,7 +1006,12 @@ export class Rain {
     u.uWeather.value.set(look.grey * k, look.dim < 0.9 ? 1 - (1 - look.dim) * k : 1, look.haze * L, 0); u.uHaze.value.fromArray(look.fog);
     u.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     u.uUnproject.value.copy(u.uVP.value).invert(); { const e = camera.matrixWorld.elements; u.uEye.value.set(e[12], e[13], e[14], this.env.onCourse ? 170 : 45); }
-    const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, inside ? 1 : 0); this.shapeGround(); this.groundMesh.position.set(this.groundMoves ? c.x : 0, 0.0032, this.groundMoves ? c.z : 0); this.groundMesh.updateMatrixWorld();
+    const c = this.carRoot.position; u.uCentre.value.set(c.x, c.z, inside ? 1 : 0);
+    const projected = !this.env.onCourse && this.env.preset.backdrop;
+    const radius = projected ? floorRadius(u.uEye.value) : 60;
+    this.groundMesh.scale.set(radius, 1, radius);
+    this.groundMesh.position.set(projected ? 0 : c.x, 0.0032, projected ? 0 : c.z);
+    this.groundMesh.updateMatrixWorld();
     u.uGround.value.set(this.ground, look.ground[0] * smooth(0, 0.7, this.ground), look.ground[1], look.ground[2]); u.uFalling.value = L;
     u.tState.value = this.glass.state[0].texture;
     u.uAmount.value = L; u.uStreak.value.z = look.streak; u.uStreak.value.w = this.env.onCourse ? -1 : look.ceiling;

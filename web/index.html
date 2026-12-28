@@ -7,8 +7,6 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Barlow+Semi+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="css/race.css">
 <style>
-  /* Layout: full-bleed 3D stage; brand top-left, live readout bottom-left, control rack on the right
-     (bottom sheet on phones). Single deliberate dark look: graphite glass over the scene. */
   :root {
     --stage: #07080a;
     --glass: rgba(14, 16, 19, 0.74);
@@ -34,67 +32,21 @@
   .brand h1 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 22px; letter-spacing: 0.32em; color: var(--steel); text-shadow: 0 1px 12px rgba(0,0,0,.6); }
   .brand p { margin: 6px 0 0; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 
-  .rack { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    width: 304px; height: 70vh; display: flex; flex-direction: column; transition: height .3s cubic-bezier(.2,.8,.2,1); z-index: 5; }
-  .rack.dragging { transition: none; }
-  .grip { flex: 0 0 auto; height: 30px; margin-bottom: 6px; display: flex; align-items: center; justify-content: center; gap: 10px;
-    background: var(--glass-hi); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 10px;
-    color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-  .grip i { width: 38px; height: 4px; border-radius: 2px; background: rgba(233, 236, 239, 0.55); }
-  .grip:hover i, .rack.dragging .grip i { background: var(--amber); }
-  .grip:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
-  .rack.dragging .grip { cursor: grabbing; }
-  .rack-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
-  .rack.folded .rack-body { visibility: hidden; }
-  .sec { background: var(--glass); backdrop-filter: blur(14px) saturate(1.1); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; }
-  .sec h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; align-items: baseline; }
-  .sec h2 small { font-family: var(--font-data); font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--steel); }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; }
-  .row + .row { margin-top: 6px; }
-  #free-touch-help { margin: 8px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
-  .seg { display: flex; flex: 1 1 100%; background: rgba(0,0,0,0.35); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
   button { font: 600 13px/1 var(--font-ui); letter-spacing: 0.04em; color: var(--fg); background: rgba(255,255,255,0.05); border: 1px solid var(--line);
     border-radius: 6px; padding: 8px 9px; cursor: pointer; flex: 1 1 auto; min-width: 0; white-space: nowrap; transition: background .12s, color .12s, border-color .12s; touch-action: manipulation; }
-  .seg button { border: 0; background: transparent; padding: 7px 4px; }
   button:hover { background: rgba(255,255,255,0.10); }
   button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
-  button[aria-pressed="true"] { background: rgba(255,176,46,0.16); color: var(--amber); border-color: rgba(255,176,46,0.45); }
-  .seg button[aria-pressed="true"] { background: var(--glass-hi); color: var(--amber); box-shadow: inset 0 0 0 1px rgba(255,176,46,0.35); }
-  button.hold:active, button.hold.active { background: rgba(255,91,77,0.22); color: #ffd7d2; border-color: rgba(255,91,77,0.5); }
-  button.blink { color: var(--green); border-color: rgba(71,228,138,0.5); }
-  .key { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
-  .status { font-family: var(--font-data); font-size: 12px; color: var(--muted); margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-  .status b { color: var(--fg); font-weight: 500; }
-  label.tog { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-
-  .hud { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(4, auto); gap: 4px 18px;
-    background: var(--glass); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-    font-family: var(--font-data); font-variant-numeric: tabular-nums; pointer-events: none; }
-  .hud div { display: flex; flex-direction: column; }
-  .hud span { font-family: var(--font-ui); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-  .hud b { font-weight: 500; font-size: 18px; color: var(--fg); }
-  .hud b.big { font-size: 26px; }
-  .hud .warn { color: var(--red); }
-
-  .tools { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: none; gap: 6px; }
-  .fab { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(max(12px, env(safe-area-inset-right, 0px)) + 66px); display: flex; gap: 6px; z-index: 6; }
-  .fab button { flex: 0 0 auto; background: var(--glass); backdrop-filter: blur(10px); padding: 8px 5px; }
-  .fab button[aria-pressed="true"] { background: var(--glass-hi); color: var(--amber); border-color: var(--amber); }
-  .fab button, #ui-toggle { width: 60px; height: 31px; }
-  #ui-toggle { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); z-index: 21;
-    padding: 8px 5px; background: var(--glass); backdrop-filter: blur(10px); }
-  .ui-hidden :is(.brand, .hud, .fab, .tools, #help, #note) { display: none !important; }
-
   #help { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4,5,6,0.6); backdrop-filter: blur(6px); z-index: 20; padding: 16px; }
   #tip { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; max-width: min(320px, 80vw); padding: 6px 10px; border-radius: 4px;
     background: rgba(10, 11, 12, .82); color: #e9e7e1; font-size: 13px; line-height: 1.3; letter-spacing: .01em; }
   #tip[hidden] { display: none; }
   #help .credits { margin: 14px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
   #help .credits a { color: var(--steel); }
+  #help-close { width: 100%; margin-top: 16px; min-height: 40px; }
   #help .card { box-sizing: border-box; max-width: 640px; width: 100%; background: var(--glass-hi); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; max-height: 86vh; overflow: auto; }
   #help h3 { margin: 0 0 4px; font-family: var(--font-display); font-weight: 400; letter-spacing: 0.2em; font-size: 15px; color: var(--steel); }
   #help p { color: var(--muted); margin: 0 0 14px; font-size: 14px; line-height: 1.45; max-width: 60ch; }
-  #help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+  #help dl { display: grid; grid-template-columns: minmax(0, 40%) 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
   #help dt { font-family: var(--font-data); color: var(--amber); font-size: 13px; }
   #help dd { margin: 0; color: var(--fg); }
   #help dl + h3 { margin-top: 22px; }
@@ -113,181 +65,90 @@
   @media (max-width: 720px) {
     .brand h1 { font-size: clamp(12px, 4vw, 17px); }
     .brand p { display: none; }
-    .rack { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; height: 44vh; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
-    .grip { height: 34px; }
-    .hud { bottom: auto; top: calc(48px + env(safe-area-inset-top, 0px)); grid-template-columns: repeat(4, auto); padding: 6px 10px; gap: 2px 10px; }
-    .hud b { font-size: 14px; } .hud b.big { font-size: 18px; }
-    .fab { right: calc(max(8px, env(safe-area-inset-right, 0px)) + 66px); top: calc(10px + env(safe-area-inset-top, 0px)); }
-    #ui-toggle { top: calc(10px + env(safe-area-inset-top, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
   }
-  /* a phone on its side: panel on the right, the readout keeps speed, engine speed and gear */
-  @media (max-height: 480px) and (min-width: 721px) {
-    .rack { width: 280px; }
-    .hud div:nth-child(n+4) { display: none; }
-    .hud { grid-template-columns: repeat(3, auto); padding: 6px 10px; }
-    .brand p { display: none; }
-  }
-  @media (max-width: 400px) { .hud div:nth-child(n+5) { display: none; } }
+  @media (max-height: 480px) { .brand p { display: none; } }
   #help .touch { display: none; }
   @media (pointer: coarse) { #help .touch { display: grid; } #help .keys { display: none; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
+<link rel="stylesheet" href="css/garage.css">
 
-<canvas id="view" tabindex="0" aria-label="3D view of the DeLorean DMC-12"></canvas>
-
-<div class="brand"><h1>DMC-12</h1><p>Stainless · PRV 2.85 L V6 · 1981–1983</p></div>
-
-<div class="hud" id="hud" aria-live="off">
-  <div><span>Speed</span><b class="big" id="h-speed">0</b></div>
-  <div><span>RPM</span><b class="big" id="h-rpm">0</b></div>
-  <div><span>Gear</span><b class="big" id="h-gear">N</b></div>
-  <div><span>Engine</span><b id="h-eng">Off</b></div>
-  <div><span>Coolant</span><b id="h-temp">–</b></div>
-  <div><span>Oil</span><b id="h-oil">–</b></div>
-  <div><span>Volts</span><b id="h-volt">–</b></div>
-  <div><span>Fuel</span><b id="h-fuel">–</b></div>
+<div id="garage">
+  <canvas id="view" tabindex="0" aria-label="3D view of the DeLorean DMC-12" data-label-de="3D-Ansicht des DeLorean DMC-12"></canvas>
+  <div class="brand"><h1>DMC-12</h1><p data-de="Edelstahl · PRV 2,85 L V6 · 1981–1983">Stainless · PRV 2.85 L V6 · 1981–1983</p></div>
+  <aside class="rack" id="rack" aria-label="Car controls" data-label-de="Fahrzeugsteuerung"></aside>
+  <button id="ui-show" type="button" aria-controls="rack" aria-label="Show UI" data-label-de="Bedienfeld einblenden" title="Show UI"></button>
+  <div id="tip" role="tooltip" hidden></div>
 </div>
-
-<aside class="rack" id="rack" aria-label="Car controls">
-  <div class="grip" id="grip" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="rack-body" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"
-       aria-label="Control panel height: drag to resize, tap or Enter to fold or unfold, arrow keys to adjust"><i></i><span>Controls</span><i></i></div>
-  <div class="rack-body" id="rack-body">
-  <section class="sec race"><button id="race" type="button">Race <small>Jochstrasse, 6.8 km<br>keyboard, gamepad or touch</small></button></section>
-
-  <section class="sec">
-    <h2>View <small id="cam-name">Orbit</small></h2>
-    <div class="seg" data-group="cam">
-      <button data-cam="orbit" aria-pressed="true">Orbit</button><button data-cam="free">Free</button><button data-cam="driver">Driver</button><button data-cam="passenger">Passenger</button><button data-cam="cinematic">Cine</button>
-    </div>
-    <p id="free-touch-help" hidden>One finger: rotate in place · Two fingers: pan · Pinch: move closer/farther</p>
-    <div class="row">
-      <button data-shot="engine">Engine bay</button><button data-shot="frunk">Front trunk</button><button data-shot="wheel">Wheel</button><button data-shot="cockpit">Cockpit</button><button data-shot="key">Key</button>
-    </div>
-  </section>
-
-  <section class="sec">
-    <h2>Scene</h2>
-    <div class="seg" data-group="env"><button data-env="showroom" aria-pressed="true">Showroom</button><button data-env="studio">Studio</button><button data-env="day">Day</button></div>
-    <div class="seg" data-group="env"><button data-env="sunset">Sunset</button><button data-env="dusk">Dusk</button><button data-env="night">Night</button></div>
-    <div class="seg" data-group="rain" aria-label="Rain"><button data-rain="0" aria-pressed="true">Dry</button><button data-rain="0.5">Rain</button><button data-rain="1">Heavy rain</button></div>
-    <div class="seg" data-group="trim"><button data-trim="grey" aria-pressed="false">Grey hide</button><button data-trim="black" aria-pressed="true">Black hide</button></div>
-  </section>
-
-  <section class="sec">
-    <h2>Body</h2>
-    <div class="row">
-      <button data-panel="doorL" aria-pressed="false">Driver door</button><button data-panel="doorR" aria-pressed="false">Passenger door</button>
-    </div>
-    <div class="row">
-      <button data-panel="hood" aria-pressed="false">Bonnet</button><button data-panel="lid" aria-pressed="false">Engine cover</button>
-    </div>
-    <div class="row">
-      <button data-toll="L" aria-pressed="false">Toll window L</button><button data-toll="R" aria-pressed="false">Toll window R</button>
-    </div>
-  </section>
-
-  <section class="sec">
-    <h2>Ignition <small id="eng-state">engine off</small></h2>
-    <div class="seg key" data-group="ign"><button data-ign="0" aria-pressed="true">Off</button><button data-ign="1">Acc</button><button data-ign="2">On</button><button data-ign="3" class="hold">Start</button></div>
-    <div class="row">
-      <button class="hold" id="throttle">Throttle</button><button class="hold" id="brake">Brake</button><button id="hbrake" aria-pressed="true">Handbrake</button>
-    </div>
-    <div class="row">
-      <div class="seg" data-group="gear"><button data-gear="R">R</button><button data-gear="N" aria-pressed="true">N</button><button data-gear="1">1</button><button data-gear="2">2</button><button data-gear="3">3</button><button data-gear="4">4</button><button data-gear="5">5</button></div>
-    </div>
-  </section>
-
-  <section class="sec">
-    <h2>Lights</h2>
-    <div class="seg" data-group="lights"><button data-lights="0" aria-pressed="true">Off</button><button data-lights="1">Park</button><button data-lights="2">Low</button><button data-lights="3">High</button></div>
-    <div class="row">
-      <button id="turnL">◀ Turn</button><button id="hazard">Hazard</button><button id="turnR">Turn ▶</button>
-    </div>
-    <div class="row">
-      <button class="hold" id="flash">Flash</button><button class="hold" id="horn">Horn</button>
-      <div class="seg" data-group="cabin" style="flex:1 1 60%"><button data-cabin="door" aria-pressed="true">Dome: door</button><button data-cabin="on">On</button><button data-cabin="off">Off</button></div>
-    </div>
-  </section>
-
-  <section class="sec">
-    <h2>Wipers</h2>
-    <div class="seg" data-group="wipe"><button data-wipe="off" aria-pressed="true">Off</button><button data-wipe="int">Int</button><button data-wipe="low">Low</button><button data-wipe="high">High</button></div>
-    <div class="row"><button class="hold" id="wash">Wash</button></div>
-  </section>
-
-  <section class="sec">
-    <h2>Cabin <small>fan · radio <b id="mhz">98.5</b></small></h2>
-    <div class="seg" data-group="fan" aria-label="Heater fan speed"><button data-fan="0" aria-pressed="true">Fan 0</button><button data-fan="1">1</button><button data-fan="2">2</button><button data-fan="3">3</button><button data-fan="4">4</button></div>
-    <div class="row">
-      <button id="radio" aria-pressed="false">Radio</button><button id="scan">Scan</button><button id="defrost" aria-pressed="false">Rear heater</button>
-    </div>
-    <div class="row">
-      <button data-flap="glove" aria-pressed="false">Glovebox</button><button data-flap="visor" aria-pressed="false">Visors</button>
-    </div>
-  </section>
-  </div>
-</aside>
-
-<div id="tip" role="tooltip" hidden></div>
-<div class="fab">
-  <button id="snd" type="button" aria-pressed="false" aria-keyshortcuts="M" title="Toggle sound (M)">Sound</button>
-  <button id="help-btn" aria-label="How to use the controls">Help</button>
-</div>
-<button id="ui-toggle" type="button" aria-expanded="true" aria-controls="hud">Hide UI</button>
 
 <div id="help" hidden>
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="help-title">
-    <h3 id="help-title">Controls</h3>
-    <p>Every control in the cabin works: tap, hold or drag the stalks, knobs, rockers, levers and pedals themselves. Tap a door or lid from outside to open it. Turn the key to On, then hold Start until the V6 catches.</p>
+    <h3 tabindex="-1" id="help-title" data-de="Steuerung">Controls</h3>
+    <p data-de="Tippe, halte oder ziehe die Schalter, Knöpfe, Hebel und Pedale im Auto. Von außen öffnest du die Türen und Hauben durch Antippen. Stelle die Zündung auf Ein und halte Start, bis der V6 läuft. Mit dem Lautsprecher schaltest du den Ton aus, mit dem Auge blendest du das Bedienfeld aus.">Tap, hold or drag the stalks, knobs, rockers, levers and pedals themselves. Tap a door or lid from outside to open it. Turn the key to On, then hold Start until the V6 catches. Use the speaker to mute sound and the eye to hide the controls.</p>
     <dl class="touch">
-      <dt>Drag · pinch</dt><dd>Orbit the car, move closer. In a seat: turn your head, zoom</dd>
-      <dt>Free view</dt><dd>One finger looks, two fingers pan, pinch moves</dd>
-      <dt>Tap</dt><dd>Switches, buttons, doors and lids</dd>
-      <dt>Drag</dt><dd>Gear lever, knobs, stalks, steering wheel, mirrors</dd>
-      <dt>Hold</dt><dd>Key at On to start, pedals, horn, washer</dd>
-      <dt>Controls</dt><dd>Drag the bar of the panel up or down, tap it to fold</dd>
-      <dt>Race</dt><dd>Left thumb steers, right thumb accelerates and brakes. Tilt steering, arrow buttons and automatic acceleration are in the start and pause menus</dd>
+      <dt data-de="Ziehen · Zoomen">Drag · pinch</dt><dd data-de="Auto umkreisen und heranzoomen. Im Sitz umsehen und zoomen">Orbit the car, move closer. From a seat, look around and zoom</dd>
+      <dt data-de="Freie Kamera">Free view</dt><dd data-de="Mit einem Finger umsehen, mit zwei verschieben oder zoomen">One finger looks, two fingers pan, pinch moves</dd>
+      <dt data-de="Tippen">Tap</dt><dd data-de="Schalter, Tasten, Türen und Hauben">Switches, buttons, doors and lids</dd>
+      <dt data-de="Ziehen">Drag</dt><dd data-de="Schalthebel, Drehknöpfe, Lenkstockhebel, Lenkrad und Spiegel">Gear lever, knobs, stalks, steering wheel, mirrors</dd>
+      <dt data-de="Halten">Hold</dt><dd data-de="Zündschlüssel zum Starten, Pedale, Hupe und Waschanlage">Key at On to start, pedals, horn, washer</dd>
+      <dt data-de="Steuerung">Controls</dt><dd data-de="Zum Anpassen die Leiste nach oben oder unten ziehen. Zum Einklappen antippen">Drag the bar of the panel up or down, tap it to fold</dd>
+      <dt data-de="Rennen">Race</dt><dd data-de="Links lenken, rechts Gas geben und bremsen. Neigungssteuerung, Pfeiltasten und automatisches Gas findest du im Start- und Pausenmenü">Left thumb steers, right thumb accelerates and brakes. Tilt steering, arrow buttons and automatic acceleration are in the start and pause menus</dd>
     </dl>
     <dl class="keys">
-      <dt>Drag · scroll</dt><dd>Look around · zoom</dd>
-      <dt>1 2 3 4 5</dt><dd>Orbit, free roam, driver, passenger, cinematic</dd>
-      <dt>W A S D · Q E</dt><dd>Free roam: move, down/up (Shift = fast)</dd>
-      <dt>O · P</dt><dd>Driver / passenger gull-wing door</dd>
-      <dt>H · T</dt><dd>Bonnet · engine cover</dd>
-      <dt>[ · ]</dt><dd>Left / right toll window (switches ignition on if needed)</dd>
-      <dt>K (hold)</dt><dd>Ignition: Off → Acc → On → Start. Shift+K switches off</dd>
-      <dt>↑ ↓</dt><dd>Throttle · brake pedal</dd>
-      <dt>← →</dt><dd>Steer</dd>
-      <dt>X · Z · N · R</dt><dd>Gear up · down · neutral · reverse</dd>
-      <dt>V</dt><dd>Handbrake</dd>
-      <dt>G</dt><dd>Race on the Jochstrasse</dd>
-      <dt>L · J (hold)</dt><dd>Lights Off/Park/Low/High · flash high beams</dd>
-      <dt>, · . · /</dt><dd>Left / right indicator · hazards</dd>
-      <dt>I · U (hold)</dt><dd>Wiper speed · washer</dd>
-      <dt>F (hold) · C · Y · Shift+Y</dt><dd>Horn · heater fan · radio · scan</dd>
-      <dt>− · =</dt><dd>Instrument lighting dimmer</dd>
-      <dt>B · Shift+B · M</dt><dd>Next scene · rain · sound</dd>
-      <dt>Tab</dt><dd>Fold / unfold the control panel (or drag its latch)</dd>
+      <dt data-de="Ziehen · Scrollen">Drag · scroll</dt><dd data-de="Umsehen · zoomen">Look around · zoom</dd>
+      <dt>1 2 3 4 5</dt><dd data-de="Orbit, freie Kamera, Fahrer, Beifahrer, Kino">Orbit, free roam, driver, passenger, cinematic</dd>
+      <dt>W A S D · Q E</dt><dd data-de="Freie Kamera bewegen, abwärts/aufwärts (Umschalt für schnelles Bewegen)">Move in free view, down/up (Shift = fast)</dd>
+      <dt>O · P</dt><dd data-de="Linke / rechte Flügeltür">Driver / passenger gull-wing door</dd>
+      <dt>H · T</dt><dd data-de="Fronthaube · Motorhaube">Bonnet · engine cover</dd>
+      <dt>[ · ]</dt><dd data-de="Linkes / rechtes Fenster (schaltet bei Bedarf die Zündung ein)">Left / right toll window (switches ignition on if needed)</dd>
+      <dt data-de="K (halten)">K (hold)</dt><dd data-de="Zündung Aus → Acc → Ein → Start. Umschalt+K schaltet aus">Ignition Off → Acc → On → Start. Shift+K switches off</dd>
+      <dt>↑ ↓</dt><dd data-de="Gas · Bremse">Throttle · brake pedal</dd>
+      <dt>← →</dt><dd data-de="Lenken">Steer</dd>
+      <dt>X · Z · N · R</dt><dd data-de="Hochschalten · herunterschalten · Leerlauf · Rückwärtsgang">Gear up · down · neutral · reverse</dd>
+      <dt>V</dt><dd data-de="Handbremse">Handbrake</dd>
+      <dt>G</dt><dd data-de="Rennen auf der Jochstraße">Race on the Jochstrasse</dd>
+      <dt data-de="L · J (halten)">L · J (hold)</dt><dd data-de="Licht aus, Stand-, Abblend-, Fernlicht · Lichthupe">Lights Off/Park/Low/High · flash high beams</dd>
+      <dt>, · . · /</dt><dd data-de="Blinker links / rechts · Warnblinker">Left / right indicator · hazards</dd>
+      <dt data-de="I · U (halten)">I · U (hold)</dt><dd data-de="Wischerstufe · Waschanlage">Wiper speed · washer</dd>
+      <dt data-de="F (halten) · C · Y · Umschalt+Y">F (hold) · C · Y · Shift+Y</dt><dd data-de="Hupe · Gebläse · Radio · Sendersuchlauf">Horn · heater fan · radio · scan</dd>
+      <dt>− · =</dt><dd data-de="Instrumentenbeleuchtung dimmen">Instrument lighting dimmer</dd>
+      <dt data-de="B · Umschalt+B · M">B · Shift+B · M</dt><dd data-de="Nächste Szene · Regen · Ton">Next scene · rain · sound</dd>
+      <dt>Tab</dt><dd data-de="Bedienfeld ein- oder ausklappen">Fold / unfold the control panel (or drag its latch)</dd>
     </dl>
-    <h3>In the race</h3>
-    <p>The car changes gear by itself. The last device you touched is the one that drives.</p>
+    <h3 data-de="Im Rennen">In the race</h3>
+    <p data-de="Das Auto schaltet selbst. Du steuerst mit dem zuletzt verwendeten Eingabegerät.">The car changes gear by itself. The last device you touched is the one that drives.</p>
     <dl class="race-keys">
-      <dt>↑ ↓ ← → · W A S D</dt><dd>Accelerate, brake, steer</dd>
-      <dt>Space</dt><dd>Brake</dd>
-      <dt>C · B (hold)</dt><dd>Next camera · look back</dd>
-      <dt>R · H</dt><dd>Back to the road · horn</dd>
-      <dt>P or Esc</dt><dd>Pause: settings, restart, back to the car</dd>
-      <dt>Gamepad</dt><dd>Left stick or d-pad steers, RT or A accelerates, LT, B or X brakes, Y camera, LB look back, RB horn, View back to the road, Menu pause</dd>
+      <dt>↑ ↓ ← → · W A S D</dt><dd data-de="Gas geben, bremsen, lenken">Accelerate, brake, steer</dd>
+      <dt data-de="Leertaste">Space</dt><dd data-de="Bremsen">Brake</dd>
+      <dt data-de="C · B (halten)">C · B (hold)</dt><dd data-de="Nächste Kamera · zurückblicken">Next camera · look back</dd>
+      <dt>R · U · H</dt><dd data-de="Zurück auf die Straße · Auto aufrichten · Hupe">Back to the road · flip car · horn</dd>
+      <dt data-de="P oder Esc">P or Esc</dt><dd data-de="Pause, Einstellungen, Neustart oder zurück zum Auto">Pause for settings, restart or return to the car</dd>
+      <dt>Gamepad</dt><dd data-de="Linker Stick oder Steuerkreuz lenkt, RT oder A gibt Gas, LT, B oder X bremst, Y Kamera, LB Rückblick, RB Hupe, Steuerkreuz oben richtet das Auto auf, View zurück zur Straße, Menü pausiert">Left stick or d-pad steers, RT or A accelerates, LT, B or X brakes, Y camera, LB look back, RB horn, D-pad up flips the car, View back to the road, Menu pause</dd>
     </dl>
-    <p class="credits">Wheels &amp; tyres: <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a> by Peter_D, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (decimated, fitted). Environments, leather, carpet, asphalt and concrete: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> and <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a>, CC0. Race course: terrain, aerial photos and buildings by <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">Bayerische Vermessungsverwaltung – www.geodaten.bayern.de</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a> (edited), and <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>, CC BY 4.0. Distant mountains: Copernicus DEM, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
-    <div class="row" style="margin-top:16px"><button id="help-close">Close</button></div>
+    <p class="credits">
+      <span data-de="Für Räder und Reifen wurde das Modell">Wheels and tyres use the model</span>
+      <a href="https://sketchfab.com/3d-models/delorean-wheels-813336c9381a4772a8a1ed1e7c6fae42" target="_blank" rel="noopener">“DeLorean wheels”</a>
+      <span data-de="von Peter_D vereinfacht und angepasst">by Peter_D, simplified and fitted</span>
+      (<a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).
+      <span data-de="Umgebungen, Leder, Teppich, Asphalt und Beton stammen von">Environments, leather, carpet, asphalt and concrete come from</span>
+      <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> <span data-de="und">and</span>
+      <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a> (CC0).
+      <span data-de="Gelände, Luftbilder und Gebäude der Rennstrecke basieren auf bearbeiteten Daten von">The race uses edited terrain, aerial imagery and buildings from</span>
+      <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">Bayerische Vermessungsverwaltung – www.geodaten.bayern.de</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>)
+      <span data-de="sowie von">and</span> <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a> (CC BY 4.0).
+      <span data-de="Das Bergpanorama basiert auf dem">The distant mountains use the</span> Copernicus DEM,
+      © DLR e.V. 2010–2014 <span data-de="und">and</span> © Airbus Defence and Space GmbH 2014–2018,
+      <span data-de="bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. Alle Rechte vorbehalten.">provided under COPERNICUS by the European Union and ESA. All rights reserved.</span>
+    </p>
+    <button id="help-close" data-de="Schließen">Close</button>
   </div>
 </div>
 
-<div id="loader"><div class="w"><h1>DMC-12</h1><div class="bar"><i id="progress"></i></div><p id="load-msg">Loading body shell…</p></div></div>
-<div id="race-load" hidden role="status" aria-label="Loading the race"><div>
+<div id="loader"><div class="w"><h1>DMC-12</h1><div class="bar"><i id="progress"></i></div><p id="load-msg">DMC-12</p></div></div>
+<div id="race-load" hidden role="status" aria-label="Loading the race" data-label-de="Rennen wird geladen"><div>
   <svg viewBox="-12 -12 720 973" aria-hidden="true"><path d="M81 487L98 491L116 494L134 496L150 503L167 509L185 514L202 518L220 520L238 520L251 531L254 549L268 557L286 556L304 554L322 551L339 544L352 533L366 521L381 512L398 507L416 508L434 509L451 503L466 493L478 479L473 464L457 466L449 481L437 494L420 491L403 486L385 487L368 483L351 488L336 499L321 508L305 500L303 483L307 465L323 457L340 452L351 438L352 421L344 405L329 395L313 387L297 379L283 367L274 352L259 343L241 344L225 338L219 321L219 303L209 288L194 279L177 273L161 265L148 253L136 240L122 228L110 215L93 210L76 216L59 214L45 202L40 185L45 169L60 160L77 165L89 178L106 182L123 189L139 195L157 199L174 205L190 214L206 222L223 226L240 221L255 210L269 199L287 199L301 208L310 224L324 235L341 233L348 217L337 204L321 196L309 182L296 170L279 165L261 163L243 161L228 151L214 140L198 132L188 117L183 100L177 83L165 70L148 66L130 63L115 53L103 40L87 32L78 17L86 2L103 0L114 13L122 29L136 39L154 43L172 43L190 46L202 58L210 74L224 85L241 90L259 89L275 96L291 105L307 100L312 84L300 71L282 69L264 68L247 63L234 50L223 36L223 19L238 11L252 20L262 35L276 45L294 47L312 45L330 44L348 47L365 53L381 61L395 72L408 85L417 100L423 117L426 135L432 152L444 165L457 177L470 189L486 198L504 200L522 201L540 201L558 201L576 201L594 201L612 202L630 206L647 211L662 220L675 233L685 248L692 264L696 282L695 300L689 316L679 331L669 346L661 363L655 380L651 397L648 415L647 433L646 451L646 469L645 487L644 505L642 523L639 540L637 558L636 576L635 594L635 612L636 630L637 648L640 666L642 684L646 701L650 719L654 736L659 754L663 771L666 789L668 807L668 825L667 843L667 861L670 879L676 896L684 912L691 928L693 946L678 949L673 932L665 916L650 906L635 896L622 884L617 867L617 849L616 831L612 813L605 796L596 781L585 767L572 754L558 743L544 731L532 718L521 704L511 689L500 675L485 666L467 664L449 667L431 668L425 654L430 637L421 624L403 625L389 615L372 610L357 616L350 633L343 649L334 664L329 682L323 699L313 713L299 725L284 735L271 747L262 762L250 776L233 777L215 775L198 776L194 759L183 747L165 743L148 739L142 723L143 705L144 687L142 669L138 652L130 636L119 621L108 607L97 594L81 584L65 576L50 567L35 557L22 545L12 530L4 514L0 496L0 478L1 460L3 442L5 424L12 408L29 410L39 424L36 442L38 460L48 474L64 482Z"/><path pathLength="1" d="M81 487L98 491L116 494L134 496L150 503L167 509L185 514L202 518L220 520L238 520L251 531L254 549L268 557L286 556L304 554L322 551L339 544L352 533L366 521L381 512L398 507L416 508L434 509L451 503L466 493L478 479L473 464L457 466L449 481L437 494L420 491L403 486L385 487L368 483L351 488L336 499L321 508L305 500L303 483L307 465L323 457L340 452L351 438L352 421L344 405L329 395L313 387L297 379L283 367L274 352L259 343L241 344L225 338L219 321L219 303L209 288L194 279L177 273L161 265L148 253L136 240L122 228L110 215L93 210L76 216L59 214L45 202L40 185L45 169L60 160L77 165L89 178L106 182L123 189L139 195L157 199L174 205L190 214L206 222L223 226L240 221L255 210L269 199L287 199L301 208L310 224L324 235L341 233L348 217L337 204L321 196L309 182L296 170L279 165L261 163L243 161L228 151L214 140L198 132L188 117L183 100L177 83L165 70L148 66L130 63L115 53L103 40L87 32L78 17L86 2L103 0L114 13L122 29L136 39L154 43L172 43L190 46L202 58L210 74L224 85L241 90L259 89L275 96L291 105L307 100L312 84L300 71L282 69L264 68L247 63L234 50L223 36L223 19L238 11L252 20L262 35L276 45L294 47L312 45L330 44L348 47L365 53L381 61L395 72L408 85L417 100L423 117L426 135L432 152L444 165L457 177L470 189L486 198L504 200L522 201L540 201L558 201L576 201L594 201L612 202L630 206L647 211L662 220L675 233L685 248L692 264L696 282L695 300L689 316L679 331L669 346L661 363L655 380L651 397L648 415L647 433L646 451L646 469L645 487L644 505L642 523L639 540L637 558L636 576L635 594L635 612L636 630L637 648L640 666L642 684L646 701L650 719L654 736L659 754L663 771L666 789L668 807L668 825L667 843L667 861L670 879L676 896L684 912L691 928L693 946L678 949L673 932L665 916L650 906L635 896L622 884L617 867L617 849L616 831L612 813L605 796L596 781L585 767L572 754L558 743L544 731L532 718L521 704L511 689L500 675L485 666L467 664L449 667L431 668L425 654L430 637L421 624L403 625L389 615L372 610L357 616L350 633L343 649L334 664L329 682L323 699L313 713L299 725L284 735L271 747L262 762L250 776L233 777L215 775L198 776L194 759L183 747L165 743L148 739L142 723L143 705L144 687L142 669L138 652L130 636L119 621L108 607L97 594L81 584L65 576L50 567L35 557L22 545L12 530L4 514L0 496L0 478L1 460L3 442L5 424L12 408L29 410L39 424L36 442L38 460L48 474L64 482Z"/></svg>
-  <p id="race-load-msg">Loading the Jochstrasse</p><button type="button" id="race-load-close" hidden>Back to the car</button></div></div>
+  <p id="race-load-msg">Loading the Jochstrasse</p><button type="button" id="race-load-close" data-de="Zurück zum Auto" hidden>Back to the car</button></div></div>
 <div id="err" role="alert"></div>
 <div id="note" role="status" hidden></div>
 

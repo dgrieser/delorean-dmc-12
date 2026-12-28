@@ -1,120 +1,78 @@
-// Photo backdrop on a flat floor with upright surroundings. three's GroundedSkybox bends the floor up
-// into a sphere, so whatever stands on the ground (walls, posts, trees) is smeared across it. Here the
-// floor stays flat out to `radius`, and in front of that the picture stands upright from where the
-// photo's ground really ends: a distance per direction (env.json `ground`: [azimuth deg, metres,
-// degrees the top reaches above the horizon], measured on the panorama by tools/tex/prep_hdri.py).
-// The uprights face the photo's centre only, so an orbit camera that backs out behind one still sees
-// the car and the floor.
 import * as THREE from 'three';
 
-const RAD = Math.PI / 180;
-const wrap = a => ((a % 360) + 360) % 360;
+// The wet surface and the photograph share the same floor, even in free roam.
+const FLOOR_RADIUS = 17, EYE_MARGIN = 1.4;
+export const floorRadius = eye => Math.max(FLOOR_RADIUS, EYE_MARGIN * Math.hypot(eye.x, eye.z));
 
-// Where the ground ends at an azimuth: the straight line between the two measured corners either
-// side of it (in polar form 1/d is a mix of sines), so walls stay straight.
-export function groundEnd(P, az) {
-  const n = P.length;
-  let i = P.findIndex(p => p[0] > az);
-  if (i < 0) i = 0;
-  const a = P[(i - 1 + n) % n], b = P[i];
-  const span = wrap(b[0] - a[0]) || 360, u = wrap(az - a[0]);
-  if (span >= 120) return a[1] + (b[1] - a[1]) * u / span;
-  return Math.sin(span * RAD) / (Math.sin((span - u) * RAD) / a[1] + Math.sin(u * RAD) / b[1]);
-}
-
-// top of what stands there, degrees above the horizon (third number of a pair, 12 if it is missing)
-function topOf(P, az) {
-  let i = P.findIndex(p => p[0] > az);
-  if (i < 0) i = 0;
-  const a = P[(i - 1 + P.length) % P.length], b = P[i];
-  const t = wrap(az - a[0]) / (wrap(b[0] - a[0]) || 360);
-  return (a[2] ?? 12) + ((b[2] ?? 12) - (a[2] ?? 12)) * t;
-}
-
-export function groundedBackdrop(map, { height = 1.6, radius = 60, ground = null, offset = [0, 0] }) {
-  const COLS = 288, pos = [], look = [], idx = [];
-  const azOf = c => c / COLS * 360 - 180;
-  const end = az => (ground?.length ? Math.min(groundEnd(ground, az), radius) : radius);
-  const near = (a, b) => Math.min(end(a), end(b)) < radius * 0.97;
-  const jump = (a, b) => Math.max(end(a), end(b)) > 1.6 * Math.min(end(a), end(b));
-
-  // The photo cannot show what a near wall hides, but an orbit camera looks round its corner. There
-  // the background beside the corner goes on mirrored: `hidden` lists those corners.
-  const hidden = [];
-  for (let c = 0; ground && c < COLS; c++) {
-    const a = azOf(c), b = azOf(c + 1);
-    if (near(a, b) && jump(a, b)) hidden.push(end(a) < end(b) ? { at: b, side: -1 } : { at: a, side: 1 });
-  }
-  const behind = az => {
-    for (const h of hidden) {
-      const u = wrap((az - h.at) * h.side);                    // degrees into the hidden side
-      if (u < 45) return { az: h.at - h.side * u };
-    }
-    return null;
-  };
-
-  // one vertical strip per column: point(t, az) gives distance and height from the photo's centre and,
-  // where the picture comes from elsewhere, the distance and azimuth it is looked up at
-  const sheet = (rows, point, keep) => {
-    const base = pos.length / 3;
-    for (let c = 0; c <= COLS; c++) {
-      const az = azOf(c);
-      for (let r = 0; r <= rows; r++) {
-        const [d, y, l = d, la = az] = point(r / rows, az);
-        pos.push(d * Math.cos(az * RAD), y, d * Math.sin(az * RAD));
-        look.push(l * Math.cos(la * RAD), y, l * Math.sin(la * RAD));
-      }
-    }
-    for (let c = 0; c < COLS; c++) {
-      if (keep && !keep(azOf(c), azOf(c + 1))) continue;
-      for (let r = 0; r < rows; r++) {
-        const a = base + c * (rows + 1) + r, b = a + rows + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);                // front faces look at the centre
-      }
-    }
-  };
-  // upright at distance D up to `top` degrees above the horizon (the roof line or tree tops), then
-  // back out to the far dome, so that the sky over a near building does not move with it
-  const upright = (D, top, t) => {
-    const e0 = -Math.atan2(height, D), el = e0 + (Math.PI / 2 - e0) * t * (0.4 + 0.6 * t);
-    const wall = D / Math.max(Math.cos(el), 0.6);
-    const len = wall + (radius - wall) * THREE.MathUtils.smoothstep(el, top * RAD, (top + 14) * RAD);
-    return [len * Math.cos(el), len * Math.sin(el)];
-  };
-  // painter's order: floor, floor behind the uprights, far dome, uprights
-  sheet(12, (t, az) => [end(az) * t * t, -height]);
-  if (ground) {
-    sheet(8, (t, az) => {
-      const D = end(az), d = D + (radius - D) * t * t, h = behind(az);
-      return h ? [d, -height, d, h.az] : [d, -height, Math.max(2 * D - d, D * 0.4)];
-    }, near);
-  }
-  sheet(28, (t, az) => { const [d, y] = upright(radius, 0, t); return [d, y, d, behind(az)?.az ?? az]; });
-  if (ground) sheet(28, (t, az) => upright(end(az), topOf(ground, az), t), (a, b) => near(a, b) && !jump(a, b));
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('look', new THREE.Float32BufferAttribute(look, 3));
-  geo.setIndex(idx);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, depthWrite: false, fog: false }));
-  mesh.position.set(offset[0], height - 0.001, offset[1]);
+// A single ray per pixel hits the local ground or an upright panorama.
+// Keep the cylinder outside the eye even in free roam. Above the ground
+// the azimuth is independent of elevation, so posts and facades stay upright.
+// The box supplies world-space rays for the main camera and the mirrors.
+// The safe patch in each photograph is measured from the car to the
+// nearest obstacle. Fit that patch to the same 17 m floor in every scene.
+export function groundedBackdrop(map, { height = 1.6, radius = FLOOR_RADIUS, offset = [0, 0] }) {
+  map.wrapS = THREE.RepeatWrapping;
+  const mat = new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, depthWrite: false, fog: false });
+  mat.userData.eye = new THREE.Vector3(offset[0], height, offset[1]).divideScalar(radius);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
   mesh.frustumCulled = false;
+  mesh.raycast = () => {}; // the sky has no physical surface
   return mesh;
+}
+
+// The colour and temporal reprojection passes must see the same surface.
+const PROJECT = /* glsl */ `
+  vRay = position;
+  vec4 mvPosition = vec4( mat3( viewMatrix ) * position, 1.0 );
+  gl_Position = projectionMatrix * mvPosition;
+  gl_Position.z = gl_Position.w;
+`;
+const INTERSECT = /* glsl */ `
+  vec3 ray = normalize( vRay );
+  float radius = max( ${FLOOR_RADIUS.toFixed(1)}, ${EYE_MARGIN} * length( cameraPosition.xz ) );
+  // Positive root of |cameraPosition.xz + t * ray.xz|^2 = radius^2.
+  float b = dot( ray.xz, cameraPosition.xz );
+  float a = max( 1e-8, dot( ray.xz, ray.xz ) );
+  float wall = ( sqrt( b*b + a * ( radius*radius - dot(cameraPosition.xz,cameraPosition.xz) ) ) - b ) / a;
+  float floorDist = max( cameraPosition.y, 0.001 ) / max( -ray.y, 1e-7 );
+  float dist = min( wall, floorDist );
+`;
+
+// Temporal history needs positive view depth, not the length of an oblique ray.
+// Keep the zenith finite in the half-float target.
+export function backdropDistance() {
+  return new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
+    vertexShader: `varying vec3 vRay; void main() { ${PROJECT} }`,
+    fragmentShader: `varying vec3 vRay; void main() {
+      ${INTERSECT}
+      float z = - ( mat3( viewMatrix ) * ray ).z * dist;
+      gl_FragColor = vec4( min( z, 65000.0 ), 0.0, 0.0, 1.0 );
+    }`,
+  });
 }
 
 // The panorama is looked up by direction per pixel (interpolated uvs swim on the big floor triangles),
 // and the 'soft' curve is undone: prep_hdri.py stores x / (1 + x) so that the sun and the lamps
 // survive 8 bits.
 // Near the car a close camera sees far more of the floor than the photo resolved: the grain of a real
-// asphalt photograph (`detail`, 1 / uDetail metres a tile, as a ratio to its own mean) carries on.
+// asphalt photograph (`detail`, 2 metres a tile, as a ratio to its own mean) carries on.
 export function backdropShader(mat, curve, detail = null) {
   mat.onBeforeCompile = sh => {
     if (detail) sh.uniforms.tDetail = { value: detail };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 look; varying vec3 vBgDir; varying vec3 vBgPos;')
+    sh.uniforms.uPhotoEye = { value: mat.userData.eye };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRay;')
       .replace('#include <uv_vertex>', 'vMapUv = vec2( 0.0 );')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBgDir = look; vBgPos = ( modelMatrix * vec4( position, 1.0 ) ).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vBgDir; varying vec3 vBgPos; ${detail ? 'uniform sampler2D tDetail;' : ''}`)
+      .replace('#include <project_vertex>', PROJECT);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vRay;
+        uniform vec3 uPhotoEye;
+        ${detail ? 'uniform sampler2D tDetail;' : ''}`)
       .replace('#include <map_fragment>', `
+        ${INTERSECT}
+        vec3 photo = uPhotoEye * radius;
+        vec3 vBgPos = cameraPosition + ray * dist;
+        vec3 vBgDir = vBgPos - photo;
         vec3 bd = normalize( vBgDir );
         vec2 buv = vec2( atan( bd.z, bd.x ) * 0.15915494 + 0.5, asin( clamp( bd.y, -1.0, 1.0 ) ) * 0.31830989 + 0.5 );
         // u jumps from 1 to 0 at the seam: unwrap the derivatives or it picks the smallest mip there
@@ -125,7 +83,7 @@ export function backdropShader(mat, curve, detail = null) {
         ${detail ? `if ( vBgPos.y < 0.004 ) {
           vec2 duv = vBgPos.xz * 0.5;
           float grain = texture2D( tDetail, duv ).g / max( textureLod( tDetail, duv, 12.0 ).g, 0.01 );
-          bg *= mix( 1.0, grain, 0.85 * smoothstep( 14.0, 5.0, length( vBgPos - cameraPosition ) ) );
+          bg *= mix( 1.0, grain, 0.85 * ( 1.0 - smoothstep( 5.0, 18.0, dist ) ) );
         }` : ''}
         diffuseColor.rgb *= bg;`);
   };

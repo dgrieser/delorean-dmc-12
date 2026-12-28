@@ -549,8 +549,8 @@ export function glare(lamps) {
 }
 
 // ---- photo backdrop -------------------------------------------------------------------------------
-// The night scenes stand on a photograph (groundproj.js: a flat floor and upright walls at their
-// real distances). Its own paving and walls are what the car's lamps light up, so the photo doubles
+// The night scenes use a photograph on a flat floor and an upright cylinder (groundproj.js).
+// Its own paving and walls are what the car's lamps light up, so the photo doubles
 // as the albedo: detail relative to its blurred self, times a typical street grey. A little gloss
 // draws the lamps' reflections across the ground towards the camera, more so when it is wet.
 // `top`: elevation in degrees of what stands ahead of the car (a parapet, a wall); the sky above it

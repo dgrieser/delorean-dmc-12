@@ -1,3 +1,4 @@
+import { tr } from '../language.js';
 // Race input: keyboard, gamepad and touch, whichever was used last. read() is called once per step.
 import { options, live, useDevice, calm, pressed } from './options.js';
 import { TouchControls } from './touch.js';
@@ -40,12 +41,12 @@ export class RaceInput {
     const away = () => { if (!this.on) return; this.release(); this.hits.add('pause!'); };
     addEventListener('blur', away);
     document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
-    addEventListener('gamepadconnected', e => { if (this.on) live.say('Gamepad connected'); this.pad.index = e.gamepad.index; this.pad.fresh = true; });
+    addEventListener('gamepadconnected', e => { if (this.on) live.say(tr('Gamepad connected', 'Gamepad verbunden')); this.pad.index = e.gamepad.index; this.pad.fresh = true; });
     addEventListener('gamepaddisconnected', e => {
       if (e.gamepad.index !== this.pad.index) return;
       this.pad.index = -1; this.pad.now.fill(0); this.pad.was.fill(0);
       if (!this.on || live.device !== 'pad') return;
-      away(); live.say('Gamepad disconnected');
+      away(); live.say(tr('Gamepad disconnected', 'Gamepad getrennt'));
       useDevice(navigator.maxTouchPoints ? 'touch' : 'keys');
     });
   }

@@ -1,10 +1,13 @@
 // Control rack + keyboard bindings. Smooths pedal inputs, auto-clutch, hold-to-crank key.
+import { tr, changeLanguage } from './language.js';
+import { buildRack, translateGarage } from './rack.js';
 import { initPanel } from './panel.js';
 import { Car } from './car.js';
 import { bindControls3D, makeTip } from './controls.js';
 import { stepDial, tune } from './fm.js';
 
 export function bindUI(ctx) {
+  buildRack();
   const { car, sim, lamps, audio, rig, env, state, controls } = ctx;
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
@@ -21,11 +24,14 @@ export function bindUI(ctx) {
   const group = (name, val, attr) => $$(`[data-group="${name}"] [data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(val))));
 
   function refresh() {
+    $('#rack').classList.toggle('seated', rig.mode === 'driver' || rig.mode === 'passenger');
     group('cam', rig.mode, 'cam');
     $('#free-touch-help').hidden = rig.mode !== 'free' || !navigator.maxTouchPoints;
-    $('#cam-name').textContent = { orbit: 'Orbit', free: 'Free roam', driver: 'Driver seat', passenger: 'Passenger seat', cinematic: 'Cinematic' }[rig.mode];
+    $('#cam-name').textContent = { orbit: 'Orbit', free: tr('Free roam','Freie Kamera'), driver: tr('Driver seat','Fahrersitz'), passenger: tr('Passenger seat','Beifahrersitz'), cinematic: tr('Cinematic','Kino') }[rig.mode];
     group('env', state.env, 'env');
-    group('trim', state.trim, 'trim');
+    const grey = state.trim === 'grey';
+    $('#trim').setAttribute('aria-checked', String(grey));
+    $('#trim b').textContent = grey ? tr('Grey', 'Grau') : tr('Black', 'Schwarz');
     group('rain', state.rain, 'rain');
     group('ign', sim.ignition, 'ign');
     group('gear', sim.gear, 'gear');
@@ -45,14 +51,14 @@ export function bindUI(ctx) {
     press('#defrost', controls.defrost);
     press('[data-flap="glove"]', controls.open.glove);
     press('[data-flap="visor"]', controls.open.visorL && controls.open.visorR);
-    $('#mhz').textContent = state.radio.mhz.toFixed(1);
+    $('#mhz').textContent = state.radio.mhz.toFixed(1).replace('.', tr('.', ','));
   }
 
   // ---- actions
   // like the toll windows: a tap on the control also turns the key far enough
   // see the key turn. `eyes`: the driver is looking at some other control, or at the key already
   const look = (s, eyes) => { if (rig.mode === 'driver' && (!eyes || rig.leaning.time > 0)) rig.lean(s); };
-  const wiperPower = () => { if (!sim.electrics) { A.ign(2, true); flashNote('Ignition switched on for the wipers'); } };
+  const wiperPower = () => { if (!sim.electrics) { A.ign(2, true); flashNote(tr('Ignition switched on for the wipers', 'Zündung für die Scheibenwischer eingeschaltet')); } };
   const A = {
     cam: m => { rig.setMode(m); refresh(); },
     panel: k => { if (k.startsWith('door') && controls.locked && car.panels[k].latched) A.lock(); car.panels[k].toggle(); refresh(); },
@@ -72,7 +78,7 @@ export function bindUI(ctx) {
       const t = car.toll[k]; if (!t) return;
       if (!sim.accessory) {
         A.ign(2, true);
-        flashNote('Ignition switched on for toll windows');
+        flashNote(tr('Ignition switched on for toll windows', 'Zündung für die Fensterheber eingeschaltet'));
       }
       car.setToll(k, t.target < 0.5);
       audio.switchClick(); refresh();
@@ -95,7 +101,7 @@ export function bindUI(ctx) {
     turnTo: d => {
       lamps.state.turn = d; turned = 0;
       if (lamps.state.turn && !sim.electrics && !lamps.state.hazard)
-        flashNote('Indicators need ignition On. Hazards work with ignition off.');
+        flashNote(tr('Indicators need ignition On. Hazards work with ignition off.', 'Die Blinker brauchen Zündung. Das Warnblinklicht funktioniert auch ohne.'));
       audio.stalk(); refresh();
     },
     hazard: () => { lamps.state.hazard = !lamps.state.hazard; audio.switchClick(); refresh(); },
@@ -113,11 +119,11 @@ export function bindUI(ctx) {
     },
     fan: v => {
       if (+v && !controls.hvac.mode) controls.hvac.mode = 4;                 // the blower rests while the mode knob is off
-      A.hvac('fan', +v); if (+v && !sim.accessory) flashNote('The blower needs ignition Acc or On'); refresh();
+      A.hvac('fan', +v); if (+v && !sim.accessory) flashNote(tr('The blower needs ignition Acc or On', 'Für das Gebläse Zündung auf Acc oder Ein stellen')); refresh();
     },
     defrost: () => {
       controls.defrost = !controls.defrost;
-      if (controls.defrost && !sim.accessory) flashNote('Rear window heating needs ignition Acc or On');
+      if (controls.defrost && !sim.accessory) flashNote(tr('Rear window heating needs ignition Acc or On', 'Für die Heckscheibenheizung Zündung auf Acc oder Ein stellen'));
       audio.switchClick(); refresh();
     },
     flap: k => {
@@ -138,13 +144,12 @@ export function bindUI(ctx) {
       tune(R, k, v);
       if (k === 'power' || k === 'scan') {
         if (R.on && !sim.ignition) A.ign(1, true);
-        if (R.on && !state.sound && !audio.ctx) A.sound();
         audio.hit('power', 0.28, R.on ? 1 : 0.88);
       } else if (k === 'tune') audio.click(0.12, 2100);
       refresh();
     },
     race: () => startRace(),
-    sound: async () => { await ctx.toggleSound(!state.sound); refresh(); },
+    sound: () => { const pending = ctx.toggleSound(!state.sound); refresh(); return pending; },
     shot: s => {
       const V = (x, y, z) => ({ x, y, z });
       const shots = {
@@ -164,7 +169,7 @@ export function bindUI(ctx) {
   const release = () => { for (const k in keys) keys[k] = false; kDown = false; for (const k in held) held[k] = false; controls.horn = false; car.wipers.wash(false); };
   async function startRace() {
     if (state.drive) return;
-    release(); $('#help').hidden = true;
+    release(); setHelp(false);
     $('#race').disabled = true;
     try { await ctx.setDrive(true); } catch (e) { console.warn('race:', e); } finally { $('#race').disabled = false; refresh(); }
   }
@@ -173,9 +178,19 @@ export function bindUI(ctx) {
     const box = $('#race-load');
     audio.setLoading(!error && p < 1);
     box.hidden = !error && p >= 1; $('#race-load-close').hidden = !error;
-    if (error) { $('#race-load-msg').textContent = 'The course could not be loaded. Check the connection and try again.'; $('#race-load-close').focus(); return; }
-    box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = `Loading the Jochstrasse, ${Math.round(p * 100)} %`;
+    if (error) { $('#race-load-msg').textContent = tr('The course could not be loaded. Check the connection and try again.', 'Strecke konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.'); $('#race-load-close').focus(); return; }
+    box.style.setProperty('--p', p.toFixed(3)); $('#race-load-msg').textContent = `${tr('Loading the Jochstrasse', 'Jochstraße wird geladen')}, ${Math.round(p * 100)} %`;
   };
+
+  let returnFocus;
+  function setHelp(show) {
+    if (show === !$('#help').hidden) return;
+    if (show) returnFocus = document.activeElement;
+    $('#garage').inert = show;
+    $('#help').hidden = !show;
+    if (show) $('#help-title').focus();
+    else returnFocus?.focus({ preventScroll: true });
+  }
 
   // ---- buttons
   document.addEventListener('click', e => {
@@ -196,7 +211,7 @@ export function bindUI(ctx) {
     else if (b.id === 'scan') A.radio('scan');
     else if (b.id === 'defrost') A.defrost();
     else if (d.env) A.env(d.env);
-    else if (d.trim) A.trim(d.trim);
+    else if (b.id === 'trim') A.trim(state.trim === 'black' ? 'grey' : 'black');
     else if (d.rain !== undefined) A.rain(d.rain);
     else if (d.shot) A.shot(d.shot);
     else if (b.id === 'turnL') A.turn(-1);
@@ -206,24 +221,27 @@ export function bindUI(ctx) {
     else if (b.id === 'race') A.race();
     else if (b.id === 'race-load-close') $('#race-load').hidden = true;
     else if (b.id === 'snd') A.sound();
-    else if (b.id === 'help-btn') $('#help').hidden = false;
-    else if (b.id === 'help-close') $('#help').hidden = true;
-    else if (b.id === 'ui-toggle') {
-      const hidden = document.body.classList.toggle('ui-hidden');
-      b.textContent = hidden ? 'Show UI' : 'Hide UI';
-      b.setAttribute('aria-expanded', String(!hidden));
-      if (hidden) {
-        savedPanelHeight = panel.height;
-        panel.fold();
-        $('#help').hidden = true;
-      } else if (panel.folded) panel.set(savedPanelHeight);
+    else if (b.id === 'lang') {
+      changeLanguage(); translateGarage(); refresh(); hudT = 0; ui.hud();
+      $('#note').hidden = true; $('#tip').hidden = true;
+    }
+    else if (b.id === 'help-btn') setHelp(true);
+    else if (b.id === 'help-close') setHelp(false);
+    else if (b.id === 'ui-toggle' || b.id === 'ui-show') {
+      const hidden = b.id === 'ui-toggle';
+      document.body.classList.toggle('ui-hidden', hidden);
+      $('#ui-toggle').setAttribute('aria-expanded', String(!hidden));
+      if (!hidden) panel.resize();
+      $(hidden ? '#ui-show' : '#ui-toggle').focus({ preventScroll: true });
     }
   });
   const panel = initPanel($('#rack'), $('#grip'));
-  let savedPanelHeight = panel.height;
-  function toggleRack() { panel.toggle(); }
-  $('#help').addEventListener('click', e => { if (e.target.id === 'help') $('#help').hidden = true; });
-  // hold buttons (pointer)
+  function toggleRack() {
+    if (document.body.classList.contains('ui-hidden')) $('#ui-show').click();
+    else panel.toggle();
+  }
+  $('#help').addEventListener('click', e => { if (e.target.id === 'help') setHelp(false); });
+  // Hold buttons respond to a pointer or a held activation key.
   const holdMap = { throttle: '#throttle', brake: '#brake', flash: '#flash', horn: '#horn', wash: '#wash', start: '[data-ign="3"]' };
   for (const [k, sel] of Object.entries(holdMap)) {
     const b = $(sel);
@@ -232,11 +250,14 @@ export function bindUI(ctx) {
     const off = () => { if (!held[k]) return; if (k === 'wash') A.wash(false); held[k] = false; b.classList.remove('active'); if (k === 'start') startKey(false); if (k === 'horn') A.horn(false); };
     b.addEventListener('pointerdown', on);
     b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
+    b.addEventListener('keydown', e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) on(e); });
+    b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') off(); });
+    b.addEventListener('blur', off);
   }
   function startKey(on, eyes, quiet) {
     if (on) { if (sim.ignition < 2) { sim.setIgnition(2); } audio.key(); sim.setIgnition(3); look(3, eyes); }
     else if (sim.ignition === 3) {
-      if (!sim.running && !quiet) flashNote('Hold Start until the engine runs');
+      if (!sim.running && !quiet) flashNote(tr('Hold Start until the engine runs', 'Start gedrückt halten, bis der Motor läuft'));
       sim.setIgnition(2);
     }
     refresh();
@@ -252,6 +273,12 @@ export function bindUI(ctx) {
       A.radio(e.shiftKey ? 'scan' : 'power'); return;
     }
     if (state.drive || e.target.closest?.('input,select,textarea')) return;      // the race has its own keys
+    if (e.key === '?') { if (!e.repeat) setHelp($('#help').hidden); return; }
+    if (!$('#help').hidden) {
+      if (e.code === 'Escape') setHelp(false);
+      return;
+    }
+    if (e.code === 'Space' && e.target.closest?.('button')) return;
     if (e.repeat && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { keys[e.code] = true; return; }
     keys[e.code] = true;
     const free = rig.mode === 'free';
@@ -294,10 +321,12 @@ export function bindUI(ctx) {
         if (e.shiftKey) { A.rain({ 0: 0.5, 0.5: 1 }[state.rain] ?? 0); break; }
         A.env(SCENES[(SCENES.indexOf(state.env) + 1) % SCENES.length]); break;
       case 'KeyM': A.sound(); break;
-      case 'Tab': e.preventDefault(); toggleRack(); break;
-      case 'Escape': $('#help').hidden = true; break;
+      case 'Tab':
+        if (!e.shiftKey && !e.target.closest?.('#rack, #ui-show')) {
+          e.preventDefault(); toggleRack(); $('#grip').focus({ preventScroll: true });
+        }
+        break;
       case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight': e.preventDefault(); break;
-      default: if (e.key === '?') $('#help').hidden = !$('#help').hidden;
     }
     if (free && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) e.preventDefault();
   });
@@ -315,14 +344,14 @@ export function bindUI(ctx) {
 
   // ---- per-frame input integration
   ui.dial = dt => {
-    if (sim.accessory && stepDial(state.radio, dt)) $('#mhz').textContent = state.radio.mhz.toFixed(1);
+    if (sim.accessory && stepDial(state.radio, dt)) $('#mhz').textContent = state.radio.mhz.toFixed(1).replace('.', tr('.', ','));
   };
   ui.input = dt => {
     if (kDown) { keyHold += dt; if (keyHold > 0.35 && sim.ignition === 2 && !sim.running) startKey(true); }
     const thr = held.throttle || keys.ArrowUp;
     const brk = held.brake || keys.ArrowDown || (keys.Space && rig.mode !== 'free');
     if (thr && !thrWas) {
-      if (sim.running && sim.gear !== 'N' && sim.handbrake > 0.5) flashNote('Handbrake is on');
+      if (sim.running && sim.gear !== 'N' && sim.handbrake > 0.5) flashNote(tr('Handbrake is on', 'Handbremse angezogen'));
     }
     thrWas = thr;
     sim.throttle += ((thr ? 1 : 0) - sim.throttle) * Math.min(1, dt * (thr ? 5 : 9));
@@ -350,26 +379,15 @@ export function bindUI(ctx) {
   };
   ui.steer = 0;
 
-  // ---- HUD
+  // ---- Switch illumination and engine state
   let hudT = 0, lastEng = '';
   ui.hud = () => {
     const now = performance.now();
     if (now - hudT < 100) return;
     hudT = now;
-    const on = sim.electrics;
-    $('#h-speed').textContent = Math.round(sim.speedMph) + '';
-    $('#h-rpm').textContent = Math.round(sim.rpm / 10) * 10 + '';
-    $('#h-gear').textContent = sim.gear;
-    const eng = { off: 'Off', cranking: 'Cranking', running: 'Running', stalling: 'Stopping' }[sim.engine];
-    $('#h-eng').textContent = eng;
-    $('#h-temp').textContent = on ? Math.round(sim.coolantF) + ' °F' : '–';
-    $('#h-oil').textContent = on ? Math.round(sim.oilPsi) + ' psi' : '–';
-    $('#h-volt').textContent = on ? sim.volts.toFixed(1) + ' V' : '–';
-    $('#h-fuel').textContent = on ? Math.round(sim.fuel * 100) + ' %' : '–';
-    $('#h-oil').classList.toggle('warn', on && sim.oil < 0.35);
-    const es = sim.engine === 'running' ? `idle ${Math.round(sim.idleTarget())} rpm` : sim.engine === 'cranking' ? 'cranking…' : 'engine off';
+    const es = sim.engine === 'running' ? tr('Running', 'Motor läuft') :
+      sim.engine === 'cranking' ? tr('Cranking…', 'Startet…') : tr('Engine off', 'Motor aus');
     if (es !== lastEng) { $('#eng-state').textContent = es; lastEng = es; }
-    if (sim.engine === 'off' && sim.ignition === 3) {}
     // flasher feedback on the turn buttons
     $('#turnL').classList.toggle('blink', lamps.flasher.on && (lamps.state.turn < 0 || lamps.state.hazard));
     $('#turnR').classList.toggle('blink', lamps.flasher.on && (lamps.state.turn > 0 || lamps.state.hazard));
@@ -379,6 +397,6 @@ export function bindUI(ctx) {
   ui.refresh = refresh;
   ui.actions = A;
   ui.controls3d = bindControls3D(controls, { camera: rig.camera, dom: rig.dom, rig, actions: A, ui, held, tip: makeTip($('#tip')) });
-  refresh();
+  refresh(); ui.hud();
   return ui;
 }

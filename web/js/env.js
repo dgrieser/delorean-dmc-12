@@ -25,20 +25,20 @@ export const PRESETS = {
             ground: { kind: 'studio', color: [0.78, 0.78, 0.78], rough: 0.55, refl: 0.8, blur: 0.12, env: 1.0 }, bg: { color: [0.45, 0.45, 0.46] }, cabinExposure: 1.5,
             grade: { exposure: 2.15, contrast: 1.72, bloom: 0.035 } },
   day: { hdr: 'day.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 1.0, shadowRadius: 26,
-         backdrop: { jpg: 'day_bg', radius: 60 }, cabinGain: 1.5,
+         backdrop: { jpg: 'day_bg', radius: 17 }, cabinGain: 1.5,
          ground: { kind: 'asphalt', color: [0.62, 0.60, 0.58], rough: 0.92, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.6,
          grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.035 } },
   sunset: { hdr: 'sunset.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 0.95, keySpec: 0.8, shadowRadius: 30,
          metaOverride: { keyIrradiance: [11.7, 8.2, 4.3] },     // the camera's white balance takes some of the orange out
-         backdrop: { jpg: 'sunset_bg', radius: 60 }, cabinGain: 1.5,
+         backdrop: { jpg: 'sunset_bg', radius: 12 }, cabinGain: 1.5,
          ground: { kind: 'asphalt', color: [0.52, 0.50, 0.48], rough: 0.9, refl: 0.0, env: 0.8 }, bg: { intensity: 1, blur: 0 }, fog: [70, 480], cabinExposure: 1.7,
          grade: { exposure: 1.7, contrast: 1.4, sat: 1.2, bloom: 0.06 } },
   dusk: { night: true, hdr: 'dusk.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 1.0, keyScale: 0.8, shadowRadius: 40,
-           backdrop: { jpg: 'dusk_bg', radius: 60 }, cabinGain: 1.6,
+           backdrop: { jpg: 'dusk_bg', radius: 6.6 }, cabinGain: 1.6,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.0, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
   night: { night: true, hdr: 'night.hdr', maxDistance: 12, exposure: 1.0, envIntensity: 0.72, keyScale: 2.2, shadowRadius: 40,
-           backdrop: { jpg: 'night_bg', radius: 60, lampTop: -0.2 }, cabinGain: 3.2,
+           backdrop: { jpg: 'night_bg', radius: 7.4, lampTop: -0.2 }, cabinGain: 3.2,
            ground: { kind: 'asphalt', color: [0.34, 0.34, 0.35], rough: 0.55, refl: 0.0, env: 1.0 }, bg: { intensity: 1, blur: 0 }, fog: [40, 380], keySpec: 0.45, cabinExposure: 1.5,
            grade: { exposure: 1.3, contrast: 1.5, sat: 1.15, bloom: 0.075 } },
 };
@@ -304,7 +304,7 @@ export class Environment {
     if (this.skybox) { this.group.remove(this.skybox); this.skybox.geometry.dispose(); this.skybox.material.dispose(); this.skybox = null; }
     if (projected) {
       const B = P.backdrop, M = this.metaCache?.[this.current] || {};
-      this.skybox = groundedBackdrop(this.bgTex, { height: M.height ?? 1.6, radius: B.radius, ground: M.ground, offset: M.offset });
+      this.skybox = groundedBackdrop(this.bgTex, { height: M.height ?? 1.6, radius: B.radius, offset: M.offset });
       backdropShader(this.skybox.material, M.backdropCurve, this.asphalt.map);
       if (P.night) litBackdrop(this.skybox.material, { curve: M.backdropCurve, top: B.lampTop });
       // the jpeg holds a scaled, compressed radiance: undo it so exposure and grading match the car

@@ -10,6 +10,7 @@
 //   hazards       its twin on the right; handbrake: beside the door sill, not on the tunnel
 //   gear lever    R | 1 2 | 3 4 | 5 planes from left to right; lift it over the stop into reverse
 import * as THREE from 'three';
+import { tr } from './language.js';
 import { Car } from './car.js';
 
 const DEG = Math.PI / 180;
@@ -223,53 +224,82 @@ export function bindControls3D(controls, { camera, dom, rig, actions: A, ui, hel
 
   // label: what the part is and how the driver uses it. tap / notch(dx, dy) / hold(on, point) / turn
   const DEF = {
-    stalkL: { label: () => 'Left stalk · up/down: indicators, tap: main beam, push tip in: horn',
+    stalkL: { label: () => tr('Left stalk · up/down: indicators, tap: main beam, push tip in: horn',
+      `Linker Hebel · zum Blinken auf oder ab bewegen, für Fernlicht tippen, zum Hupen das Ende drücken`),
       tap: () => (L.headlights >= 2 ? A.lights(L.headlights === 3 ? 2 : 3) : A.flash()),
       notch: (x, y) => { if (y) { const t = Math.max(-1, Math.min(1, L.turn + y)); if (t !== L.turn) A.turnTo(t); } else if (x > 0) A.horn(true); }, end: () => A.horn(false) },
-    stalkR: { label: () => `Right stalk · wipers ${W.mode === 'int' ? 'delayed' : W.mode} · up: slow, fast, down: delayed, push tip in: washer`,
+    stalkR: { label: () => tr(`Right stalk · wipers ${W.mode === 'int' ? 'delayed' : W.mode} · up: slow, fast, down: delayed, push tip in: washer`,
+      `Rechter Hebel · Wischer ${{off:'aus',int:'Intervall',low:'langsam',high:'schnell'}[W.mode]} · hoch für langsam oder schnell, runter für Intervall, Ende für Waschanlage drücken`),
       tap: () => A.wipe(next(['off', 'low', 'high'], W.mode === 'int' ? 'high' : W.mode)),
       notch: (x, y) => { if (y) A.wipe(step(WIPE, W.mode, y)); else if (x < 0) A.wash(true); }, end: () => A.wash(false) },
     // Off, Acc, On with one tap each; held at On it cranks, a short tap there turns it back
-    key: { label: () => `Ignition key · ${IGNITION[sim.ignition]}${sim.running ? ' · tap: engine off' : sim.ignition >= 2 ? ' · hold: start, tap: off' : ' · tap: turn'}`, hold: (on, _, ms) => {
+    key: { label: () => tr(`Ignition key · ${IGNITION[sim.ignition]}${sim.running ? ' · tap: engine off' : sim.ignition >= 2 ? ' · hold: start, tap: off' : ' · tap: turn'}`,
+      `Zündschlüssel · ${['Schlüssel steckt','Zubehör','Zündung ein','Start'][sim.ignition]}${sim.running ? ' · zum Abstellen tippen' : sim.ignition >= 2 ? ' · zum Starten halten, zum Ausschalten tippen' : ' · zum Drehen tippen'}`), hold: (on, _, ms) => {
       if (!on) { const back = sim.ignition === 3 && !sim.running && ms < 300; A.start(false, true, back); if (back) A.ign(0, true); return; }
       if (sim.running) A.ign(0, true); else if (sim.ignition >= 2) A.start(true, true); else A.ign(sim.ignition + 1, true); } },
-    lights: { label: () => `Light switch · ${['off', 'parking lamps', 'headlamps', 'headlamps, main beam'][L.headlights]} · push`, tap: () => A.lights(L.headlights >= 2 ? 0 : L.headlights + 1) },
-    hazard: { label: () => `Hazard warning · ${L.hazard ? 'on' : 'off'} · push`, tap: () => A.hazard() },
-    dimmer: { label: () => `Instrument lighting · ${pct(L.dimmer)} · turn`, tap: () => A.dimmer(L.dimmer > 0.9 ? 0.2 : L.dimmer + 0.2), turn: d => A.dimmer(L.dimmer + d / 180) },
-    hvacMode: { label: () => `Air distribution · ${HVAC_MODES[controls.hvac.mode]} · turn`, tap: () => A.hvac('mode', (controls.hvac.mode + 1) % 7), detent: d => A.hvac('mode', controls.hvac.mode + d) },
-    hvacFan: { label: () => `Fan · ${controls.hvac.fan} · turn`, tap: () => A.hvac('fan', (controls.hvac.fan + 1) % 5), detent: d => A.hvac('fan', controls.hvac.fan + d) },
-    hvacTemp: { label: () => `Temperature · ${controls.hvac.temp < 0.4 ? 'warm' : controls.hvac.temp > 0.6 ? 'cool' : 'middle'} · turn`, tap: () => A.hvac('temp', controls.hvac.temp > 0.95 ? 0 : controls.hvac.temp + 0.25), turn: d => A.hvac('temp', controls.hvac.temp + d / 225) },
-    defrost: { label: () => `Heated rear window · ${controls.defrost ? 'on' : 'off'} · press`, tap: () => A.defrost() },
-    mirrorStick: { label: () => `Door mirrors · ${controls.mirrorSide === 'L' ? 'left' : 'right'} · drag to aim, tap to change side`,
+    lights: { label: () => tr(`Light switch · ${['off', 'parking lamps', 'headlamps', 'headlamps, main beam'][L.headlights]} · push`,
+      `Lichtschalter · ${['aus','Standlicht','Abblendlicht','Fernlicht'][L.headlights]} · drücken`), tap: () => A.lights(L.headlights >= 2 ? 0 : L.headlights + 1) },
+    hazard: { label: () => tr(`Hazard warning · ${L.hazard ? 'on' : 'off'} · push`,
+      `Warnblinker · ${L.hazard ? 'an' : 'aus'} · drücken`), tap: () => A.hazard() },
+    dimmer: { label: () => tr(`Instrument lighting · ${pct(L.dimmer)} · turn`,
+      `Instrumentenbeleuchtung · ${pct(L.dimmer)} · drehen`), tap: () => A.dimmer(L.dimmer > 0.9 ? 0.2 : L.dimmer + 0.2), turn: d => A.dimmer(L.dimmer + d / 180) },
+    hvacMode: { label: () => tr(`Air distribution · ${HVAC_MODES[controls.hvac.mode]} · turn`,
+      `Luftverteilung · ${['Aus','Max. Klima','Klima','Kopf und Fußraum','Lüftung','Heizung','Scheibe'][controls.hvac.mode]} · drehen`), tap: () => A.hvac('mode', (controls.hvac.mode + 1) % 7), detent: d => A.hvac('mode', controls.hvac.mode + d) },
+    hvacFan: { label: () => tr(`Fan · ${controls.hvac.fan} · turn`,
+      `Gebläse · ${controls.hvac.fan} · drehen`), tap: () => A.hvac('fan', (controls.hvac.fan + 1) % 5), detent: d => A.hvac('fan', controls.hvac.fan + d) },
+    hvacTemp: { label: () => tr(`Temperature · ${controls.hvac.temp < 0.4 ? 'warm' : controls.hvac.temp > 0.6 ? 'cool' : 'middle'} · turn`,
+      `Temperatur · ${controls.hvac.temp < .4 ? 'warm' : controls.hvac.temp > .6 ? 'kühl' : 'Mitte'} · drehen`), tap: () => A.hvac('temp', controls.hvac.temp > 0.95 ? 0 : controls.hvac.temp + 0.25), turn: d => A.hvac('temp', controls.hvac.temp + d / 225) },
+    defrost: { label: () => tr(`Heated rear window · ${controls.defrost ? 'on' : 'off'} · press`,
+      `Heckscheibenheizung · ${controls.defrost ? 'an' : 'aus'} · drücken`), tap: () => A.defrost() },
+    mirrorStick: { label: () => tr(`Door mirrors · ${controls.mirrorSide === 'L' ? 'left' : 'right'} · drag to aim, tap to change side`,
+      `Außenspiegel · ${controls.mirrorSide === 'L' ? 'links' : 'rechts'} · zum Einstellen ziehen, zum Wechseln tippen`),
       tap: () => { controls.mirrorSide = controls.mirrorSide === 'L' ? 'R' : 'L'; A.click(); },
       drag: (dx, dy) => { A.tiltMirror(controls.mirrorSide, dx, dy); controls.set('mirrorStick', 'x', Math.max(-0.11, Math.min(0.11, dx * 0.03))); controls.set('mirrorStick', 'z', Math.max(-0.11, Math.min(0.11, dy * 0.03))); },
       end: () => { controls.set('mirrorStick', 'x', 0); controls.set('mirrorStick', 'z', 0); } },
-    mirror: { label: () => 'Rear-view mirror · drag to aim, tap to dip', drag: (dx, dy) => A.tiltMirror('M', dx, dy), tap: () => A.dipMirror() },
-    lighter: { label: () => 'Cigar lighter · push in, it pops out when hot', tap: () => { if (!controls.lighter) controls.lighter = 12; A.click(); } },
-    ashtray: { label: () => 'Ashtray · slide', tap: () => A.flap('ashtray') },
-    glove: { label: () => 'Glovebox · open or shut', tap: () => A.flap('glove') },
-    visorL: { label: () => 'Sun visor · fold', tap: () => A.flap('visorL') },
-    visorR: { label: () => 'Sun visor · fold', tap: () => A.flap('visorR') },
-    dome: { label: () => `Interior lamp · ${{ on: 'on', off: 'off', door: 'with the doors' }[L.interior]} · rock`, tap: () => A.cabin(next(['door', 'on', 'off'], L.interior)) },
-    trip: { label: () => 'Trip meter · push to reset', tap: () => { sim.trip = 0; controls.pulse('trip', 'push', [-0.004, 0.16]); A.click(); } },
-    handbrake: { label: () => `Handbrake · ${sim.handbrake > 0.5 ? 'on, press the button and lower' : 'off, pull up'}`, tap: () => A.handbrake() },
-    bonnetRelease: { label: () => 'Luggage compartment release · pull', tap: () => A.panel('hood') },
-    engineRelease: { label: () => 'Engine cover release · pull', tap: () => A.panel('lid') },
-    volume: { label: () => 'Radio · tap: power, drag: volume', tap: () => A.radio?.('power'), turn: d => A.radio?.('volume', d / 270) },
-    tune: { label: () => 'Radio · turn to tune', tap: () => A.radio?.('scan'), detent: d => A.radio?.('tune', d) },
+    mirror: { label: () => tr('Rear-view mirror · drag to aim, tap to dip',
+      `Rückspiegel · zum Einstellen ziehen, zum Abblenden tippen`), drag: (dx, dy) => A.tiltMirror('M', dx, dy), tap: () => A.dipMirror() },
+    lighter: { label: () => tr('Cigar lighter · push in, it pops out when hot',
+      `Zigarettenanzünder · eindrücken, springt heraus, wenn er heiß ist`), tap: () => { if (!controls.lighter) controls.lighter = 12; A.click(); } },
+    ashtray: { label: () => tr('Ashtray · slide',
+      `Aschenbecher · schieben`), tap: () => A.flap('ashtray') },
+    glove: { label: () => tr('Glovebox · open or shut',
+      `Handschuhfach · öffnen oder schließen`), tap: () => A.flap('glove') },
+    visorL: { label: () => tr('Sun visor · fold',
+      `Sonnenblende · klappen`), tap: () => A.flap('visorL') },
+    visorR: { label: () => tr('Sun visor · fold',
+      `Sonnenblende · klappen`), tap: () => A.flap('visorR') },
+    dome: { label: () => tr(`Interior lamp · ${{ on: 'on', off: 'off', door: 'with the doors' }[L.interior]} · rock`,
+      `Innenlicht · ${{on:'an',off:'aus',door:'Türkontakt'}[L.interior]} · kippen`), tap: () => A.cabin(next(['door', 'on', 'off'], L.interior)) },
+    trip: { label: () => tr('Trip meter · push to reset',
+      `Tageskilometerzähler · zum Zurücksetzen drücken`), tap: () => { sim.trip = 0; controls.pulse('trip', 'push', [-0.004, 0.16]); A.click(); } },
+    handbrake: { label: () => tr(`Handbrake · ${sim.handbrake > 0.5 ? 'on, press the button and lower' : 'off, pull up'}`,
+      `Handbremse · ${sim.handbrake > .5 ? 'angezogen, Knopf drücken und absenken' : 'gelöst, zum Anziehen hochziehen'}`), tap: () => A.handbrake() },
+    bonnetRelease: { label: () => tr('Luggage compartment release · pull',
+      `Kofferraum entriegeln · ziehen`), tap: () => A.panel('hood') },
+    engineRelease: { label: () => tr('Engine cover release · pull',
+      `Motorhaube entriegeln · ziehen`), tap: () => A.panel('lid') },
+    volume: { label: () => tr('Radio · tap: power, drag: volume',
+      `Radio · zum Einschalten tippen, für Lautstärke ziehen`), tap: () => A.radio?.('power'), turn: d => A.radio?.('volume', d / 270) },
+    tune: { label: () => tr('Radio · turn to tune',
+      `Radio · zur Senderwahl drehen`), tap: () => A.radio?.('scan'), detent: d => A.radio?.('tune', d) },
   };
   for (const s of ['L', 'R']) {
     const side = s === 'L' ? 'left' : 'right';
-    DEF['release' + s] = { label: () => `Door release · lift`, tap: () => A.panel('door' + s) };
-    DEF['lock' + s] = { label: () => `Door locks · ${controls.locked ? 'locked, pull up to unlock' : 'open, push down to lock'}`, tap: () => A.lock() };
+    DEF['release' + s] = { label: () => tr(`Door release · lift`,
+      `Türöffner · anheben`), tap: () => A.panel('door' + s) };
+    DEF['lock' + s] = { label: () => tr(`Door locks · ${controls.locked ? 'locked, pull up to unlock' : 'open, push down to lock'}`,
+      `Türverriegelung · ${controls.locked ? 'verriegelt, zum Öffnen hochziehen' : 'offen, zum Verriegeln drücken'}`), tap: () => A.lock() };
     // held: moves while pressed, like the real switch; a short tap runs the window all the way
-    DEF['window' + s] = { label: () => `Toll window ${side} · hold to move, tap: full travel`,
+    DEF['window' + s] = { label: () => tr(`Toll window ${side} · hold to move, tap: full travel`,
+      `Fenster ${s === 'L' ? 'links' : 'rechts'} · zum Bewegen halten, für den ganzen Weg tippen`),
       hold: (on, p, ms) => { const t = car.toll[s]; if (!t) return; if (on) A.toll(s); else if (ms > 450) t.target = t.pos; } };
   }
   // parts driven elsewhere (car.js): steering wheel, gear lever, pedals
   const extra = {
-    wheel: { node: car.nodes.wheel, label: () => 'Steering wheel · drag', hold: on => { ui.steerHeld = on; }, drag: (dx, dy, p) => { ui.steer = THREE.MathUtils.clamp(ui.steer - (dx * p.above - dy * p.right) * 0.055, -7.5, 7.5); } },
-    shifter: { node: car.nodes.shifter, label: () => `Gear lever · ${sim.gear} · drag through the gate, tap: next`,
+    wheel: { node: car.nodes.wheel, label: () => tr('Steering wheel · drag',
+      `Lenkrad · ziehen`), hold: on => { ui.steerHeld = on; }, drag: (dx, dy, p) => { ui.steer = THREE.MathUtils.clamp(ui.steer - (dx * p.above - dy * p.right) * 0.055, -7.5, 7.5); } },
+    shifter: { node: car.nodes.shifter, label: () => tr(`Gear lever · ${sim.gear} · drag through the gate, tap: next`,
+      `Schalthebel · ${sim.gear} · durch die Schaltgasse ziehen oder für den nächsten Gang tippen`),
       tap: () => A.gear(next(['N', '1', '2', '3', '4', '5'], String(sim.gear))),
       // the lever follows the finger through the gate: sideways only in neutral, then into the slot
       drag: (dx, dy, p) => {
@@ -280,9 +310,12 @@ export function bindControls3D(controls, { camera, dom, rig, actions: A, ui, hel
         const to = g.y ? Object.keys(Car.GATE).find(k => Car.GATE[k][0] === g.x && Car.GATE[k][1] === g.y) : 'N';
         if (to && to !== String(sim.gear)) A.gear(to);
       } },
-    clutch: { node: car.nodes.clutch, label: () => 'Clutch · hold', hold: on => { held.clutch = on; } },
-    brake: { node: car.nodes.brake, label: () => 'Brake · hold', hold: on => { held.brake = on; } },
-    gas: { node: car.nodes.gas, label: () => 'Accelerator · hold', hold: on => { held.throttle = on; } },
+    clutch: { node: car.nodes.clutch, label: () => tr('Clutch · hold',
+      `Kupplung · halten`), hold: on => { held.clutch = on; } },
+    brake: { node: car.nodes.brake, label: () => tr('Brake · hold',
+      `Bremse · halten`), hold: on => { held.brake = on; } },
+    gas: { node: car.nodes.gas, label: () => tr('Accelerator · hold',
+      `Gas · halten`), hold: on => { held.throttle = on; } },
   };
   const targets = [];
   for (const [k, d] of Object.entries(DEF)) if (controls.parts[k]) targets.push({ name: k, node: controls.parts[k].node, def: d });

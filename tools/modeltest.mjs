@@ -77,8 +77,8 @@ try {
     const trim = () => page.evaluate(() => {
       let value; window.app.car.root.traverse(o => { if (o.isMesh && (o.material.userData.donorTrim || o.material.name === 'Leather')) value = o.material.color.getHex(); }); return value;
     });
-    await click('[data-trim="grey"]'); const grey = await trim();
-    await click('[data-trim="black"]'); assert.notEqual(await trim(), grey, 'Trim did not change');
+    await click('#trim'); const grey = await trim();
+    await click('#trim'); assert.notEqual(await trim(), grey, 'Trim did not change');
     assert.deepEqual(errors, []);
     console.log(`${model}: rig, panels, lights, engine, windows, wipers, driving, cameras, scenes and trim passed`);
     if (model === 'donor') {

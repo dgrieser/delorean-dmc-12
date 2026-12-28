@@ -15,6 +15,7 @@ import { VehicleSim, IDLE_HOT } from './sim.js';
 import { CarAudio } from './audio.js';
 import { CameraRig } from './cameras.js';
 import { Controls } from './controls.js';
+import { tr } from './language.js';
 import { bindUI } from './ui.js';
 import { Rain } from './rain.js';
 import { Mirrors } from './mirrors.js';
@@ -27,7 +28,7 @@ const LITE = q.has('lite') || (matchMedia('(pointer: coarse)').matches && Math.m
 const canvas = document.getElementById('view');
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: STILL }); }
-catch (e) { document.getElementById('load-msg').textContent = 'This page needs WebGL 2. Turn on hardware acceleration or try another browser.'; throw e; }
+catch (e) { document.getElementById('load-msg').textContent = tr('This page needs WebGL 2. Turn on hardware acceleration or try another browser.', 'Diese Seite benötigt WebGL 2. Aktiviere die Hardwarebeschleunigung oder verwende einen anderen Browser.'); throw e; }
 function loadAgain(racing) {
   const u = new URL(location.href); if (racing) u.searchParams.set('race', '1'); else u.searchParams.delete('race');
   if (u.href === location.href) location.reload(); else location.href = u.href;
@@ -40,8 +41,8 @@ canvas.addEventListener('webglcontextlost', e => {
   const box = document.createElement('div'), text = document.createElement('p'), again = document.createElement('button'), racing = race?.active;
   box.id = 'lost'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-labelledby', 'lost-text');
   box.style.cssText = 'position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px;text-align:center;background:#0b0d0ef2;color:#eceee8;font:500 18px/1.45 var(--font-data, sans-serif)';
-  text.id = 'lost-text'; text.style.cssText = 'margin:0;max-width:26em'; text.textContent = 'The device has freed the graphics memory of this page. Load it again to go on.';
-  again.type = 'button'; again.textContent = racing ? 'Load the race again' : 'Load again';
+  text.id = 'lost-text'; text.style.cssText = 'margin:0;max-width:26em'; text.textContent = tr('The device has freed the graphics memory of this page. Load it again to go on.', 'Der Grafikspeicher wurde freigegeben. Lade die Seite neu, um fortzufahren.');
+  again.type = 'button'; again.textContent = racing ? tr('Load the race again', 'Rennen neu laden') : tr('Load again', 'Neu laden');
   again.style.cssText = 'padding:14px 24px;border:0;border-radius:6px;background:#f2c200;color:#111;font:600 17px/1 var(--font-data, sans-serif);cursor:pointer';
   again.onclick = () => loadAgain(racing);
   box.append(text, again); document.body.append(box); again.focus();
@@ -78,12 +79,19 @@ carRoot.name = 'CarRoot';
 world.add(carRoot);
 
 // black hide, as on the reference car (ref/studio)
-const state = { model: MODEL, env: 'showroom', trim: 'black', drive: false, sound: false, cameraMode: 'orbit', rain: 0,
+const state = { model: MODEL, env: 'showroom', trim: 'black', drive: false, sound: true, cameraMode: 'orbit', rain: 0,
   radio: { on: false, volume: 0.6, mhz: 98.5, turn: 0 } };
 let controls, mirrors, car, rain, lamps, cluster, displays, rig, ui, donor, wheelBlur, doorSteel = [];
 let race = { active: false };                      // stands in until the race is first entered (js/race/race.js)
 const sim = new VehicleSim();
 const audio = new CarAudio();
+// Browser autoplay policies can defer Web Audio until a tap or key press.
+// An explicit mute, including the first click on the speaker, always wins.
+function unlockAudio(e) {
+  if (!state.sound || audio.ctx?.state === 'running' || e.target.closest?.('#snd,[data-act="sound"]') || e.code === 'KeyM') return;
+  toggleSound(true);
+}
+for (const event of ['pointerdown', 'pointerup', 'keydown', 'click']) addEventListener(event, unlockAudio, true);
 
 function setLoad(p, msg) {
   document.getElementById('progress').style.setProperty('--p', p.toFixed(3));
@@ -102,7 +110,7 @@ function frameView(dt) {
     const rack = document.getElementById('rack').getBoundingClientRect(), w = innerWidth, h = innerHeight;
     const sheet = rack.width > w * 0.7, shown = rack.width > 0 && !document.body.classList.contains('ui-hidden');
     free.wantY = shown && sheet ? Math.max(0, h - rack.top - 90) / 2 : 0;
-    free.wantX = shown && !sheet && !rig.inside && rack.height > h * 0.3 ? (w - rack.left) / 2 : 0;
+    free.wantX = shown && !sheet && rack.height > h * 0.3 ? (w - rack.left) * (rig.inside ? .28 : .5) : 0;
     free.zoom = Math.min(1, camera.aspect / (rig.inside ? 0.62 : 0.80));
   }
   const k = Math.min(1, dt * 5), dx = free.wantX - free.x, dy = free.wantY - free.y, dz = free.zoom - camera.zoom;
@@ -147,13 +155,13 @@ function markInterior() {
 }
 
 async function init() {
-  setLoad(0.02, 'Loading environment…');
+  setLoad(0.02, tr('Loading environment…', 'Umgebung wird geladen…'));
   state.env = q.get('env') || 'showroom';
   const envReady = env.set(state.env);
-  if (MODEL === 'donor') { setLoad(.03, 'Loading imported car materials…'); donor = await loadDonorMaterials(); }
+  if (MODEL === 'donor') { setLoad(.03, tr('Loading imported car materials…', 'Materialien werden geladen…')); donor = await loadDonorMaterials(); }
   const make = name => donor?.materials[name] || materialFor(lib, name);
-  const body = await loadPacked(MODEL === 'donor' ? 'assets/donor/car' : 'assets/car', make, p => setLoad(0.05 + p * 0.75, 'Loading body shell & cabin…'));
-  setLoad(0.82, 'Loading wheels…');
+  const body = await loadPacked(MODEL === 'donor' ? 'assets/donor/car' : 'assets/car', make, p => setLoad(0.05 + p * 0.75, tr('Loading body shell & cabin…', 'Karosserie und Innenraum werden geladen…')));
+  setLoad(0.82, tr('Loading wheels…', 'Räder werden geladen…'));
   const wheels = await loadPacked(MODEL === 'donor' ? 'assets/donor/wheels' : 'assets/wheels', make, p => setLoad(0.82 + p * 0.1));
   carRoot.add(body);
   const manifest = donor?.config || { windshield: { bx: 0.700, bz: 0.858, nx: 0.35754824, nz: 0.93389467, wrap: 0.15 } };  // tools/model/body.py WS_*
@@ -267,7 +275,7 @@ async function init() {
   wirePanelEvents();
   lamps.onTick = on => audio.relay(on);
   await envReady;
-  setLoad(0.96, 'Compiling shaders…');
+  setLoad(0.96, tr('Compiling shaders…', 'Shader werden kompiliert…'));
   await new Promise(r => {
     const M = THREE.DefaultLoadingManager;
     const t = setTimeout(r, 15000);
@@ -279,7 +287,7 @@ async function init() {
   applyEnvPreset();
   env.contact.update(scene, carRoot);
   renderer.compile(scene, camera);
-  setLoad(1, 'Ready');
+  setLoad(1, tr('Ready', 'Bereit'));
   document.getElementById('loader').classList.add('done');
   if (q.has('race')) await setDrive(true).catch(e => console.error(e));          // the car can still be looked at, and the page says what is wrong
   setTimeout(() => { window.app.ready = true; }, 200);
@@ -371,7 +379,7 @@ async function setDrive(on) {
       if (!race.enter) race = new (await raceCode())({ renderer, scene, camera, mirrors, pipeline, env, car, carRoot, sim, audio, lamps, rig, state, lite: LITE, canvas, wheelBlur, lib, toggleSound, leave: () => setDrive(false) });
       await race.enter(p => ui?.raceProgress(p * 0.98));
     } catch (e) { state.drive = false; ui?.raceProgress(0, e); ui?.refresh(); throw e; }
-    document.title = 'DeLorean DMC-12 · Jochpass Race';
+    document.title = tr('DeLorean DMC-12 · Jochpass Race', 'DeLorean DMC-12 · Jochpass-Rennen');
     readyCar(true); KEY.spec.value = 1;                         // the course's reflections hold no sun, so the highlights come from its light
     if (LITE) switchPace(true);
     if (LITE) await lighten(true).catch(e => console.warn('Pictures stay large:', e.message));
@@ -439,7 +447,13 @@ async function lighten(on) {
 async function toggleSound(on) {
   state.sound = on;
   race?.hud?.syncSound(on);
-  if (on) await audio.start(); else audio.stop();
+  if (on) {
+    try { await audio.start(); }
+    catch (e) {
+      console.warn('Audio unavailable', e);
+      state.sound = false; audio.stop(); race?.hud?.syncSound(false); ui?.refresh();
+    }
+  } else audio.stop();
 }
 
 // --- loop -------------------------------------------------------------------------------------
@@ -658,5 +672,5 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); pipeline.setSize(innerWidth, innerHeight, DPR);
 });
 
-init().catch(e => { console.error(e); document.getElementById('err').textContent = 'Could not load the car: ' + e.message; });
+init().catch(e => { console.error(e); document.getElementById('err').textContent = tr('Could not load the car. ', 'Auto konnte nicht geladen werden. ') + e.message; });
 if (!STILL) renderer.setAnimationLoop(frame);

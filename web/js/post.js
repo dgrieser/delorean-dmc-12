@@ -9,6 +9,7 @@
 // half a second; then rendering stops altogether, which also saves a phone's battery.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { backdropDistance } from './groundproj.js';
 import { SHADE } from './shading.js';
 
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
@@ -240,10 +241,6 @@ void main() {
   old = mean + off / far;
   gl_FragColor = vec4( unpack( mix( old, now, max( uBlend, fast * ( 0.2 + 0.3 * ( 1.0 - 1.0 / far ) ) ) * mix( conf, 1.0, fast ) ) ), tell );
 }`;
-// how far away the backdrop is, drawn from its own geometry in its own order
-const distance = () => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
-  vertexShader: 'varying float vZ; void main() { vec4 p = modelViewMatrix * vec4( position, 1.0 ); vZ = - p.z; gl_Position = projectionMatrix * p; }',
-  fragmentShader: 'varying float vZ; void main() { gl_FragColor = vec4( vZ, 0.0, 0.0, 1.0 ); }' });
 const COPY = 'varying vec2 vUv; uniform sampler2D tSrc; void main() { gl_FragColor = texture2D( tSrc, vUv ); }';
 
 const DOWN = /* glsl */`
@@ -472,7 +469,7 @@ export class Pipeline {
     const F = this.far, B = this.backdrop, on = !!B?.visible && !!B.parent;
     this.combine.material.uniforms.uFar.value = on ? 1 : 0;
     if (!on) return;
-    if (!F.mesh) { F.mesh = new THREE.Mesh(B.geometry, distance()); F.mesh.frustumCulled = false; F.mesh.matrixAutoUpdate = false; F.scene.add(F.mesh); }
+    if (!F.mesh) { F.mesh = new THREE.Mesh(B.geometry, backdropDistance()); F.mesh.frustumCulled = false; F.mesh.matrixAutoUpdate = false; F.scene.add(F.mesh); }
     const { width, height } = this.ao[0];
     F.target ||= new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     F.target.setSize(width, height);

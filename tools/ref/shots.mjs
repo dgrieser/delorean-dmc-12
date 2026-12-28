@@ -21,10 +21,8 @@ for (const [key, value] of new URLSearchParams((process.env.QS || '').replace(/^
 if (!url.searchParams.has('model')) url.searchParams.set('model', 'original');
 await page.goto(url.href);
 await page.waitForFunction(() => window.app?.ready, null, { timeout: 300000 });
-await page.evaluate(() => {
-  window.app.rig.update = () => {};
-  for (const s of ['.rack', '.hud', '.fab', '.brand', '#loader']) document.querySelectorAll(s).forEach(e => { e.style.display = 'none'; });
-});
+await page.evaluate(() => { window.app.rig.update = () => {}; });
+await page.addStyleTag({ content: '#rack, #ui-show, .brand, #loader { display: none !important; }' });
 if (process.env.JS) await page.evaluate(new Function(process.env.JS));    // e.g. material experiments
 if (process.env.REFL) await page.evaluate(() => {
   const { THREE, app: a } = window;

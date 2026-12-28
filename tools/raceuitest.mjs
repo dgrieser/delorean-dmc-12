@@ -1,6 +1,6 @@
 // The race's controls, cameras, display and menus, driven through real key and touch events and a faked
 // gamepad. Time is advanced with app.tick(), so the frame rate does not matter.
-//   node tools/raceuitest.mjs [desktop] [pad] [touch] [layout] [rotate] [load]      env: URL, CHROME, SHOTS=<folder for pictures>
+//   node tools/raceuitest.mjs [desktop] [language] [pad] [touch] [layout] [rotate] [load]      env: URL, CHROME, SHOTS=<folder for pictures>
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,6 +45,38 @@ const near = (v, to, text) => assert(Math.abs(v - to) < 1e-3, `${text || 'Steeri
 const shown = (P, sel) => P.page.locator(sel).isVisible();
 
 try {
+  if (wants('language')) {
+    const P = await open({ locale: 'de-DE', viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+    const { page } = P;
+    const label = sel => page.locator(sel).textContent().then(s => s.trim());
+    assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+    assert.equal(await label('#help-title'), 'Steuerung');
+    assert.equal(await label('#trim b'), 'Schwarz');
+    await page.locator('#trim').tap();
+    assert.equal(await label('#trim b'), 'Grau');
+    await page.locator('#lang').tap();
+    assert.equal(await label('#trim b'), 'Grey');
+    await page.reload(); await page.waitForFunction(() => window.app?.ready, null, { timeout: 90000 });
+    assert.equal(await label('#lang'), 'EN', 'The explicit choice must survive a reload');
+    await page.locator('#lang').tap();
+    assert.match(await page.evaluate(() => app.ui.controls3d.targets.find(t => t.name === 'shifter').def.label()), /Schalthebel/);
+    await P.shot('garage-de');
+    for (const de of [true, false]) {
+      if (!de) await page.locator('#lang').tap();
+      await page.locator('#race').tap(); await entered(P);
+      assert.equal(await label('[data-act=start]'), de ? 'Rennen starten' : 'Start the race');
+      assert.equal(await page.locator('[data-act=sound]').getAttribute('title'), de ? 'Ton (M)' : 'Sound (M)');
+      assert.equal(await label('.rh-back'), de ? 'Zurück zur Straße' : 'Back to the road');
+      assert.equal(await label('.rt-brake'), de ? 'Bremse' : 'Brake');
+      assert.equal(await label('.rh-board dt:first-child >> nth=1'), de ? 'Zeit' : 'Time');
+      if (de) await P.shot('start-de');
+      await page.locator('.rm [data-act=quit]').tap();
+      await page.waitForFunction(() => !window.app.race.active); await P.tick(3);
+    }
+    await P.context.close();
+    console.log('Language: browser default, saved preference, cockpit tips, trim and both race languages passed.');
+  }
+
   if (wants('desktop')) {
     const P = await open({ viewport: { width: 1280, height: 720 } }), { page } = P, K = page.keyboard;
     assert.equal(await page.locator('#drive').count(), 0, 'The old drive mode button is still there');
@@ -52,7 +84,7 @@ try {
     await K.press('g'); await entered(P);
     let S = await P.state();
     assert(S.racing && S.menu === 'start' && S.phase === 'grid', 'G does not lead to the start menu');
-    for (const sel of ['.rack', '.hud', '.brand', '.fab', '#ui-toggle', '#help']) assert(!await shown(P, sel), `${sel} shows during the race`);
+    for (const sel of ['.rack', '.brand', '#ui-show', '#ui-toggle', '#help']) assert(!await shown(P, sel), `${sel} shows during the race`);
     // the menu by keyboard alone
     assert.equal(await page.evaluate(() => document.activeElement.dataset.act), 'start', 'Start is not focused');
     const focus = () => page.evaluate(() => { const e = document.activeElement; return e.closest('.rm-row')?.dataset.row || e.dataset.act; });
@@ -182,7 +214,7 @@ try {
     // and out
     await K.press('Escape'); await P.tick(2); await page.locator('.rm [data-act="quit"]').click(); await page.waitForFunction(() => !window.app.race.active); await P.tick(3);
     assert.match(await page.title(), /Garage/);
-    assert(await shown(P, '.rack') && await shown(P, '.hud') && !await shown(P, '#race-ui') && !await shown(P, '#race-touch'), 'The panel does not come back');
+    assert(await shown(P, '.rack') && await shown(P, '.rail #snd') && !await shown(P, '#race-ui') && !await shown(P, '#race-touch'), 'The panel does not come back');
     await K.press('h'); assert(await page.evaluate(() => !window.app.car.hood.latched), 'The garage keys stay asleep');
     await K.press('Escape'); await page.locator('#race').click(); await entered(P); assert.equal((await P.state()).menu, 'start', 'A second race does not start');
     console.log('Keyboard: menu, driving, six cameras round the lap, pause, finish and the way back passed.');

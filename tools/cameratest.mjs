@@ -126,16 +126,67 @@ try {
         if(!o||eye.y<=0)bad.push(`${scene} ${polar} deg ${azimuth} deg ${r.toFixed(1)} m: ${hit?.object.name||hit?.object.type||'nothing'}`);
       }
     }
-    await a.setEnv('showroom');return bad;
+    return bad;
   });
   assert.deepEqual(hidden,[],'The set hides the car');
   console.log('Orbit: car in sight from every direction in all scenes.');
 
+  // Read actual view depths used for temporal reprojection. From 2 m up,
+  // looking down -Z, the middle sees the opposite wall and the bottom sees ground.
+  const depths=await desktop.evaluate(async()=>{
+    const {pipeline,renderer,env}=window.app,T=window.THREE;
+    const camera=new T.PerspectiveCamera(60,1,.03,600),pixel=new Uint16Array(4),results=[];
+    pipeline.backdrop=env.skybox;
+    for (const z of [5,20]) {
+      camera.position.set(0,2,z);
+      pipeline.measureBackdrop(camera);
+      const target=pipeline.far.target;
+      for (const v of [.5,.1]) {
+        const y=Math.floor(target.height*v);
+        renderer.readRenderTargetPixels(target,Math.floor(target.width/2),y,1,1,pixel);
+        const slope=(1-2*(y+.5)/target.height)*Math.tan(Math.PI/6);
+        results.push([T.DataUtils.fromHalfFloat(pixel[0]),v===.5 ? z+(z===5 ? 17 : 28) : 2/slope]);
+      }
+    }
+    renderer.setRenderTarget(null);pipeline.backdrop=null;
+    await window.app.setEnv('showroom');
+    return results;
+  });
+  for (const [got,want] of depths) assert(Math.abs(got-want)<.05,`Backdrop depth ${got}, expected ${want}`);
+  console.log('Reprojection: ground and panorama depths passed in orbit and free view.');
+
   for(const [width,height] of [[1870,984],[1024,640],[844,390],[390,844],[320,568]]) {
     await desktop.setViewportSize({width,height});
-    const [brand,sound,help,hide]=await desktop.evaluate(()=>['.brand','#snd','#help-btn','#ui-toggle'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top};}));
-    assert(brand.right<=sound.left&&help.left-sound.right>=0&&help.left-sound.right<12&&sound.top===help.top,`Sound overlaps the title or is apart from Help at ${width}x${height}`);
-    assert(hide.left-help.right>=0&&hide.left-help.right<12&&help.top===hide.top,`Help and Hide UI are apart at ${width}x${height}`);
+    for(const lang of ['en','de']) {
+      if(await desktop.locator('html').getAttribute('lang')!==lang)await desktop.locator('#lang').click();
+      const bounds=await desktop.evaluate(()=>['#grip','#race','#lang','#snd','#help-btn','#ui-toggle'].map(s=>{
+        const el=document.querySelector('.rail '+s),r=el.getBoundingClientRect();
+        return {s,left:r.left,right:r.right,top:r.top,height:r.height,overflow:el.scrollWidth-el.clientWidth};
+      }));
+      for(const [i,b] of bounds.entries())assert(b.left>=0 && b.right<=width && b.height>=32 && b.overflow<=1 &&
+        (!i || bounds[i-1].right<=b.left && Math.abs(bounds[i-1].top-b.top)<2),
+        `${lang} header ${b.s} at ${width}x${height}: ${JSON.stringify(bounds)}`);
+    }
   }
-  assert.deepEqual(errors,[]);console.log('Layout: Sound, Help and Hide UI fit together on every window size.');
+  assert.equal(await desktop.locator('#hud').count(),0);
+  await desktop.locator('#help-btn').click();
+  assert(await desktop.locator('#help').isVisible());
+  assert.match(await desktop.locator('#help .credits').textContent(), /Gelände, Luftbilder und Gebäude/);
+  assert.equal(await desktop.locator('#help .credits a').count(),7);
+  await desktop.keyboard.press('Escape');
+  assert(!await desktop.locator('#help').isVisible());
+  await desktop.keyboard.press('Tab');
+  assert.equal(await desktop.evaluate(()=>document.activeElement.id),'ui-toggle');
+  await desktop.keyboard.press('Shift+Slash');
+  assert(await desktop.locator('#help').isVisible());
+  assert(!await desktop.evaluate(()=>app.lamps.state.hazard));
+  await desktop.locator('#help-close').click();
+  await desktop.locator('#ui-toggle').click();
+  assert(!await desktop.locator('#rack').isVisible());
+  await desktop.locator('#ui-show').click();
+  assert(await desktop.locator('.rack-body').isVisible());
+  await desktop.locator('#grip').click();
+  assert(await desktop.locator('#snd').isVisible() && !await desktop.locator('.rack-body').isVisible());
+  await desktop.locator('#grip').click();
+  assert.deepEqual(errors,[]);console.log('Layout: both languages, header, folding and UI visibility passed.');
 } finally { await browser.close(); }
