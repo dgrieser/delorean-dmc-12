@@ -95,6 +95,8 @@ Choose rain before entering the race or use `?race&rain=0.8`. Wiper speed follow
 in the race. Listen for spray on asphalt, grit on the shoulder, grass in the meadows, and
 the front and rear wheels crossing the viaduct joints. Water is audible near the gorge and
 village fountain. Engine reflections change between the forest, open slopes and village.
+As you pass each pasture, a cow calls from the herd. Two calls made with the Sound plugin
+alternate, with direction, volume and pitch following the camera's movement past the cow.
 
 ## The race
 
@@ -119,7 +121,8 @@ announces each sharp bend with a speed for it; the plate turns red when it is ti
 Tap the handbrake as you turn in, then release it and steer out of the slide.
 Drive off the road and explore the surrounding terrain. The car can roll over and stays intact.
 Trees and buildings beyond the roadside have solid trunks and walls. Recovery is manual. Press R or tap **Back to the road** to return to the last safe stretch.
-Look for cattle among the wildflowers, deer along the tree line and paragliders over the valley.
+Cattle and deer walk between grazing spots, chew and look up as the car passes. Their movements
+follow the race clock, including in slow motion and when you rewind. Look for paragliders over the valley.
 Shortcuts do not advance the lap. Bales, signs and markers can fly loose, and guardrails retain dents until you restart.
 
 Press V during a race or choose **Instant replay** from pause or results. The replay starts
@@ -153,6 +156,7 @@ layout.py                        traces the real road, searches the made-up road
                                  solves the height profile; writes web/assets/course/line.*
 terrain.py, mountains.py         ground carved for the road, ground maps; mountains out to 32 km
 forest.py                        finds the real trees in the surface model, tree and plant pictures
+coats.py                         coat patterns for cattle, calves, deer and fawns
 village.py, village_*.py         houses from the 3D building model, viaduct, retaining walls
 roadside.py, roadside_tex.py     rails, posts, signs, straw bales, start gantry
 sky.py, light.py, probes.mjs     sky, baked sun and shade, reflections along the lap
@@ -166,7 +170,7 @@ trees, houses or walls, run in this order: `forest.py`, then `trunks.py`, `roads
 Pictures of surfaces and plants are separate downloads, listed in `web/assets/course/*/README.md`.
 
 `web/js/race/race.js` ties the parts together: `course.js` (the road as data), `world.js` and its parts
-`terrain.js`, `road.js`, `forest*.js`, `meadows.js`, `village.js`, `roadside.js`, `sky.js`; `physics.js`, `rivals.js` and
+`terrain.js`, `road.js`, `forest*.js`, `meadows.js`, `meadow-models.js`, `village.js`, `roadside.js`, `sky.js`; `physics.js`, `rivals.js` and
 `game.js` (driving, opponents, rules; no rendering, so they run in Node); `input.js`, `touch.js`, `hud.js`,
 `cams.js`; `garage.js`, `car-looks.js`, `reflections.js`, `effects.js`, `sound.js`. Nothing of it is downloaded
 before a race starts.

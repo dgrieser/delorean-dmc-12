@@ -81,6 +81,8 @@ export const RACE = {
   strutStop: 1533742,
   roofSlam: 1567342,
   roofSnap: 1582702,
+  cow0: 1649262,
+  cow1: 1711982,
 };
 
 export async function decode(ctx, file) {
@@ -95,7 +97,8 @@ const LEAD = { bump: 12, car: 271, metal: 27, stone: 53, wood: 6, earth: 18, str
 
 export async function loadSamples(ctx, cues) {
   try {
-    const data = await decode(ctx, cues === CAR ? 'car.flac' : 'race.flac');
+    // Keep an older cached bank from being decoded with the extended cue list.
+    const data = await decode(ctx, cues === CAR ? 'car.flac' : 'race.flac?v=' + RACE.cow1);
     const samples = {}, source = data.getChannelData(0);
     // decodeAudioData resamples to the device rate. Round absolute positions
     // so fractional frames don't accumulate as we work through the file.

@@ -161,6 +161,33 @@ try {
   });
   assert.deepEqual(loading, { visible: true, enabled: true, silent: true });
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/chase.png' });
+  const pasture = await page.evaluate(async () => {
+    const { RaceSound } = await import('./js/race/sound.js');
+    const { course, garage } = app.race, ctx = new OfflineAudioContext(2, 96000, 48000);
+    const s = new RaceSound({ course, audio: garage.sound.audio });
+    Object.assign(s, { ctx, world: ctx.destination, send: ctx.createGain() });
+    const camera = new THREE.PerspectiveCamera(), cow = course.cattle[0];
+    const player = { pose: cow.clone(), speed: 0 };
+    const game = { player, phase: 'race', round: 1 };
+    function listen(offset) {
+      camera.position.copy(player.pose); camera.position.x += offset; camera.updateMatrixWorld();
+      s.cattle(game, camera, 1 / 60);
+    }
+    listen(10);
+    if (s.call) throw Error('A parked car triggered a cattle call');
+    player.speed = 25; listen(10);
+    const first = s.call;
+    if (!first || first.pan > -.7) throw Error('Missing call on the left');
+    s.stopCall(); listen(10);
+    if (s.call) throw Error('Call repeated in the same pasture');
+    player.pose.x += 110; listen(0);
+    if (s.call) throw Error('Call triggered far from the herd');
+    player.pose.copy(course.cattle[1]); listen(-10);
+    if (!s.call || s.call.source.buffer === first.source.buffer) throw Error('Missing second cattle call');
+    const clip = await ctx.startRendering();
+    return [0, 1].map(i => Math.sqrt(clip.getChannelData(i).reduce((sum, v) => sum + v * v, 0) / clip.length));
+  });
+  assert(pasture[1] > .02 && pasture[1] > 3 * pasture[0], 'The second herd should be audible on the right');
   const selector = await page.evaluate(async () => {
     // At rest and without an engine, only moving the lever should reach
     // the cabin. Render the output, including the final bus connection.

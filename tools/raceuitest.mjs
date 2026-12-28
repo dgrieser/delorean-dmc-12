@@ -109,9 +109,9 @@ try {
       // Scrubbing back into a clearing restores the poses without playing the intervening frames.
       const fields = await page.evaluate(() => {
         const { course, world, game } = app.race, part = world.parts.meadows, mesh = part.group;
-        function sample(s, clock) {
+        function sample(s, clock, phase = 'race', dt = 0) {
           const p = course.at(s), camera = { position: new THREE.Vector3(p.x, p.y + 2, p.z) };
-          part.update({ camera, game: { player: game.player, clock } });
+          part.update({ camera, game: { player: game.player, clock, phase } }, dt);
           const poses = [];
           for (let id = 0; id < mesh.instanceCount; id++) if (mesh.getVisibleAt(id)) {
             const m = mesh.getMatrixAt(id, new THREE.Matrix4());
@@ -119,12 +119,43 @@ try {
           }
           return poses;
         }
-        return [221, 2046].map(s => [sample(s, 1), sample(s, 5), sample(s, 1)]);
+        const grid = sample(221, 0, 'grid', .35);
+        const countdown = sample(221, 0, 'countdown');
+        const lights = sample(221, 0, 'countdown', .2);
+        const green = sample(221, 0);
+        const herds = [221, 2046].map(s => {
+          const first = sample(s, 1), later = sample(s, 5), back = sample(s, 1);
+          // Watch the first animal in each field through a full walk and rest.
+          // The batch stores the torso first, followed by neck, skull and jaw.
+          const body = new THREE.Matrix4(), head = new THREE.Matrix4(), jaw = new THREE.Matrix4();
+          const pos = new THREE.Vector3(), start = pos.clone();
+          let travel = 0, low = Infinity, high = 0, closed = Infinity, open = -Infinity;
+          for (let frame = 0; frame < 160; frame++) {
+            const pose = sample(s, frame / 10);
+            pos.setFromMatrixPosition(body.fromArray(pose[0]));
+            if (!frame) start.copy(pos);
+            travel = Math.max(travel, pos.distanceTo(start));
+            const scale = body.getMaxScaleOnAxis();
+            pos.setFromMatrixPosition(head.fromArray(pose[2]));
+            const height = (pos.y - course.ground(pos.x, pos.z)) / scale;
+            low = Math.min(low, height); high = Math.max(high, height);
+            jaw.fromArray(pose[3]).premultiply(head.invert());
+            closed = Math.min(closed, jaw.elements[1]); open = Math.max(open, jaw.elements[1]);
+          }
+          return { first, later, back, travel, low, high, chew: open - closed };
+        });
+        return { grid, countdown, lights, green, herds };
       });
-      for (const [first, later, back] of fields) {
+      assert.deepEqual(fields.grid, fields.countdown);
+      assert.notDeepEqual(fields.countdown, fields.lights);
+      assert.deepEqual(fields.lights, fields.green);
+      for (const { first, later, back, travel, low, high, chew } of fields.herds) {
         assert(first.length >= 2 && first.flat().every(Number.isFinite));
         assert.notDeepEqual(first, later);
         assert.deepEqual(first, back);
+        assert(travel > 1, 'The animal must walk between grazing spots');
+        assert(low < .78 && high > 1, 'The head should lower to graze and come back up');
+        assert(chew > .04, 'The lower jaw should move independently of the skull');
       }
     }
     // the menu by keyboard alone

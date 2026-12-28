@@ -17,7 +17,7 @@ export class RaceSound {
   constructor({ audio, course, state, lite = false }) {
     this.audio = audio; this.course = course; this.state = state; this.lite = lite; this.ready = false; this.building = null; this.muted = true;
     this.rel = Array.from({ length: RIVALS + 1 }, () => ({ d: 0, doppler: 1, was: -1 }));
-    this.bird = 2; this.at = {};
+    this.bird = 2; this.calls = 0; this.at = {};
   }
 
   async build() {
@@ -101,6 +101,7 @@ export class RaceSound {
 
   leave() {
     if (!this.ready || this.muted) return;
+    this.stopCall(); this.pasture = null;
     this.muted = true; this.set(this.out.gain, 0, 0); this.set(this.impacts.gain, 0, 0);
     for (const m of this.engines.msg) m.on = 0;
     this.engines.post();
@@ -110,12 +111,12 @@ export class RaceSound {
 
   update(game, view, dt, paused = false) {
     const A = this.audio;
-    if (!A.ctx || !A.enabled) return;
+    if (!A.ctx || !A.enabled) { this.stopCall(); return; }
     if (!this.ready) { this.building ||= this.build().catch(e => { console.warn('Race sound:', e); }); return; }
     this.muted = false;
     this.set(this.out.gain, paused ? 0 : 1.15, 0.06);
     this.set(this.impacts.gain, paused ? 0 : 1, 0.006);
-    if (paused) return;
+    if (paused) { this.stopCall(); return; }
     this.tell(game, view.camera, view.inside);
     const cam = view.camera, me = game.player, q = me.pose, inside = view.inside ? 1 : 0, v = Math.abs(me.speed), own = this.hear(this.rel[0], q.x, q.y + 0.4, q.z, cam, dt), away = step01(9, 26, own.d), near = 1 - away;
 
@@ -163,6 +164,7 @@ export class RaceSound {
     this.set(this.water.rate, fountain ? 1.32 : 0.82, 0.18);
     this.set(this.spray.level, wet * (fountain ? 0.09 : 0.027), 0.13);
     if (w && this.waterPan.pan) this.set(this.waterPan.pan, w.pan, 0.1);
+    this.cattle(game, cam, dt);
     if ((this.bird -= dt) < 0) {
       this.bird = (zone === FOREST ? 4.5 : 6) + Math.random() * 6;
       if (zone !== VILLAGE && rain < 0.7) {
@@ -170,6 +172,56 @@ export class RaceSound {
         this.chirp((0.027 + 0.062 * slow) * (1 - rain), perch?.pan, perch?.species);
       }
     }
+  }
+
+  stopCall() {
+    if (!this.call) return;
+    this.set(this.call.level.gain, 0, .008);
+    this.call.source.stop(this.ctx.currentTime + .045);
+    this.call = null;
+  }
+
+  // The passing car prompts the call. The camera hears it from the cow's
+  // mouth, including when a trackside shot stays behind as the car drives on.
+  cattle(game, cam, dt) {
+    const herds = this.course.cattle;
+    if (!herds) return;
+    if (this.herdRound !== game.round || this.playback !== game.playback || game.phase !== 'race') {
+      this.stopCall(); this.pasture = null;
+      this.herdRound = game.round; this.playback = game.playback;
+      if (game.phase !== 'race') return;
+    }
+    const { pose, speed } = game.player, v = Math.abs(speed);
+    // Re-arm well outside the field so stopping or nudging the car back
+    // across the approach distance cannot retrigger the same call.
+    if (this.pasture && this.pasture.distanceToSquared(pose) > 70 ** 2) this.pasture = null;
+    if (!this.pasture && !this.call && v > 1) {
+      // Allow some lead at speed, staying clear of adjacent hairpins.
+      const reach = Math.min(27, 17 + v * .55);
+      let p;
+      for (const cow of herds) if (cow.distanceToSquared(pose) < reach * reach) { p = cow; break; }
+      if (!p) return;
+      this.pasture = p;
+      const buffer = this.audio.foley.samples['cow' + this.calls++ % 2];
+      if (!buffer) return;
+      const source = this.ctx.createBufferSource(), panner = pan(this.ctx, this.world);
+      const level = gain(this.ctx, 0, panner);
+      panner.connect(gain(this.ctx, .32, this.send));
+      source.buffer = buffer;
+      source.connect(level);
+      this.call = { p, source, panner, level, was: -1, doppler: 1 };
+      source.onended = () => {
+        panner.disconnect();
+        if (this.call?.source === source) this.call = null;
+      };
+      source.start();
+    }
+    const b = this.call;
+    if (!b) return;
+    this.hear(b, b.p.x, b.p.y, b.p.z, cam, dt);
+    this.set(b.level.gain, .68 * (1 - step01(15, 66, b.d)) / (1 + b.d / 21), .025);
+    if (b.panner.pan) this.set(b.panner.pan, b.pan, .025);
+    this.set(b.source.playbackRate, b.doppler, .035);
   }
   near(list, cam) {
     const e = cam.matrixWorld.elements; let best = null, k = 0;
